@@ -6,11 +6,10 @@ use anyhow::{Context as _, bail, ensure};
 use ely_gpui_component::forms::{Copy, Paste, SelectAll};
 use gpui::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, Modifiers, NoAction,
-    OperatingSystem,
 };
 
 use crate::{
-    menus::{self, Bigger, Minimize, Quit, ResetSize, Smaller, ToggleFullScreen},
+    menus::{self, Bigger, Minimize, OS, Quit, ResetSize, Smaller, ToggleFullScreen},
     sessions::Toward,
     settings::{
         SettingsStore,
@@ -21,15 +20,6 @@ use crate::{
         self, CloseSession, LastSession, MovePane, NewSession, NextPane, NextSession, PreviousPane,
         PreviousSession, SelectSession, SplitDown, SplitRight, TogglePanel, ToggleSessions,
     },
-};
-
-/// The system whose spelling keys parse and print in.
-pub const OS: OperatingSystem = if cfg!(target_os = "macos") {
-    OperatingSystem::Mac
-} else if cfg!(windows) {
-    OperatingSystem::Windows
-} else {
-    OperatingSystem::Linux
 };
 
 /// The sessions a key shows by their place.
@@ -403,6 +393,13 @@ pub fn check(shortcuts: &Shortcuts) -> anyhow::Result<()> {
                 && !stroke.key.contains(char::is_whitespace)
                 && !MODIFIERS.contains(&stroke.key.as_str());
             ensure!(named, "shortcuts: {}'s {key:?} names no key", command.name);
+            let symbol =
+                stroke.key.chars().count() == 1 && !stroke.key.chars().all(char::is_alphanumeric);
+            ensure!(
+                !(stroke.modifiers.shift && symbol),
+                "shortcuts: {key} pairs Shift with a symbol, so {} cannot take it; write the shifted symbol instead",
+                command.name
+            );
             let stroke = stroke.unparse(OS);
             ensure!(
                 !FOCUS_KEYS.contains(&stroke.as_str()),

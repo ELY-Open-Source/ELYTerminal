@@ -45,11 +45,9 @@ fn blurred(backdrop: Backdrop) -> WindowBackgroundAppearance {
     }
 }
 
-/// What the main window shows of the desktop, as last set, and on Linux the compositor's blur behind its pane.
+/// What the main window shows of the desktop, as last set, and on X11 the compositor's blur behind its pane.
 pub struct Blur {
     shown: WindowBackgroundAppearance,
-    #[cfg(target_os = "linux")]
-    wayland: Option<wayland::Effect>,
     #[cfg(target_os = "linux")]
     x11: Option<x11::Effect>,
     #[cfg(windows)]
@@ -73,10 +71,10 @@ impl Blur {
         if let Some(moves) = &moves {
             moves.blurred(shown == WindowBackgroundAppearance::Blurred);
         }
+        #[cfg(target_os = "linux")]
+        wayland::read(window);
         Self {
             shown,
-            #[cfg(target_os = "linux")]
-            wayland: wayland::Effect::on(window),
             #[cfg(target_os = "linux")]
             x11: x11::Effect::on(window),
             #[cfg(windows)]
@@ -108,7 +106,7 @@ impl Blur {
         }
     }
 
-    /// Keeps a Linux compositor's blur on the window's pane while Blurred; each frame, sending only a change.
+    /// Keeps an X11 compositor's blur on the window's pane while Blurred; each frame, sending only a change.
     pub fn fit(&mut self, window: &Window) {
         #[cfg(not(target_os = "linux"))]
         let _ = window;
@@ -118,9 +116,6 @@ impl Blur {
             let size = window.viewport_size();
             let pane =
                 blurred.then(|| pane(size, window.client_inset(), window.window_decorations()));
-            if let Some(effect) = &mut self.wayland {
-                effect.blur(pane.map(|pane| rect(pane, 1.0)));
-            }
             if let Some(effect) = &mut self.x11 {
                 effect.blur(pane.map(|pane| rect(pane, window.scale_factor())));
             }

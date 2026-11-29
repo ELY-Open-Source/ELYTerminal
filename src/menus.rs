@@ -2,7 +2,7 @@ use ely_gpui_component::{
     forms::{Copy, Paste, SelectAll},
     i18n::text,
 };
-use gpui::{App, InteractiveElement, Menu, MenuItem, OsAction, actions};
+use gpui::{App, InteractiveElement, Menu, MenuItem, OperatingSystem, OsAction, actions};
 
 use crate::{
     settings::window::OpenSettings,
@@ -25,6 +25,15 @@ actions!(
         ToggleFullScreen
     ]
 );
+
+/// The system whose spelling keys parse and print in.
+pub const OS: OperatingSystem = if cfg!(target_os = "macos") {
+    OperatingSystem::Mac
+} else if cfg!(windows) {
+    OperatingSystem::Windows
+} else {
+    OperatingSystem::Linux
+};
 
 /// The PRD's menu bar, in the interface's language.
 pub fn menus(cx: &App) -> Vec<Menu> {
