@@ -1,4 +1,4 @@
-//! Reset input modes in the stream: the view asks and wakes the loop, and the tap's next read carries the reset.
+//! Reset input modes in the stream: the view asks and wakes the loop, and the tap's next read in ground carries the reset.
 
 #[cfg(windows)]
 use std::sync::{Arc, Mutex};
@@ -23,9 +23,6 @@ pub(crate) const RESET: &[u8] =
 #[cfg(windows)]
 pub(crate) const RESET: &[u8] =
     b"\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[<65535u\x1b[?25h";
-
-/// Cancels a sequence a program died inside.
-const CAN: u8 = 0x18;
 
 /// A reset the view asked for, and how it wakes the pty's loop.
 pub struct Wake {
@@ -65,7 +62,7 @@ impl Wake {
         }
         #[cfg(windows)]
         self.post(pid);
-        log::info!("pty {pid}: input modes reset asked");
+        log::debug!("pty {pid}: input modes reset asked");
     }
 
     /// Wakes alacritty's loop to read, through its own pty token.
@@ -94,28 +91,36 @@ impl Wake {
         &self.pipe.0
     }
 
-    /// Writes the reset at `buf`'s start when one is asked and the parser stands in ground, or, with `silent`, wherever it stands; its length.
-    pub(super) fn lead(&self, buf: &mut [u8], ground: bool, silent: bool, pid: u32) -> usize {
+    /// Writes the reset at `buf`'s start when one is asked and the parser stands in ground; its length.
+    pub(super) fn lead(&self, buf: &mut [u8], ground: bool, pid: u32) -> usize {
+        // Every read drains the pipe, so a byte that came after its reset wakes the loop no more.
         #[cfg(unix)]
-        if self.pending.load(Ordering::Relaxed) {
+        {
             let mut drained = [0; 64];
             while matches!((&self.pipe.0).read(&mut drained), Ok(got) if got > 0) {}
         }
-        if !(ground || silent) || buf.len() <= RESET.len() {
+        if !ground || buf.len() <= RESET.len() || !self.pending.swap(false, Ordering::Relaxed) {
             return 0;
         }
-        if !self.pending.swap(false, Ordering::Relaxed) {
-            return 0;
-        }
-        let lead = usize::from(!ground);
-        buf[0] = CAN;
-        buf[lead..lead + RESET.len()].copy_from_slice(RESET);
-        log::info!(
-            "pty {pid}: input modes reset in the stream{}",
-            if ground { "" } else { ", a sequence cancelled" }
-        );
-        lead + RESET.len()
+        buf[..RESET.len()].copy_from_slice(RESET);
+        log::info!("pty {pid}: input modes reset in the stream");
+        RESET.len()
     }
+}
+
+/// Whether `bytes` end inside a UTF-8 character.
+pub(super) fn mid_char(bytes: &[u8]) -> bool {
+    let tail = &bytes[bytes.len().saturating_sub(3)..];
+    let Some(at) = tail.iter().rposition(|byte| byte & 0xc0 != 0x80) else {
+        return false;
+    };
+    let wants = match tail[at] {
+        0xc0..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf7 => 4,
+        _ => 1,
+    };
+    tail.len() - at < wants
 }
 
 #[cfg(test)]

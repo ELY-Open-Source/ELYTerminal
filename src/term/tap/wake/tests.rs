@@ -93,7 +93,7 @@ fn a_silent_program_s_reset_comes_alone() {
 }
 
 #[test]
-fn a_reset_waits_out_a_sequence_and_cancels_one_a_silent_program_left() {
+fn a_reset_waits_out_a_sequence_and_a_split_character() {
     let (mut tapped, wake) = pair(&[b"\x1b]0;ti", b"tle\x07"]);
     read(&mut tapped).expect("an open title");
     wake.ask(1);
@@ -102,16 +102,34 @@ fn a_reset_waits_out_a_sequence_and_cancels_one_a_silent_program_left() {
         !held.windows(RESET.len()).any(|run| run == RESET),
         "{held:?}"
     );
-    assert_eq!(
-        read(&mut tapped).as_deref(),
-        Some(RESET),
-        "in ground once the pty is silent"
-    );
-    let (mut again, wake) = pair(&[b"\x1b]0;ti"]);
-    read(&mut again).expect("an open title");
+    assert_eq!(read(&mut tapped).as_deref(), Some(RESET), "in ground");
+    let (mut split, wake) = pair(&[b"\xc3", b"\xa9"]);
+    read(&mut split).expect("half a character");
     wake.ask(1);
-    let cancelled = read(&mut again).expect("a cancel and the reset");
-    assert_eq!(cancelled, [&[CAN][..], RESET].concat());
+    assert_eq!(
+        read(&mut split).as_deref(),
+        Some(&b"\xa9"[..]),
+        "the character first"
+    );
+    assert_eq!(read(&mut split).as_deref(), Some(RESET));
+}
+
+#[test]
+fn a_program_that_died_inside_a_sequence_keeps_the_reset_waiting() {
+    let (mut tapped, wake) = pair(&[b"\x1b[31"]);
+    read(&mut tapped).expect("half a CSI");
+    wake.ask(1);
+    assert_eq!(read(&mut tapped), None, "nothing cut into it");
+    assert!(wake.pending.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_character_split_across_reads_is_found() {
+    assert!(mid_char(b"ab\xc3"));
+    assert!(mid_char(b"\xe4\xb8"));
+    assert!(!mid_char(b"\xe4\xb8\xad"));
+    assert!(!mid_char(b"x\x1b["));
+    assert!(!mid_char(b""));
 }
 
 #[test]

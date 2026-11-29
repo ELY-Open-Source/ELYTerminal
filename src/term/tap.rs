@@ -39,6 +39,8 @@ pub(crate) struct Tapped<P> {
     pid: u32,
     /// A reset the view asked for, which the next read in ground carries.
     wake: Arc<Wake>,
+    /// The parser holds part of a character, which a reset would split.
+    mid_char: bool,
     last: Option<PathBuf>,
     /// The session's own shell names its prompts.
     named: bool,
@@ -59,6 +61,7 @@ impl<P> Tapped<P> {
             events,
             pid,
             wake,
+            mid_char: false,
             last: None,
             named: false,
             #[cfg(windows)]
@@ -87,21 +90,19 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
             if take == 0 {
                 return Ok(0);
             }
-            let ground = self.scanner.ground() && self.modes.ground() && self.prompts.ground();
-            let led = self.wake.lead(&mut buf[..take], ground, false, self.pid);
+            let ground = self.scanner.ground()
+                && self.modes.ground()
+                && self.prompts.ground()
+                && !self.mid_char;
+            let led = self.wake.lead(&mut buf[..take], ground, self.pid);
             let (count, dry) = match self.fill(&mut buf[led..take]) {
                 Ok((count, dry)) => (led + count, dry),
                 // A silent program's woken read carries the reset alone.
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    let silent = self.wake.lead(&mut buf[..take], ground, true, self.pid);
-                    if led + silent == 0 {
-                        return Err(error);
-                    }
-                    (led + silent, true)
-                }
+                Err(error) if led > 0 && error.kind() == io::ErrorKind::WouldBlock => (led, true),
                 Err(error) => return Err(error),
             };
             let passed = self.pass(buf, count);
+            self.mid_char = wake::mid_char(&buf[..passed]) || (passed == 0 && self.mid_char);
             #[cfg(windows)]
             self.keep_waking(passed, dry);
             // Zero would end alacritty's turn while bytes wait.
