@@ -358,7 +358,7 @@ In PRD order. Reviews by Cindy's reviewer Worker, Codex on GPT-6.1 Sol, five rou
 
 ## 48. Issues after 0.2.5; 0.2.6
 
-In PRD order. Reviews by Pi's K3.1 Pro, thinking high, five rounds at most; the advisor is Claude Fable 5.2, effort medium, through the magpie provider, since the Claude provider instance is disabled and magpie runs the same model through Claude Code. Each tested on macOS here, Omarchy and Windows over SSH. The advisor's review of this list moved groups before restore and PR #109 first in chapter 6, split #106 and Linux's update in two, and tightened the assumptions below.
+In PRD order. Reviews by Pi's K3.1 Pro, thinking high, five rounds at most; the advisor is Claude Fable 5.2, effort medium, through the magpie provider, since the Claude provider instance is disabled and magpie runs the same model through Claude Code. Each tested on macOS here, Omarchy (SSH 6688) and Windows (SSH 7888) over SSH, through huacnlee's cargo; Omarchy's SSH commands skip `.bashrc`, so each puts `~/.cargo/bin` first itself. The advisor's review of this list moved groups before restore and PR #109 first in chapter 6, split #106 and Linux's update in two, and tightened the assumptions below.
 
 Assumptions, each the recommended option, where neither the code nor the docs decide:
 - #112: with nothing selected, Copy passes its key on to the program while Ctrl alone is held, as Windows Terminal's copy does, so Ctrl-C and Ctrl-Insert reach it; Cmd-C and Ctrl-Shift-C, the own keys, still do nothing, since Ctrl-Shift-C would send an interrupt. gpui hands an action no keystroke, so the handler reads the held modifiers.
@@ -432,7 +432,7 @@ Assumptions, each the recommended option, where neither the code nor the docs de
 
 ## 50. Issues after 0.2.7; upstream gpui and Ely; 0.2.8
 
-In PRD order. Reviews by the `reviewer` role on Macmini, five rounds at most; the advisor is the `advisor` role on Macmini; user-visible words, issue replies, release notes and the film's lines come from the `writer` role on Macmini. Each tested on macOS here, Omarchy and Windows over SSH. A fork or Ely change is cloned under `target/`, pushed, pinned by rev, and the clone removed.
+In PRD order. Reviews by the `reviewer` role on Macmini, five rounds at most; the advisor is the `advisor` role on Macmini; user-visible words, issue replies, release notes and the film's lines come from the `writer` role on Macmini. Each tested on macOS here, Omarchy (SSH 6688) and Windows (SSH 7888) over SSH, through huacnlee's cargo; Omarchy's SSH commands skip `.bashrc`, so each puts `~/.cargo/bin` first itself. A fork or Ely change is cloned under `target/`, pushed, pinned by rev, and the clone removed.
 
 Cadence: every 2 hours a scan lists open issues and PRs, replies on threads waiting for their authors, and checks crates.io's gpui-pre and Ely's main against the pins; anything new joins this section above the release task. The section freezes Tuesday 2026-12-01 12:00 America/New_York; what arrives later goes to the next section. 0.2.8 ships once every task above it is done, around Wednesday.
 
@@ -444,7 +444,7 @@ Assumptions, each the recommended option, where neither the code nor the docs de
 - #130: the scrollbar's thumb rests thin against the terminal's right edge and widens while the pointer is over the bar or a drag holds it, as Windows Terminal draws its own.
 - An issue's reply and close come once its task passes review and is pushed, naming 0.2.8; a PR is merged, reviewed as a task, then answered.
 
-- [ ] T238 Rust 1.98 on the current pins: `rust-toolchain.toml`, `rust-version`, the packaging Dockerfile, the `scripts/linux*.sh` images, CI and the website's wasm target; clippy clean under `-D warnings`.
+- [x] T238 Rust 1.98 on the current pins: `rust-toolchain.toml`, `rust-version`, the packaging Dockerfile, the `scripts/linux*.sh` images, CI and the website's wasm target; clippy clean under `-D warnings`. Rust 1.98.1, the newest 1.98 patch. Clippy 1.98's `chunks_exact_to_as_chunks` and `byte_char_slices` fixed; on Windows busy's `first_run` went under `unix`. Built with huacnlee's cargo 0.103.0-1: macOS 548 passed, Omarchy 554 and 7, Windows 523 with 1 ignored, Docker Linux 554 and 7. Review round 1 found the registry's UTF-16 decoding still on `chunks_exact`, which only Windows' clippy reads; round 2 passed.
 - [ ] T239 gpui-pre-macos, -windows and -linux forks onto crates.io's 0.3.14, change by change, a change upstream now carries dropped, the AccessKit host and the still-pointer move checked first; each fork's own tests pass.
 - [ ] T240 Ely's `main` and ELYTerminal's pins in one commit with T239's revs; each `elyterminal-0.1.1` change checked on `main`; Ely's API changes migrated; AGENTS.md's stack follows. Re-checked on its own system: `title_menu`, `SplitPane::edges`, `headers`, `on_context`, `Tree`'s drag, the tooltip's font, `ResizeBorder`, the clipboard trio, Mica, Wayland's modifiers, X11's hidden window, the Touch Bar close.
 - [ ] T241 Issue #131: Reset input modes, a command in the keymap and Shortcuts, which resets mouse modes, focus reporting, kitty keyboard flags and a hidden cursor without touching the screen or the history, each change logged.
