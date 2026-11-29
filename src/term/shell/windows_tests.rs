@@ -173,10 +173,12 @@ fn an_alias_is_known_by_its_reparse_tag_and_yields_to_a_program() {
             store.display()
         );
     };
+    eprintln!("the alias tried is {}", real.display());
     console(real.to_str().expect("text")).expect("an alias passes unread");
+    // The whole name, since a stem with a dot, as `python3.12`, takes no `.exe`.
     let name = real
-        .file_stem()
-        .and_then(|stem| stem.to_str())
+        .file_name()
+        .and_then(|name| name.to_str())
         .expect("a name");
     let tools = root.join("Tools;PS7");
     std::fs::create_dir_all(&tools).expect("a folder");

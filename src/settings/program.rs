@@ -77,13 +77,23 @@ pub fn console(program: &str) -> anyhow::Result<()> {
 /// Whether `path` is an App Execution Alias, a reparse point `CreateProcess` starts and no program opens.
 #[cfg(windows)]
 pub fn alias(path: &Path) -> anyhow::Result<bool> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use std::os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::AsRawHandle,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_FLAG_OPEN_REPARSE_POINT, FileAttributeTagInfo, GetFileInformationByHandleEx,
     };
     /// `IO_REPARSE_TAG_APPEXECLINK`.
     const APPEXECLINK: u32 = 0x8000_001B;
+    let attributes = std::fs::symlink_metadata(path)
+        .with_context(|| format!("{} gives no attributes", path.display()))?
+        .file_attributes();
+    // A file without the reparse bit is a program, asked nothing more, as in 0.2.7.
+    if attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+        return Ok(false);
+    }
     let file = std::fs::OpenOptions::new()
         .access_mode(0)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)

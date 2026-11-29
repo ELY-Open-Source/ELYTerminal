@@ -352,7 +352,7 @@ pub fn default_shell() -> anyhow::Result<String> {
     first_shell(&super::env::path()?)
 }
 
-/// The first of `pwsh`, `powershell` and `cmd` that `folders` hold outside `WindowsApps`.
+/// The first of `pwsh`, `powershell` and `cmd` that `folders` hold, a program before an App Execution Alias.
 #[cfg(windows)]
 fn first_shell(folders: &str) -> anyhow::Result<String> {
     ["pwsh", "powershell", "cmd"]
