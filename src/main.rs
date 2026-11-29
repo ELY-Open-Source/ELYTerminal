@@ -37,7 +37,6 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
         return wait_for_handoff(cx);
     }
     let mut asked = app::args::parse(std::env::args_os().skip(1))?;
-    let title = asked.title.take();
     if asked.folder.is_none() && !dropped.is_empty() {
         let url = dropped.remove(0);
         match app::dropped_folder(&url) {
@@ -53,8 +52,8 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
     if let Err(error) = elyterminal::defterm::listen(cx) {
         log::error!("{error:#}");
     }
-    // A run given a folder or a program neither opens the sessions left nor keeps its own.
-    let keeps = asked.folder.is_none() && asked.command.is_none();
+    // A run given a folder, a program or a title neither opens the sessions left nor keeps its own.
+    let keeps = asked.folder.is_none() && asked.command.is_none() && asked.title.is_none();
     let left = match keeps.then(|| left(cx)).transpose() {
         Ok(left) => left.flatten(),
         Err(error) => {
@@ -122,7 +121,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
         (launch, program)
     };
     let main = app::open(launch, program, cx)?;
-    if let Some(title) = title {
+    if let Some(title) = asked.title {
         main.update(cx, |workspace, window, cx| {
             workspace.name_shown(title, window, cx)
         })?;

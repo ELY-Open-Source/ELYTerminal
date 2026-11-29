@@ -32,10 +32,10 @@ impl Workspace {
         self.rename(self.active, window, cx);
     }
 
-    /// Names the session shown, as the command line's `-T` asks.
+    /// Names the session shown, as the command line's `-T` asks, the name trimmed there.
     pub fn name_shown(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(session) = self.sessions.get_mut(self.active) {
-            session.name = name.trim().to_string();
+            session.name = name;
             log::info!(
                 "app: session {} is named {:?}",
                 self.active + 1,

@@ -41,6 +41,9 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Args> {
             let named = named.into_string().map_err(|named| {
                 anyhow::anyhow!("app: -T's {} is not UTF-8", named.to_string_lossy())
             })?;
+            // Trimmed as a rename trims a session's name; a blank one names nothing.
+            let named = named.trim().to_string();
+            anyhow::ensure!(!named.is_empty(), "app: -T's title is blank; {USAGE}");
             log::info!("app: the first session is named {named:?}, as asked");
             title = Some(named);
             continue;
@@ -235,6 +238,15 @@ mod tests {
         let parsed = parse(args(&["-e", "sh", "-T", "x"])).expect("its own");
         assert_eq!(parsed.title, None, "after -e, -T is the program's");
         assert!(parse(args(&["-T"])).is_err(), "no title");
+        for blank in ["", " "] {
+            assert!(parse(args(&["-T", blank])).is_err(), "{blank:?}");
+        }
+        let parsed = parse(args(&["-T", " a "])).expect("a title");
+        assert_eq!(
+            parsed.title.as_deref(),
+            Some("a"),
+            "trimmed as a rename trims"
+        );
         assert!(parse(args(&["-T", "a", "-T", "b"])).is_err(), "two titles");
     }
 
