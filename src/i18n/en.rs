@@ -324,6 +324,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.select_all", "Select all"),
     ("et.keys.find", "Find"),
     ("et.keys.clear", "Clear"),
+    ("et.keys.reset_modes", "Reset input modes"),
     ("et.keys.find_newer", "Find the newer match"),
     ("et.keys.close_settings", "Close Settings"),
     ("et.keys.change", "Change"),

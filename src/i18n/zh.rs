@@ -297,6 +297,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.select_all", "全选"),
     ("et.keys.find", "查找"),
     ("et.keys.clear", "清屏"),
+    ("et.keys.reset_modes", "重置输入模式"),
     ("et.keys.find_newer", "查找较新的匹配"),
     ("et.keys.close_settings", "关闭设置"),
     ("et.keys.change", "更改"),

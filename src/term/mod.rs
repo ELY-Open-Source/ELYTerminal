@@ -28,6 +28,7 @@ mod procs;
 mod prompts;
 mod pty;
 mod reports;
+mod reset;
 mod scrollbar;
 pub mod shell;
 pub mod ssh;

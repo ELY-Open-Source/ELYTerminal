@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicBool},
 };
 
 #[cfg(windows)]
@@ -90,6 +90,8 @@ pub struct Pty {
     pub quote: Quote,
     /// Its kitty graphics: the parser writes them, the view draws.
     pub graphics: Arc<Mutex<Shared>>,
+    /// Asks the tap to drop the mouse mode it holds, at its next read.
+    pub(super) reset: Arc<AtomicBool>,
     notifier: Notifier,
     #[cfg(unix)]
     master: std::fs::File,
@@ -255,7 +257,8 @@ fn run(
     let shared = graphics.shared();
     term.set_graphics(Box::new(graphics));
     let term = Arc::new(FairMutex::new(term));
-    let tapped = Tapped::new(raw, sender, pid);
+    let reset = Arc::new(AtomicBool::new(false));
+    let tapped = Tapped::new(raw, sender, pid, reset.clone());
     #[cfg(unix)]
     let tapped = tapped.holding(master.try_clone().map_err(|error| {
         anyhow::anyhow!("pty {pid}: no copy of the master for the tap: {error}")
@@ -269,6 +272,7 @@ fn run(
             pid,
             quote,
             graphics: shared,
+            reset,
             notifier,
             #[cfg(unix)]
             master,

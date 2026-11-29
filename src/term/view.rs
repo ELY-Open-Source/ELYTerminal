@@ -32,7 +32,7 @@ use super::{
     frame::frame,
     graphics::{Pictures, runs},
     ink::Ink,
-    input::{self, Clear, Find, Held, NextPrompt, PreviousPrompt, Went},
+    input::{self, Clear, Find, Held, NextPrompt, PreviousPrompt, ResetModes, Went},
     marks::Mark,
     mouse::MouseMode,
     paint,
@@ -121,7 +121,7 @@ pub struct TerminalView {
     blinking: bool,
     shown: bool,
     /// The kitty keyboard flags, as the parser last left them.
-    kitty: TermMode,
+    pub(super) kitty: TermMode,
     _events: Task<()>,
     _blink: Task<()>,
     /// Wakes the view at its animations' next frame.
@@ -420,9 +420,8 @@ impl Render for TerminalView {
             .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
             .on_action(cx.listener(|view, _: &Find, window, cx| view.find(window, cx)))
             .on_action(cx.listener(|view, _: &Clear, _, cx| view.clear(cx)))
-            .on_action(
-                cx.listener(|view, _: &PreviousPrompt, _, cx| view.scroll_to_prompt(true, cx)),
-            )
+            .on_action(cx.listener(|view, _: &ResetModes, _, cx| view.reset_modes(cx)))
+            .on_action(cx.listener(|v, _: &PreviousPrompt, _, cx| v.scroll_to_prompt(true, cx)))
             .on_action(cx.listener(|view, _: &NextPrompt, _, cx| view.scroll_to_prompt(false, cx)))
             .on_any_mouse_down(cx.listener(Self::mouse_down))
             .on_mouse_move(cx.listener(Self::mouse_move))

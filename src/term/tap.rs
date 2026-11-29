@@ -1,4 +1,8 @@
-use std::{io, path::PathBuf, sync::Arc};
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use alacritty_terminal::{
     event::{OnResize, WindowSize},
@@ -37,6 +41,8 @@ pub(crate) struct Tapped<P> {
     titles: Titles,
     events: UnboundedSender<PtyEvent>,
     pid: u32,
+    /// The view reset the mouse mode; the held one goes before the next read is scanned.
+    reset: Arc<AtomicBool>,
     last: Option<PathBuf>,
     /// The session's own shell names its prompts.
     named: bool,
@@ -49,7 +55,12 @@ pub(crate) struct Tapped<P> {
 }
 
 impl<P> Tapped<P> {
-    pub fn new(inner: P, events: UnboundedSender<PtyEvent>, pid: u32) -> Self {
+    pub fn new(
+        inner: P,
+        events: UnboundedSender<PtyEvent>,
+        pid: u32,
+        reset: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             inner,
             scanner: Osc::default(),
@@ -59,6 +70,7 @@ impl<P> Tapped<P> {
             titles: Titles::default(),
             events,
             pid,
+            reset,
             last: None,
             named: false,
             #[cfg(windows)]
@@ -143,24 +155,7 @@ impl<P: EventedReadWrite> Tapped<P> {
                 &prompts,
             )
         });
-        #[cfg(windows)]
-        let win32 = self.modes.win32;
-        if let Some(mode) = self.modes.feed(read) {
-            log::info!("pty {pid}: mouse {mode:?}");
-            if events.unbounded_send(PtyEvent::Mouse(mode)).is_err() {
-                log::debug!("pty {pid}: a mouse mode after its session closed");
-            }
-        }
-        #[cfg(windows)]
-        if self.modes.win32 != win32 {
-            log::info!("pty {pid}: win32-input-mode {}", self.modes.win32);
-            if events
-                .unbounded_send(PtyEvent::Win32(self.modes.win32))
-                .is_err()
-            {
-                log::debug!("pty {pid}: win32-input-mode after its session closed");
-            }
-        }
+        self.modes.scan(read, &self.reset, events, pid);
         let out = self.prompts.pass(&buf[..count]);
         buf[..out.len()].copy_from_slice(out);
         out.len()
