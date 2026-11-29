@@ -79,7 +79,14 @@ impl SettingsWindow {
             .as_ref()
             .is_some_and(|recording| recording.name == name);
         let keys = command.keys(shortcuts, commands);
-        let shown = div().flex().items_center().gap_2();
+        // Many keys wrap, so the buttons after them stay in the window.
+        let shown = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .min_w_0()
+            .items_center()
+            .gap_2();
         let shown = if recording {
             shown.child(text(cx, "et.keys.press", &[]))
         } else if keys.is_empty() {
@@ -141,12 +148,20 @@ impl SettingsWindow {
         });
         let control = div()
             .flex()
+            .min_w_0()
             .items_center()
             .gap_2()
             .child(shown)
-            .child(change)
-            .children(own)
-            .children(pin);
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .child(change)
+                    .children(own)
+                    .children(pin),
+            );
         let row = SettingsRow::new(command.title(cx)).control(control);
         match &self.key_refused {
             Some((refused, why)) if *refused == command.name => row.description(why.clone()),

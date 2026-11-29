@@ -54,7 +54,7 @@ impl Workspace {
     }
 
     /// A button for each pinned command, in the table's order, run in the shown session's focused pane.
-    fn pinned(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn pinned(&self, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
         let pinned = &SettingsStore::get(cx).pinned;
         let this = cx.entity();
         let buttons: Vec<_> = keymap::commands()
@@ -79,7 +79,12 @@ impl Workspace {
             })
             .collect();
         (!buttons.is_empty()).then(|| {
+            // At most half the column, scrolling, so the sessions' rows keep the rest.
             div()
+                .id("pinned")
+                .flex_shrink_0()
+                .max_h(gpui::relative(0.5))
+                .overflow_y_scroll()
                 .flex()
                 .flex_wrap()
                 .gap_1()
