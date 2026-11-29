@@ -8,9 +8,10 @@ use alacritty_terminal::{
 };
 use ely_gpui_component::theme::ActiveTheme;
 use gpui::{
-    AnyElement, AppContext as _, Context, DragMoveEvent, EmptyView, EntityId, HoverListenerMode,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, Window, div, relative,
+    AnyElement, App, AppContext as _, Context, DispatchPhase, DragMoveEvent, ElementId, EmptyView,
+    Entity, EntityId, HitboxBehavior, InteractiveElement, IntoElement, MouseButton, MouseExitEvent,
+    MouseMoveEvent, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, canvas, div,
+    relative,
 };
 
 use super::view::TerminalView;
@@ -18,8 +19,6 @@ use super::view::TerminalView;
 thread_local! {
     /// The view whose thumb a drag holds now.
     static HELD: Cell<Option<EntityId>> = const { Cell::new(None) };
-    /// The view whose bar the pointer is over.
-    static OVER: Cell<Option<EntityId>> = const { Cell::new(None) };
 }
 
 /// A drag of the thumb: its view, how far down the history the view stood as it began, the drag's first point, and whether it began.
@@ -73,15 +72,18 @@ impl Span {
 }
 
 /// The bar along the view's right edge, over the padding there; none without history, as on the alternate screen.
-pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Option<AnyElement> {
-    let owner = cx.entity_id();
+pub(super) fn bar(
+    span: Span,
+    window: &mut Window,
+    cx: &mut Context<TerminalView>,
+) -> Option<AnyElement> {
     if span.history == 0 {
-        // A bar drawn again starts unhovered, and gpui hears no leave for the one gone.
-        if OVER.get() == Some(owner) {
-            OVER.set(None);
-        }
         return None;
     }
+    let owner = cx.entity_id();
+    // Lives while its bar draws, so a bar drawn again starts unhovered.
+    let key = ElementId::NamedInteger("scrollbar-over".into(), owner.as_u64());
+    let over = window.use_keyed_state(key, cx, |_, _| false);
     let theme = cx.theme();
     let rem = window.rem_size();
     let thickness = theme.scrollbar_thickness().to_pixels(rem);
@@ -99,9 +101,9 @@ pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Op
         anchor: Rc::default(),
         held: Cell::new(false),
     };
-    // Off macOS gpui keeps a window's last point after the pointer leaves it; on macOS hovered means active.
-    let inside = cfg!(target_os = "macos") || window.is_window_hovered();
-    let wide = HELD.get() == Some(owner) || (OVER.get() == Some(owner) && inside);
+    // Windows sends no mouse exit, only the window's hover change.
+    let inside = !cfg!(windows) || window.is_window_hovered();
+    let wide = HELD.get() == Some(owner) || (*over.read(cx) && inside);
     let line = div()
         .w(if wide { thickness } else { thin })
         .h_full()
@@ -138,20 +140,42 @@ pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Op
             MouseButton::Left,
             cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
         )
-        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-        .on_hover(move |over, _, cx| {
-            match (*over, OVER.get() == Some(owner)) {
-                (true, _) => OVER.set(Some(owner)),
-                (false, true) => OVER.set(None),
-                (false, false) => return,
-            }
-            cx.notify(owner);
-        })
         .on_drag_move(cx.listener(TerminalView::drag_thumb))
+        .child(watch(over))
         .child(above)
         .child(thumb)
         .child(below);
     Some(bar.into_any_element())
+}
+
+/// Follows the pointer over the bar from each move, a held button's too, and its exit, ahead of whatever is drawn in front.
+fn watch(over: Entity<bool>) -> impl IntoElement {
+    let set = |over: &Entity<bool>, now: bool, cx: &mut App| {
+        over.update(cx, |was, cx| {
+            if *was != now {
+                *was = now;
+                cx.notify();
+            }
+        })
+    };
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            let moved = over.clone();
+            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture {
+                    set(&moved, hitbox.is_hovered(window), cx);
+                }
+            });
+            window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture {
+                    set(&over, false, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 impl TerminalView {
