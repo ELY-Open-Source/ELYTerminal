@@ -169,7 +169,7 @@ impl Shared {
 /// Fills a canvas with `Y`, red its top byte.
 pub(super) fn fill(canvas: &mut [u8], color: u32) {
     let rgba = color.to_be_bytes();
-    for pixel in canvas.chunks_exact_mut(4) {
+    for pixel in canvas.as_chunks_mut::<4>().0 {
         pixel.copy_from_slice(&rgba);
     }
 }
@@ -196,7 +196,12 @@ pub(super) fn compose(
             to.copy_from_slice(from);
             continue;
         }
-        for (to, from) in to.chunks_exact_mut(4).zip(from.chunks_exact(4)) {
+        for (to, from) in to
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(from.as_chunks::<4>().0)
+        {
             blend(to, from);
         }
     }

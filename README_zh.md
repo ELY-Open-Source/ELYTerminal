@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/ELY-Open-Source/ELYTerminal?style=flat-square&color=24292f)](https://github.com/ELY-Open-Source/ELYTerminal/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-3da639?style=flat-square)](LICENSE)
-[![Rust](https://img.shields.io/badge/Rust-1.95-dea584?style=flat-square)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/Rust-1.98-dea584?style=flat-square)](https://www.rust-lang.org)
 [![GPUI](https://img.shields.io/badge/GPUI-0.3-5b4cff?style=flat-square)](https://crates.io/crates/gpui-pre)
 [![Ely](https://img.shields.io/badge/Ely-components-6d28d9?style=flat-square)](https://github.com/ELY-Open-Source/Ely-GPUI-Components)
 [![alacritty](https://img.shields.io/badge/alacritty-0.26-f46d01?style=flat-square)](https://github.com/alacritty/alacritty)
@@ -53,7 +53,7 @@
 
 ## 构建
 
-Rust 1.95.0，由 `rust-toolchain.toml` 钉死；第一次构建时 rustup 会装上。
+Rust 1.98.1，由 `rust-toolchain.toml` 钉死；第一次构建时 rustup 会装上。
 
 ```sh
 cargo run --release

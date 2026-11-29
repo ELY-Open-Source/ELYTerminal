@@ -215,7 +215,7 @@ fn fitted(target: &Placement, image: &Image, cell: (u32, u32), run: &Run) -> Bou
 /// The image as gpui takes it, BGRA.
 fn texture(image: &Image) -> RenderImage {
     let mut pixels = image.shown().to_vec();
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     let buffer = RgbaImage::from_raw(image.width, image.height, pixels)

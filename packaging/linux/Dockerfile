@@ -1,4 +1,4 @@
-FROM rust:1.95.0-bookworm AS rust
+FROM rust:1.98.1-bookworm AS rust
 FROM ubuntu:22.04
 
 COPY --from=rust /usr/local/cargo /usr/local/cargo

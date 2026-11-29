@@ -2,7 +2,7 @@
 name = "elyterminal"
 version = "0.2.7"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.98"
 license = "MIT"
 description = "A terminal on GPUI and Ely."
 repository = "https://github.com/ELY-Open-Source/ELYTerminal"

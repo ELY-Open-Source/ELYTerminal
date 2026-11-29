@@ -374,7 +374,7 @@ fn input_carries_the_commands_ended_before_it() {
 
 #[test]
 fn a_string_s_end_keeps_its_controls_where_they_stand() {
-    for start in [b'_', b'P', b'X', b'^'] {
+    for start in *b"_PX^" {
         let mut bytes = b"ab\x1b".to_vec();
         bytes.push(start);
         bytes.extend_from_slice(b"Gi=1\x1b\r\\cd");

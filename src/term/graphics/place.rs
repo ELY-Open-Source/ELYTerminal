@@ -32,7 +32,7 @@ impl Display {
     pub fn of(command: &Command) -> Self {
         let int = |key| command.int(key);
         Self {
-            source: [b'x', b'y', b'w', b'h'].map(|key| int(key) as f32),
+            source: (*b"xywh").map(|key| int(key) as f32),
             offset: (int(b'X'), int(b'Y')),
             cells: (int(b'c'), int(b'r')),
             z: int(b'z') as i32,
