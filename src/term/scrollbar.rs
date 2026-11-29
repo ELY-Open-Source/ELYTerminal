@@ -9,9 +9,9 @@ use alacritty_terminal::{
 use ely_gpui_component::theme::ActiveTheme;
 use gpui::{
     AnyElement, App, AppContext as _, Context, DispatchPhase, DragMoveEvent, ElementId, EmptyView,
-    Entity, EntityId, FileDropEvent, HitboxBehavior, InteractiveElement, IntoElement, MouseButton,
-    MouseExitEvent, MouseMoveEvent, ParentElement, Pixels, StatefulInteractiveElement, Styled,
-    Window, canvas, div, relative,
+    Entity, EntityId, FileDropEvent, HitboxBehavior, HoverListenerMode, InteractiveElement,
+    IntoElement, MouseButton, MouseExitEvent, MouseMoveEvent, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, Window, canvas, div, relative,
 };
 
 use super::view::TerminalView;
@@ -81,9 +81,9 @@ pub(super) fn bar(
         return None;
     }
     let owner = cx.entity_id();
-    // Lives while its bar draws, so a bar drawn again starts unhovered.
+    // Lives while its bar draws, so a bar drawn again starts outside.
     let key = ElementId::NamedInteger("scrollbar-over".into(), owner.as_u64());
-    let over = window.use_keyed_state(key, cx, |_, _| false);
+    let over = window.use_keyed_state(key, cx, |_, _| Over::default());
     let theme = cx.theme();
     let rem = window.rem_size();
     let thickness = theme.scrollbar_thickness().to_pixels(rem);
@@ -101,9 +101,12 @@ pub(super) fn bar(
         anchor: Rc::default(),
         held: Cell::new(false),
     };
-    // Windows sends no mouse exit, only the window's hover change.
-    let inside = !cfg!(windows) || window.is_window_hovered();
-    let wide = HELD.get() == Some(owner) || (*over.read(cx) && inside);
+    // Windows sends no mouse exit, only the window's hover change, which a file drag leaves as it was.
+    let dragging = cx.has_active_drag();
+    let present = !cfg!(windows) || window.is_window_hovered() || dragging;
+    let seen = over.read(cx);
+    let pointed = if dragging { seen.dragged } else { seen.hovered };
+    let wide = HELD.get() == Some(owner) || (seen.inside && present && pointed);
     let line = div()
         .w(if wide { thickness } else { thin })
         .h_full()
@@ -141,6 +144,12 @@ pub(super) fn bar(
             cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
         )
         .on_drag_move(cx.listener(TerminalView::drag_thumb))
+        // gpui tests this at every frame, so it follows the layout and what lies in front.
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+        .on_hover({
+            let over = over.clone();
+            move |hovered, _, cx| set(&over, cx, |over| over.hovered = *hovered)
+        })
         .child(watch(over))
         .child(above)
         .child(thumb)
@@ -148,42 +157,58 @@ pub(super) fn bar(
     Some(bar.into_any_element())
 }
 
-/// Follows the pointer over the bar from each move, a held button's and a file drag's too, and its exits, ahead of whatever is drawn in front.
-fn watch(over: Entity<bool>) -> impl IntoElement {
-    let set = |over: &Entity<bool>, now: bool, cx: &mut App| {
-        over.update(cx, |was, cx| {
-            if *was != now {
-                *was = now;
-                cx.notify();
-            }
-        })
-    };
+/// What the bar knows of the pointer: in the window, over the bar as gpui tests it, and over it during a drag, which gpui hides.
+#[derive(Default)]
+struct Over {
+    inside: bool,
+    hovered: bool,
+    dragged: bool,
+}
+
+/// Changes the bar's `Over`, drawing its view again when it changes.
+fn set(over: &Entity<Over>, cx: &mut App, change: impl FnOnce(&mut Over)) {
+    over.update(cx, |over, cx| {
+        let was = (over.inside, over.hovered, over.dragged);
+        change(over);
+        if was != (over.inside, over.hovered, over.dragged) {
+            cx.notify();
+        }
+    })
+}
+
+/// The pointer left the window; gpui's own hover stays as gpui last told it, since it tells only changes.
+fn leave(over: &mut Over) {
+    over.inside = false;
+    over.dragged = false;
+}
+
+/// Follows the pointer into and out of the window, and over the bar during a drag, ahead of whatever is drawn in front.
+fn watch(over: Entity<Over>) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-        move |_, hitbox, window, cx| {
-            // A bar the layout moved from under a still pointer goes thin; only moves widen it.
-            if *over.read(cx) && !hitbox.bounds.contains(&window.mouse_position()) {
-                let gone = over.clone();
-                window.defer(cx, move |_, cx| set(&gone, false, cx));
-            }
+        move |_, hitbox, window, _| {
             let moved = over.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
                     // A file drag's moves keep the keyboard's modality, which hides hover.
                     let at = hitbox.bounds.contains(&event.position);
-                    let keyed = window.last_input_was_keyboard();
-                    set(&moved, hitbox.is_hovered(window) || (keyed && at), cx);
+                    let dragged =
+                        hitbox.is_hovered(window) || (window.last_input_was_keyboard() && at);
+                    set(&moved, cx, |over| {
+                        over.inside = true;
+                        over.dragged = dragged;
+                    });
                 }
             });
             let exited = over.clone();
             window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
                 if phase == DispatchPhase::Capture {
-                    set(&exited, false, cx);
+                    set(&exited, cx, leave);
                 }
             });
             window.on_mouse_event(move |event: &FileDropEvent, phase, _, cx| {
                 if phase == DispatchPhase::Capture && matches!(event, FileDropEvent::Exited) {
-                    set(&over, false, cx);
+                    set(&over, cx, leave);
                 }
             });
         },
