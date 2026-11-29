@@ -99,10 +99,8 @@ pub(crate) struct Prompts {
     ended: u32,
     /// What goes to the parser from the last read.
     out: Vec<u8>,
-    /// Whether each prompt start and command end of this read is the session's shell's, as the scanner found them.
+    /// Whether each command end of this read is the session's shell's, as the scanner found them.
     shells: VecDeque<bool>,
-    /// A command started, C, since the last prompt.
-    ran: bool,
     /// Resets written at the shell's prompts, for the tap to log.
     pub(crate) resets: usize,
 }
@@ -118,12 +116,7 @@ impl Prompts {
         self.held.len()
     }
 
-    /// Whether the mark the rewrite meets, the shell's, ends a command that ran: its D, else its prompt's start.
-    fn ended_by_shell(&mut self) -> bool {
-        self.shells.pop_front().unwrap_or(false) && std::mem::take(&mut self.ran)
-    }
-
-    /// Notes whether the next prompt start or command end the rewrite meets is the session's shell's.
+    /// Notes whether the next command end the rewrite meets is the session's shell's.
     pub(crate) fn heard(&mut self, shell: bool) {
         self.shells.push_back(shell);
     }
@@ -279,9 +272,9 @@ impl Prompts {
         let rewrite = if self.overflow {
             None
         } else if let Some(edge) = self.body.strip_prefix(b"133;").and_then(mark) {
-            self.ran |= self.body.starts_with(b"133;C");
-            if edge == Edge::Prompt || self.body.starts_with(b"133;D") {
-                reset = self.ended_by_shell();
+            // The shell's command end: what a program that died there left on goes, before the shell's own setup.
+            if self.body.starts_with(b"133;D") {
+                reset = self.shells.pop_front().unwrap_or(false);
             }
             // A prompt or input inside a program's link carries its number on that link.
             let target = self.target.as_deref().unwrap_or(LINK.as_bytes());
@@ -337,7 +330,6 @@ impl Prompts {
                 false
             }
         };
-        // What a program that died left on goes after the shell's own mark, before the shell's own setup.
         if reset {
             self.out.extend_from_slice(RESET);
             self.resets += 1;

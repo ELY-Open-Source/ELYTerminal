@@ -217,12 +217,19 @@ fn report(
                         Holder::Shell
                     }
                     Mark::Prompt(click) => prompter(click, holder(), pid, *named, prompts),
-                    // fish sets its own modes after its D, before its prompt.
+                    // Our integration's own, unless another group holds the terminal, as over ssh.
+                    Mark::Done(_) if body.strip_prefix(b"133;").is_some_and(marks::ours) => {
+                        match holder() {
+                            Some(group) if u32::try_from(group) != Ok(pid) => Holder::Group(group),
+                            _ => Holder::Shell,
+                        }
+                    }
                     Mark::Done(_) => prompter(marks::Click::Arrows, holder(), pid, *named, prompts),
                     _ => Holder::Unknown,
                 };
                 log::debug!("pty {pid}: {mark:?} held by {holder:?}");
-                if let Mark::Prompt(_) | Mark::Done(_) = mark {
+                // The rewriter drops a mark past twice the bound, so its verdict goes too.
+                if matches!(mark, Mark::Done(_)) && length <= 2 * MOST {
                     rewriter.heard(holder == Holder::Shell);
                 }
                 PtyEvent::Mark(mark, holder)

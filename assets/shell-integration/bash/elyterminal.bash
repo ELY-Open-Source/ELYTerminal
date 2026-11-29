@@ -20,15 +20,15 @@ _ely_msys=
 builtin pwd -W >/dev/null 2>&1 && _ely_msys=1
 if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404 )); then
   # PS0 runs in the shell, so its subscript can note that a command ran.
-  _ely_ps0='${_ely_note[_ely_ran=1]-}\e]133;C\a'
+  _ely_ps0='${_ely_note[_ely_ran=1]-}\e]133;C;aid=elyterminal\a'
 fi
 _ely_prompt() {
   builtin local ret=$? LC_ALL=C char url= win= i title dir="$PWD"
   if [ -n "$_ely_ran" ]; then
-    builtin printf '\e]133;D;%s\a' "$ret"
+    builtin printf '\e]133;D;%s;aid=elyterminal\a' "$ret"
     _ely_ran=
   fi
-  [ -n "$_ely_ps0" ] || _ely_d=([1]=$'\e]133;D;'"$ret"$'\a')
+  [ -n "$_ely_ps0" ] || _ely_d=([1]=$'\e]133;D;'"$ret"$';aid=elyterminal\a')
   if [ -n "${ELY_WSL-}" ]; then
     # Under WSL the folder goes as Windows names it: a drive's, or the distribution's share.
     dir=$(wslpath -w "$PWD" 2>/dev/null) || dir=

@@ -28,9 +28,14 @@ fn zsh_s_command_end_resets_what_it_left() {
 
 #[test]
 fn bash_s_command_end_resets_what_it_left() {
-    // macOS's bash 3.2 marks no command's start, so none of its ends resets.
-    if bash_ps0("bash") {
-        a_command_s_modes_go_at_its_end("bash", &bash_ended(true, 0));
+    // macOS's bash 3.2 marks no command's start, but its D ends the command.
+    a_command_s_modes_go_at_its_end("bash", &bash_ended(bash_ps0("bash"), 0));
+}
+
+#[test]
+fn macos_bash_3_2_s_command_end_resets_what_it_left() {
+    if Path::new("/bin/bash").exists() && !bash_ps0("/bin/bash") {
+        a_command_s_modes_go_at_its_end("/bin/bash", &bash_ended(false, 0));
     }
 }
 

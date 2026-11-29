@@ -85,7 +85,7 @@ pub(super) fn prompts(group: i32, click: Click, pid: u32) -> bool {
             }))
 }
 
-/// Whether an interactive shell, the one leaf under the session's, drew it.
+/// Whether an interactive shell, the one leaf under the session's or the session's own running nothing, drew it.
 #[cfg(windows)]
 pub(super) fn nested(pid: u32) -> bool {
     use crate::term::{procs, shell};
@@ -103,8 +103,12 @@ pub(super) fn nested(pid: u32) -> bool {
     let Some(options) = name.and_then(|(_, _, name)| shell::options(name.as_ref())) else {
         return false;
     };
+    // The session's own shell, running nothing, drew it.
+    if leaf == pid {
+        return true;
+    }
     match procs::launch(leaf) {
-        Ok((args, _)) if leaf != pid && !args.is_empty() => options.interactive(&args[1..]),
+        Ok((args, _)) if !args.is_empty() => options.interactive(&args[1..]),
         Ok(_) => false,
         Err(error) => {
             log::debug!("pty {pid}: process {leaf}'s arguments do not read: {error}");

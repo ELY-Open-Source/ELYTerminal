@@ -54,13 +54,16 @@ pub(crate) fn read(body: &[u8]) -> Option<Mark> {
     }
 }
 
+/// Whether a mark of any letter names ELYTerminal's integration, `aid=elyterminal`.
+pub(crate) fn ours(body: &[u8]) -> bool {
+    body.split(|&byte| byte == b';')
+        .skip(1)
+        .any(|option| option == b"aid=elyterminal")
+}
+
 /// Whether an A or N body names our integration, `aid=elyterminal`.
 pub(crate) fn named(body: &[u8]) -> bool {
-    matches!(body.first(), Some(b'A' | b'N'))
-        && body
-            .split(|&byte| byte == b';')
-            .skip(1)
-            .any(|option| option == b"aid=elyterminal")
+    matches!(body.first(), Some(b'A' | b'N')) && ours(body)
 }
 
 /// How A's options say its line takes a click; arrows without `click_events`.

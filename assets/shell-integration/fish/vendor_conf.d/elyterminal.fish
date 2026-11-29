@@ -40,10 +40,10 @@ if status is-interactive
     if test $v[1] -lt 4
         set -g _ely_marks A B
         function _ely_preexec --on-event fish_preexec
-            printf '\e]133;C\a'
+            printf '\e]133;C;aid=elyterminal\a'
         end
         function _ely_postexec --on-event fish_postexec
-            printf '\e]133;D;%s\a' $status
+            printf '\e]133;D;%s;aid=elyterminal\a' $status
         end
     else if test $v[1] -eq 4 -a $v[2] -lt 3
         set -g _ely_marks B
