@@ -26,17 +26,15 @@ pub(super) fn held(
             (Holder::Shell, None)
         }
         Mark::Prompt(click) => (prompter(click, holder(), pid, shell.named, prompts), None),
-        Mark::Output | Mark::Done(_) => {
-            let done = matches!(mark, Mark::Done(_));
-            let (holder, ends) = command(
-                (done, marks::ours(body)),
-                holder(),
-                pid,
-                shell,
-                own,
-                prompts,
-            );
-            (holder, done.then_some(ends))
+        // The command may hold the terminal by the time the tap reads its C, so any C counts.
+        Mark::Output => {
+            shell.ran = true;
+            (Holder::Unknown, None)
+        }
+        Mark::Done(_) => {
+            let ours = marks::ours(body);
+            let (holder, ends) = ender(ours, holder(), pid, shell, own, prompts);
+            (holder, Some(ends))
         }
         Mark::Input => (Holder::Unknown, None),
     }
@@ -245,13 +243,13 @@ pub(super) struct Shell {
     pub named: bool,
     /// The session started one, its program read at the start.
     pub started: bool,
-    /// It started a command, which its D ends.
+    /// A C came, whose command the shell's D ends.
     pub ran: bool,
 }
 
-/// A C's or D's holder, the session's own read by `own` with whether it is ours; for a D, whether it ends the shell's command.
-fn command(
-    (done, ours): (bool, bool),
+/// A D's holder, the session's own read by `own` with whether it is ours, and whether it ends a command a C started.
+fn ender(
+    ours: bool,
     group: Option<i32>,
     pid: u32,
     shell: &mut Shell,
@@ -268,10 +266,6 @@ fn command(
         _ if shell.started && own(ours) => Holder::Shell,
         _ => Holder::Unknown,
     };
-    if !done {
-        shell.ran |= holder == Holder::Shell;
-        return (Holder::Unknown, false);
-    }
     // A D at a prompt, a background job's, ends no command.
     let ends = holder == Holder::Shell && std::mem::take(&mut shell.ran);
     (holder, ends)

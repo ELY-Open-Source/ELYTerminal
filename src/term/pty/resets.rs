@@ -45,6 +45,7 @@ fn a_reset_reaches_a_silent_program_s_terminal() {
 
 #[test]
 fn the_shell_s_prompt_after_a_command_turns_off_what_it_left() {
+    crate::testlog::init();
     let script = "printf '\\033]133;C\\007\\033[?1003h'; sleep 0.3; printf '\\033]133;D;0\\007\\033]133;A;aid=elyterminal\\007'\r";
     let args = ["--norc", "--noprofile", "-i"].map(String::from).to_vec();
     let launch = Launch {
