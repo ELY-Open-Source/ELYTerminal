@@ -31,6 +31,7 @@ fn launched(program: &str, args: &[&str]) -> Pty {
 }
 
 /// What the terminal runs within 10 seconds, once it runs something.
+#[cfg(unix)]
 fn first_run(pty: &Pty) -> Option<String> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
