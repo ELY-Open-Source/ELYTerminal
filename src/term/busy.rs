@@ -44,15 +44,14 @@ pub(super) fn running(pty: &Pty) -> io::Result<Option<String>> {
     Ok((!prompt).then(|| name.to_string_lossy().into_owned()))
 }
 
-/// Whether `group` leads as the session's own shell: the pty's process, or the child macOS's `login` starts.
+/// Whether `group` leads as the session's own shell.
 #[cfg(unix)]
 fn own(pty: &Pty, group: i32) -> io::Result<bool> {
-    let pid = pty.pid as i32;
     #[cfg(target_os = "macos")]
-    if pty.login && group != pid {
-        return Ok(super::unix::parent(group)? == pid);
-    }
-    Ok(group == pid)
+    let login = pty.login;
+    #[cfg(not(target_os = "macos"))]
+    let login = false;
+    super::unix::own(pty.pid as i32, login, group)
 }
 
 /// The program the terminal runs, or the first its shell started: Windows has no foreground group.

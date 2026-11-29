@@ -2,12 +2,23 @@ use super::{Holder, marks::Click};
 
 /// The process group that holds the terminal now, by `master`.
 #[cfg(unix)]
-pub(super) fn holder(master: Option<&std::fs::File>, pid: u32) -> Option<i32> {
-    match crate::term::unix::foreground(master?) {
-        Ok(group) => group,
+pub(super) fn holder(master: Option<&(std::fs::File, bool)>, pid: u32) -> Option<i32> {
+    use crate::term::unix;
+    let (master, login) = master?;
+    let group = match unix::foreground(master) {
+        Ok(group) => group?,
         Err(error) => {
             log::warn!("pty {pid}: no foreground group for a report: {error}");
-            None
+            return None;
+        }
+    };
+    // The session's own shell counts as the pty's process, `login`'s child among them.
+    match unix::own(pid as i32, *login, group) {
+        Ok(true) => Some(pid as i32),
+        Ok(false) => Some(group),
+        Err(error) => {
+            log::warn!("pty {pid}: group {group}'s parent does not read: {error}");
+            Some(group)
         }
     }
 }

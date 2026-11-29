@@ -72,3 +72,31 @@ fn the_shell_s_prompt_after_a_command_turns_off_what_it_left() {
         "{mode:?}"
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_login_shell_s_named_command_end_is_its_own() {
+    let launch = Launch {
+        program: None,
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        reports: false,
+        quote: Quote::Posix,
+    };
+    let (pty, _events) =
+        spawn(&launch, (40, 4), (8, 16), config(&Settings::default())).expect("login starts");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let marks = "printf '\\033]133;C;aid=elyterminal\\007\\033[?1003h'; sleep 0.3; \
+                 printf '\\033]133;D;0;aid=elyterminal\\007'\r";
+    pty.write(marks.as_bytes().to_vec());
+    let motion = alacritty_terminal::term::TermMode::MOUSE_MOTION;
+    let until = |on: bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while pty.term.lock().mode().contains(motion) != on {
+            assert!(std::time::Instant::now() < deadline, "tracking {on}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    until(true);
+    until(false);
+}

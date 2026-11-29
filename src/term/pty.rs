@@ -187,10 +187,11 @@ pub fn spawn(
         launch.cwd.display()
     );
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let (mut pty, events) = run(raw, pid, launch.quote, size, cell, config)?;
+    let login = cfg!(target_os = "macos") && launch.program.is_none();
+    let (mut pty, events) = run(raw, pid, (launch.quote, login), size, cell, config)?;
     #[cfg(target_os = "macos")]
     {
-        pty.login = launch.program.is_none();
+        pty.login = login;
     }
     Ok((pty, events))
 }
@@ -226,7 +227,7 @@ pub fn adopt(
     let (mut pty, events) = run(
         raw,
         pid,
-        launch.quote,
+        (launch.quote, false),
         fit(80, 24, (8, 16)),
         (8, 16),
         config,
@@ -239,7 +240,7 @@ pub fn adopt(
 fn run(
     raw: Raw,
     pid: u32,
-    quote: Quote,
+    (quote, login): (Quote, bool),
     size: WindowSize,
     cell: (u16, u16),
     config: Config,
@@ -264,9 +265,12 @@ fn run(
     );
     let tapped = Tapped::new(raw, sender, pid, wake.clone());
     #[cfg(unix)]
-    let tapped = tapped.holding(master.try_clone().map_err(|error| {
-        anyhow::anyhow!("pty {pid}: no copy of the master for the tap: {error}")
-    })?);
+    let tapped = tapped.holding(
+        master.try_clone().map_err(|error| {
+            anyhow::anyhow!("pty {pid}: no copy of the master for the tap: {error}")
+        })?,
+        login,
+    );
     let event_loop = EventLoop::new(term.clone(), listener, tapped, true, false)?;
     let notifier = Notifier(event_loop.channel());
     event_loop.spawn();

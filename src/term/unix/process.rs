@@ -186,6 +186,17 @@ pub(crate) fn owner(pid: i32) -> io::Result<u32> {
     Ok(bsd(pid)?.pbi_uid)
 }
 
+/// Whether `group` leads as the session's own shell: the pty's process `pid`, or the child macOS's `login` starts.
+pub(crate) fn own(pid: i32, login: bool, group: i32) -> io::Result<bool> {
+    #[cfg(target_os = "macos")]
+    if login && group != pid {
+        return Ok(parent(group)? == pid);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = login;
+    Ok(group == pid)
+}
+
 /// The process that started `pid`.
 #[cfg(target_os = "macos")]
 pub(crate) fn parent(pid: i32) -> io::Result<i32> {

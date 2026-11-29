@@ -28,7 +28,7 @@ pub(super) const TURN: usize = u16::MAX as usize;
 pub(crate) struct Tapped<P> {
     /// The master's copy, naming the foreground group; drops before `inner`.
     #[cfg(unix)]
-    master: Option<std::fs::File>,
+    master: Option<(std::fs::File, bool)>,
     pub inner: P,
     scanner: Osc,
     modes: Modes,
@@ -76,8 +76,8 @@ impl<P> Tapped<P> {
 
     /// Names, by `master`, the process group each report comes from.
     #[cfg(unix)]
-    pub fn holding(mut self, master: std::fs::File) -> Self {
-        self.master = Some(master);
+    pub fn holding(mut self, master: std::fs::File, login: bool) -> Self {
+        self.master = Some((master, login));
         self
     }
 }
@@ -228,8 +228,8 @@ fn report(
                     _ => Holder::Unknown,
                 };
                 log::debug!("pty {pid}: {mark:?} held by {holder:?}");
-                // The rewriter drops a mark past twice the bound, so its verdict goes too.
-                if matches!(mark, Mark::Done(_)) && length <= 2 * MOST {
+                // The rewriter takes a verdict for each D whose body the scanner kept.
+                if matches!(mark, Mark::Done(_)) {
                     rewriter.heard(holder == Holder::Shell);
                 }
                 PtyEvent::Mark(mark, holder)

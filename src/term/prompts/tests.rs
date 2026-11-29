@@ -420,3 +420,25 @@ fn the_shell_s_command_end_resets_input_modes_before_its_own() {
         "a prompt drawn again ends no command"
     );
 }
+
+#[test]
+fn verdicts_pair_with_their_ds_past_the_rewriter_s_bound() {
+    for (end, cut) in [
+        (&b"\x07"[..], 1),
+        (&b"\x1b\\"[..], 0),
+        (&b"\x07"[..], 0),
+        (&b"\x07"[..], -1),
+    ] {
+        let padding = vec![0; (2 * MOST as i64 + cut) as usize];
+        let foreign = [&b"\x1b]133;D;0"[..], &padding, end].concat();
+        let read = [foreign, b"\x1b]133;D;0\x07$ ".to_vec()].concat();
+        let (out, resets) = heard(&read, &[false, true]);
+        assert_eq!(resets, 1, "{cut} {end:?}");
+        let reset = out.windows(RESET.len()).position(|run| run == RESET);
+        let prompt = out.windows(2).position(|run| run == b"$ ");
+        assert!(
+            reset < prompt && reset > Some(2 * MOST),
+            "after the shell's own D"
+        );
+    }
+}

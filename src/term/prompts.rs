@@ -83,6 +83,8 @@ pub(crate) struct Prompts {
     body: Vec<u8>,
     /// The body passed the scanner's bound, so it counts for nothing.
     overflow: bool,
+    /// The body itself passed it, past which the scanner reports no mark.
+    cut: bool,
     /// The held OSC's ESC has gone on: it ended the OSC before.
     sent: bool,
     /// The prompt or input open now, from its mark to the next.
@@ -157,7 +159,7 @@ impl Prompts {
                 self.held.push(byte);
                 self.sent = sent;
                 self.body.clear();
-                self.overflow = false;
+                (self.overflow, self.cut) = (false, false);
                 State::Held
             }
             (State::Escape { .. }, ESC) => {
@@ -249,7 +251,7 @@ impl Prompts {
         if self.body.len() < MOST {
             self.body.push(byte);
         } else {
-            self.overflow = true;
+            (self.overflow, self.cut) = (true, true);
         }
     }
 
@@ -268,14 +270,14 @@ impl Prompts {
 
     /// The OSC ends at `end`, BEL, CAN or SUB, or at an ESC when none; true when it was rewritten.
     fn end(&mut self, end: Option<u8>) -> bool {
-        let mut reset = false;
+        // The shell's command end: what a program that died there left on goes, before the shell's own setup; the scanner kept every D whose body fits.
+        let reset = !self.cut
+            && mark(self.body.strip_prefix(b"133;").unwrap_or_default()) == Some(Edge::End)
+            && self.body.starts_with(b"133;D")
+            && self.shells.pop_front().unwrap_or(false);
         let rewrite = if self.overflow {
             None
         } else if let Some(edge) = self.body.strip_prefix(b"133;").and_then(mark) {
-            // The shell's command end: what a program that died there left on goes, before the shell's own setup.
-            if self.body.starts_with(b"133;D") {
-                reset = self.shells.pop_front().unwrap_or(false);
-            }
             // A prompt or input inside a program's link carries its number on that link.
             let target = self.target.as_deref().unwrap_or(LINK.as_bytes());
             match (edge, self.open) {
