@@ -11,13 +11,27 @@ fn a_command_s_modes_go_at_its_end(shell: &str, marks: &[Mark], resets: bool) {
         assert_eq!(mode.contains(left), !resets, "{left:?} in {mode:?}");
     }
     assert_eq!(mode.contains(TermMode::SHOW_CURSOR), resets, "{mode:?}");
-    if shell == "fish" {
+    // fish asks for kitty's keys from 4.0; older ones, as Ubuntu 24.04's 3.7, ask none.
+    if shell == "fish" && fish_major() >= 4 {
         run.until("fish's own kitty flags", |run| {
             let mode = *run.pty.term.lock().mode();
             mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL)
         });
     }
     run.finish();
+}
+
+/// The installed fish's major version.
+fn fish_major() -> u32 {
+    let version = std::process::Command::new(installed("fish"))
+        .args(["-c", "string split . $version"])
+        .output()
+        .expect("fish runs");
+    let text = String::from_utf8(version.stdout).expect("utf-8");
+    text.lines()
+        .next()
+        .and_then(|major| major.trim().parse().ok())
+        .expect("a version")
 }
 
 #[test]
