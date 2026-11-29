@@ -8,9 +8,9 @@ use alacritty_terminal::{
 };
 use ely_gpui_component::theme::ActiveTheme;
 use gpui::{
-    AnyElement, AppContext as _, Context, DragMoveEvent, EmptyView, EntityId, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window,
-    div, relative,
+    AnyElement, AppContext as _, Context, DragMoveEvent, EmptyView, EntityId, HoverListenerMode,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, Window, div, relative,
 };
 
 use super::view::TerminalView;
@@ -74,7 +74,12 @@ impl Span {
 
 /// The bar along the view's right edge, over the padding there; none without history, as on the alternate screen.
 pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Option<AnyElement> {
+    let owner = cx.entity_id();
     if span.history == 0 {
+        // A bar drawn again starts unhovered, and gpui hears no leave for the one gone.
+        if OVER.get() == Some(owner) {
+            OVER.set(None);
+        }
         return None;
     }
     let theme = cx.theme();
@@ -94,16 +99,24 @@ pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Op
         anchor: Rc::default(),
         held: Cell::new(false),
     };
-    let owner = cx.entity_id();
-    let wide = HELD.get() == Some(owner) || OVER.get() == Some(owner);
+    // Off macOS gpui keeps a window's last point after the pointer leaves it; on macOS hovered means active.
+    let inside = cfg!(target_os = "macos") || window.is_window_hovered();
+    let wide = HELD.get() == Some(owner) || (OVER.get() == Some(owner) && inside);
+    let line = div()
+        .w(if wide { thickness } else { thin })
+        .h_full()
+        .rounded_full()
+        .bg(if wide { busy } else { idle });
+    // The thumb takes presses across the track, whatever width it draws.
     let thumb = div()
         .id("thumb")
-        .w(if wide { thickness } else { thin })
+        .w_full()
         .h(relative(span.share()))
         .min_h(min_thumb)
         .flex_shrink_0()
-        .rounded_full()
-        .bg(if wide { busy } else { idle })
+        .flex()
+        .justify_end()
+        .child(line)
         .on_drag(drag, |drag, _, _, cx| {
             drag.held.set(true);
             HELD.set(Some(drag.owner));
@@ -119,13 +132,13 @@ pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Op
         .pr(thin)
         .flex()
         .flex_col()
-        .items_end()
         .occlude()
         // It covers the grid, so it gives its terminal the keys.
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
         )
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
         .on_hover(move |over, _, cx| {
             match (*over, OVER.get() == Some(owner)) {
                 (true, _) => OVER.set(Some(owner)),
