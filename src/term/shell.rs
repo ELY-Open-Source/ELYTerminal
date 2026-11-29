@@ -370,16 +370,15 @@ pub fn found(name: &str, folders: &str) -> Option<String> {
         let Ok(one) = env::join_paths([&folder]) else {
             continue;
         };
-        match crate::settings::program_path_in(name, &one) {
-            Ok(found) => match crate::settings::alias(Path::new(&found)) {
+        if let Ok(found) = crate::settings::program_path_in(name, &one) {
+            match crate::settings::alias(Path::new(&found)) {
                 Ok(true) => {
                     log::info!("shell integration: {found} is an alias, taken if nothing else is");
                     stub.get_or_insert(found);
                 }
                 Ok(false) => return Some(found),
                 Err(error) => log::error!("shell integration: {error:#}"),
-            },
-            Err(_) => {}
+            }
         }
     }
     // A Store install, PowerShell 7's among them, leaves only its alias.
