@@ -380,9 +380,10 @@ impl Render for Workspace {
             let column = self
                 .side_column(Side::Sessions, cx)
                 .leading(left)
+                // Commands first, so a narrow header clips it last.
+                .action(self.commands_button(cx))
                 .action(new)
-                .action(crate::profiles::button(&cx.entity(), &self.found, cx))
-                .action(self.commands_button(cx));
+                .action(crate::profiles::button(&cx.entity(), &self.found, cx));
             shell = shell.column(
                 column.child(
                     div()
@@ -431,8 +432,8 @@ impl Render for Workspace {
         } else {
             shell = shell.column(terminal.action(end));
         }
-        // The context sits above the focus root, so its keys work wherever focus is.
-        crate::interface::dress(div(), cx)
+        // The context sits above the focus root, so its keys work wherever focus is; the palette sits outside it.
+        let root = div()
             .size_full()
             .key_context(CONTEXT)
             .map(menus::window_actions)
@@ -489,10 +490,10 @@ impl Render for Workspace {
                                 .size_full()
                                 .children(wallpaper::paint(&settings, base, window, cx))
                                 .child(shell)
-                                .children(self.leave_prompt(cx))
-                                .children(self.commands_palette(cx)),
+                                .children(self.leave_prompt(cx)),
                         ),
                     ),
-            )
+            );
+        self.with_commands(root, cx)
     }
 }

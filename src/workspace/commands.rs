@@ -7,7 +7,7 @@ use ely_gpui_component::{
     primitives::IconName,
     theme::ControlSize,
 };
-use gpui::{App, Context, FocusHandle, Window, WindowHandle};
+use gpui::{App, Context, Div, FocusHandle, ParentElement, Styled, Window, WindowHandle, div};
 
 use super::Workspace;
 use crate::{
@@ -33,8 +33,17 @@ impl Workspace {
             })
     }
 
+    /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.
+    pub(super) fn with_commands(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        crate::interface::dress(div(), cx)
+            .relative()
+            .size_full()
+            .child(root)
+            .children(self.commands_palette(cx))
+    }
+
     /// The palette while open: each command a press can run now, in its group with its keys.
-    pub(super) fn commands_palette(&self, cx: &mut Context<Self>) -> Option<CommandPalette> {
+    fn commands_palette(&self, cx: &mut Context<Self>) -> Option<CommandPalette> {
         if !self.commands {
             return None;
         }
