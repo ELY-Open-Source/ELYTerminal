@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::{event::Event, grid::Dimensions};
 use futures::channel::mpsc::TryRecvError;
 
-use super::{SCRIPTS, Start, alias, first_shell, git_bash, install, launch};
+use super::{SCRIPTS, Start, first_shell, git_bash, install, launch};
 use crate::{
     settings::Settings,
     term::{Events, PtyEvent, config, marks::Mark, spawn},
@@ -157,15 +157,23 @@ fn an_alias_hides_no_pwsh_later_on_path() {
     }
     let path = std::env::join_paths(&folders).expect("a PATH");
     let found = first_shell(path.to_str().expect("text"));
+    // A Store install leaves pwsh's alias alone, which then comes before powershell.
+    let store = std::env::join_paths([&folders[0], &folders[2]]).expect("a PATH");
+    let alone = first_shell(store.to_str().expect("text"));
     std::fs::remove_dir_all(&root).expect("cleanup");
     assert_eq!(
         found.expect("a shell"),
         folders[1].join("pwsh.exe").display().to_string()
     );
+    assert_eq!(
+        alone.expect("a shell"),
+        folders[0].join("pwsh.exe").display().to_string()
+    );
 }
 
 #[test]
 fn an_app_execution_alias_is_recognised_by_its_folder() {
+    let alias = |path: &str| crate::settings::alias(std::path::Path::new(path));
     assert!(alias(
         "C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe"
     ));

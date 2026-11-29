@@ -458,9 +458,9 @@ fn within<T: PartialOrd + std::fmt::Display>(
 
 mod program;
 
+pub use program::{alias, program_path, program_path_in};
 #[cfg(test)]
 use program::{find, program};
-pub use program::{program_path, program_path_in};
 
 #[cfg(test)]
 mod tests;

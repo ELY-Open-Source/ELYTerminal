@@ -361,25 +361,30 @@ fn first_shell(folders: &str) -> anyhow::Result<String> {
         .context("shell integration: neither pwsh, powershell nor cmd lies on PATH")
 }
 
-/// Program `name` in the first of `folders` that holds it outside `WindowsApps`.
+/// Program `name` in the first of `folders` that holds it outside `WindowsApps`, else its alias there.
 #[cfg(windows)]
 pub fn found(name: &str, folders: &str) -> Option<String> {
+    let mut stub = None;
     for folder in env::split_paths(folders) {
         // One folder as a PATH of its own, so a `;` inside its name stays.
         let Ok(one) = env::join_paths([&folder]) else {
             continue;
         };
         match crate::settings::program_path_in(name, &one) {
-            // An App Execution Alias is a stub that starts only while its package is installed.
-            Ok(found) if alias(&found) => {
-                log::info!("shell integration: {found} is an alias, so passed by")
+            Ok(found) if crate::settings::alias(Path::new(&found)) => {
+                log::info!("shell integration: {found} is an alias, taken if nothing else is");
+                stub.get_or_insert(found);
             }
             Ok(found) => return Some(found),
             Err(_) => {}
         }
     }
-    log::info!("shell integration: no {name} on PATH");
-    None
+    // A Store install, PowerShell 7's among them, leaves only its alias.
+    match &stub {
+        Some(found) => log::info!("shell integration: {name} is {found}, an alias"),
+        None => log::info!("shell integration: no {name} on PATH"),
+    }
+    stub
 }
 
 /// Whether `sh` is Git for Windows' `bin\sh.exe`, a bash launcher.
@@ -426,15 +431,6 @@ fn posix(fish: &Path, dir: &Path) -> anyhow::Result<(String, String)> {
     };
     log::info!("shell integration: fish reads {ours}, and {cygpath} names its folders");
     Ok((ours.to_string(), cygpath.to_string()))
-}
-
-/// Whether `path` lies in the folder Windows puts its App Execution Aliases in.
-#[cfg(windows)]
-fn alias(path: &str) -> bool {
-    Path::new(path)
-        .parent()
-        .and_then(Path::file_name)
-        .is_some_and(|name| name.eq_ignore_ascii_case("WindowsApps"))
 }
 
 mod options;

@@ -55,6 +55,11 @@ pub fn console(program: &str) -> anyhow::Result<()> {
         return Ok(());
     }
     let path = Path::new(program);
+    // No program opens an alias's reparse point, but `CreateProcess` starts it.
+    if alias(path) {
+        log::info!("settings: {program} is an App Execution Alias, so its header goes unread");
+        return Ok(());
+    }
     let subsystem = subsystem(path).with_context(|| format!("{program} does not read"))?;
     if subsystem != Some(WINDOWS_GUI) {
         return Ok(());
@@ -67,6 +72,13 @@ pub fn console(program: &str) -> anyhow::Result<()> {
         );
     }
     anyhow::bail!("{program} opens a window of its own, not a console")
+}
+
+/// Whether `path` lies in the folder Windows puts its App Execution Aliases in.
+pub fn alias(path: &Path) -> bool {
+    path.parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name.eq_ignore_ascii_case("WindowsApps"))
 }
 
 /// PE's subsystem of a program with a window of its own.
@@ -138,6 +150,11 @@ mod tests {
         console(script.to_str().expect("UTF-8")).expect("a script passes");
         std::fs::write(&script, "MZ").expect("written");
         assert!(subsystem(&script).is_err(), "a PE file cut short");
+        // An alias's reparse point opens for no program, so its header goes unread.
+        let stub = folder.join("WindowsApps").join("pwsh.exe");
+        std::fs::create_dir_all(folder.join("WindowsApps")).expect("a folder");
+        pe(&stub, WINDOWS_GUI);
+        console(stub.to_str().expect("UTF-8")).expect("an alias passes");
         let refused = console(gui.to_str().expect("UTF-8"));
         if cfg!(windows) {
             let error = refused.expect_err("a window of its own").to_string();
