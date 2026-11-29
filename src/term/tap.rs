@@ -127,6 +127,7 @@ impl<P: EventedReadWrite> Tapped<P> {
         let read = &buf[..count];
         let (events, pid, last) = (&self.events, self.pid, &mut self.last);
         let (kitty, titles, named) = (&mut self.kitty, &mut self.titles, &mut self.named);
+        let rewriter = &mut self.prompts;
         #[cfg(unix)]
         let (holder, prompts) = (
             || holder(self.master.as_ref(), pid),
@@ -143,15 +144,20 @@ impl<P: EventedReadWrite> Tapped<P> {
                 events,
                 pid,
                 last,
-                (kitty, titles, named),
+                (kitty, titles, named, rewriter),
                 &holder,
                 &prompts,
             )
         });
-        self.modes.scan(read, events, pid);
         let out = self.prompts.pass(&buf[..count]);
-        buf[..out.len()].copy_from_slice(out);
-        out.len()
+        let passed = out.len();
+        buf[..passed].copy_from_slice(out);
+        // The mouse modes follow what the parser meets, the resets written in too.
+        self.modes.scan(&buf[..passed], events, pid);
+        if std::mem::take(&mut self.prompts.resets) > 0 {
+            log::info!("pty {pid}: the shell's prompt after a command resets input modes");
+        }
+        passed
     }
 
     /// Wakes alacritty's loop when bytes wait unread (alacritty#8147).
@@ -180,7 +186,7 @@ fn report(
     events: &UnboundedSender<PtyEvent>,
     pid: u32,
     last: &mut Option<PathBuf>,
-    (kitty, titles, named): (&mut Kitty, &mut Titles, &mut bool),
+    (kitty, titles, named, rewriter): (&mut Kitty, &mut Titles, &mut bool, &mut Prompts),
     holder: &dyn Fn() -> Option<i32>,
     prompts: &dyn Fn(Option<i32>, marks::Click) -> bool,
 ) {
@@ -211,9 +217,14 @@ fn report(
                         Holder::Shell
                     }
                     Mark::Prompt(click) => prompter(click, holder(), pid, *named, prompts),
+                    // fish sets its own modes after its D, before its prompt.
+                    Mark::Done(_) => prompter(marks::Click::Arrows, holder(), pid, *named, prompts),
                     _ => Holder::Unknown,
                 };
                 log::debug!("pty {pid}: {mark:?} held by {holder:?}");
+                if let Mark::Prompt(_) | Mark::Done(_) = mark {
+                    rewriter.heard(holder == Holder::Shell);
+                }
                 PtyEvent::Mark(mark, holder)
             } else if let Some(status) = body
                 .strip_prefix(b"7501;")
@@ -478,4 +489,5 @@ use holder::prompter;
 use holder::{holder, prompts};
 pub(crate) use modes::Modes;
 use wake::Edge;
+pub(crate) use wake::RESET;
 pub use wake::{QUIET, Wake};

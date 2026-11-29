@@ -467,14 +467,14 @@ fn only_the_session_s_own_named_prompt_names_its_shell() {
     let (events, mut heard) = futures::channel::mpsc::unbounded();
     let (mut kitty, mut titles, mut named, mut last) =
         (Kitty::default(), Titles::default(), false, None);
+    let mut rewriter = Prompts::default();
     let mut prompt = |body: &[u8], group: i32, named: &mut bool| {
-        let found = Found::Osc(body, body.len());
         report(
-            found,
+            Found::Osc(body, body.len()),
             &events,
             10,
             &mut last,
-            (&mut kitty, &mut titles, named),
+            (&mut kitty, &mut titles, named, &mut rewriter),
             &|| Some(group),
             &|_, _| false,
         );

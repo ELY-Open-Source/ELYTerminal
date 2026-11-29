@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod msys;
+mod resets;
 mod resize;
 mod start;
 

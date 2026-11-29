@@ -463,6 +463,8 @@ pub fn fit(columns: usize, lines: usize, cell: (u16, u16)) -> WindowSize {
 }
 
 #[cfg(all(test, unix))]
+mod resets;
+#[cfg(all(test, unix))]
 mod tests;
 
 #[cfg(all(test, windows))]

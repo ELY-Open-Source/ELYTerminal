@@ -1,0 +1,74 @@
+//! Input modes reset through a real pty: asked, and at the shell's prompt after a command.
+
+use super::*;
+use crate::term::drop::Quote;
+
+#[test]
+fn a_reset_reaches_a_silent_program_s_terminal() {
+    let script = "printf '\\033[?1003h\\033[?1006h\\033[?25l'; exec sleep 30";
+    let launch = Launch {
+        program: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        reports: false,
+        quote: Quote::Posix,
+    };
+    let (pty, _events) =
+        spawn(&launch, (20, 4), (8, 16), config(&Settings::default())).expect("sh starts");
+    let until = |tracking: bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while pty
+            .term
+            .lock()
+            .mode()
+            .contains(alacritty_terminal::term::TermMode::MOUSE_MOTION)
+            != tracking
+        {
+            assert!(std::time::Instant::now() < deadline, "tracking {tracking}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    until(true);
+    let before = (
+        Default::default(),
+        alacritty_terminal::term::TermMode::empty(),
+    );
+    pty.wake.ask(before, pty.pid);
+    until(false);
+    assert!(
+        pty.term
+            .lock()
+            .mode()
+            .contains(alacritty_terminal::term::TermMode::SHOW_CURSOR)
+    );
+}
+
+#[test]
+fn the_shell_s_prompt_after_a_command_turns_off_what_it_left() {
+    let script = "printf '\\033]133;C\\007\\033[?1003h'; sleep 0.3; printf '\\033]133;D;0\\007\\033]133;A;aid=elyterminal\\007'; exec sleep 30";
+    let launch = Launch {
+        program: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        reports: false,
+        quote: Quote::Posix,
+    };
+    let (pty, mut events) =
+        spawn(&launch, (20, 4), (8, 16), config(&Settings::default())).expect("sh starts");
+    let mut modes = Vec::new();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while modes.len() < 2 && std::time::Instant::now() < deadline {
+        match events.try_recv() {
+            Ok(PtyEvent::Mouse(mode)) => modes.push(mode.tracking),
+            Ok(_) => {}
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    }
+    use crate::term::mouse::Tracking;
+    assert_eq!(modes, [Tracking::Any, Tracking::Off]);
+    let mode = *pty.term.lock().mode();
+    assert!(
+        !mode.contains(alacritty_terminal::term::TermMode::MOUSE_MOTION),
+        "{mode:?}"
+    );
+}
