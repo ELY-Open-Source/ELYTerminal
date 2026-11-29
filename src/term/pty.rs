@@ -187,13 +187,7 @@ pub fn spawn(
         launch.cwd.display()
     );
     let login = cfg!(target_os = "macos") && launch.program.is_none();
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let (mut pty, events) = run(raw, pid, (launch.quote, login), size, cell, config)?;
-    #[cfg(target_os = "macos")]
-    {
-        pty.login = login;
-    }
-    Ok((pty, events))
+    run(raw, pid, (launch.quote, login), size, cell, config)
 }
 
 /// A session Windows handed over: its program and its folder unknown, home stands for both.
@@ -286,7 +280,7 @@ fn run(
             #[cfg(unix)]
             master,
             #[cfg(target_os = "macos")]
-            login: false,
+            login,
             #[cfg(windows)]
             launcher: None,
         },
