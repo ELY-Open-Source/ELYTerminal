@@ -3,18 +3,32 @@ use std::{collections::VecDeque, sync::Arc};
 use alacritty_terminal::{
     event::VoidListener,
     index::{Column, Line},
-    term::{Config, Term, TermMode, test::TermSize},
+    term::{Config, Term, test::TermSize},
     tty::EventedReadWrite,
     vte::ansi::Processor,
 };
 use polling::{Event, PollMode, Poller};
 
 use super::*;
-use crate::term::tap::Tapped;
+use crate::term::{
+    mouse::{Format, Tracking},
+    tap::Tapped,
+};
+
+/// Modes as nothing left them.
+const BEFORE: Before = (
+    MouseMode {
+        tracking: Tracking::Off,
+        format: Format::X10,
+    },
+    TermMode::empty(),
+);
 
 /// A pty reading `chunks`, one a read, each followed by an answer that it would block, as a nonblocking pty's.
 struct Silent {
     chunks: VecDeque<Vec<u8>>,
+    /// Its next read is interrupted.
+    interrupt: bool,
     /// A chunk was read since the last block.
     read: bool,
     sink: io::Sink,
@@ -22,6 +36,9 @@ struct Silent {
 
 impl io::Read for Silent {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if std::mem::take(&mut self.interrupt) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         if std::mem::take(&mut self.read) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
@@ -62,6 +79,7 @@ fn pair(chunks: &[&[u8]]) -> (Tapped<Silent>, Arc<Wake>) {
     let pty = Silent {
         chunks: chunks.iter().map(|chunk| chunk.to_vec()).collect(),
         read: false,
+        interrupt: false,
         sink: io::sink(),
     };
     let wake = Arc::new(Wake::new().expect("a wake"));
@@ -79,7 +97,7 @@ fn read(tapped: &mut Tapped<Silent>) -> Option<Vec<u8>> {
 fn a_reset_leads_the_next_read_in_ground() {
     let (mut tapped, wake) = pair(&[b"$ ", b"x"]);
     assert_eq!(read(&mut tapped).as_deref(), Some(&b"$ "[..]));
-    wake.ask(1);
+    wake.ask(BEFORE, 1);
     let led = read(&mut tapped).expect("the reset and the program's byte");
     assert_eq!(led, [RESET, b"x"].concat());
     assert_eq!(read(&mut tapped), None, "once");
@@ -88,48 +106,52 @@ fn a_reset_leads_the_next_read_in_ground() {
 #[test]
 fn a_silent_program_s_reset_comes_alone() {
     let (mut tapped, wake) = pair(&[]);
-    wake.ask(1);
+    wake.ask(BEFORE, 1);
     assert_eq!(read(&mut tapped).as_deref(), Some(RESET));
 }
 
 #[test]
-fn a_reset_waits_out_a_sequence_and_a_split_character() {
+fn a_reset_waits_out_a_sequence_and_split_characters() {
     let (mut tapped, wake) = pair(&[b"\x1b]0;ti", b"tle\x07"]);
     read(&mut tapped).expect("an open title");
-    wake.ask(1);
+    wake.ask(BEFORE, 1);
     let held = read(&mut tapped).expect("the title's end");
     assert!(
         !held.windows(RESET.len()).any(|run| run == RESET),
         "{held:?}"
     );
     assert_eq!(read(&mut tapped).as_deref(), Some(RESET), "in ground");
-    let (mut split, wake) = pair(&[b"\xc3", b"\xa9"]);
-    read(&mut split).expect("half a character");
-    wake.ask(1);
-    assert_eq!(
-        read(&mut split).as_deref(),
-        Some(&b"\xa9"[..]),
-        "the character first"
-    );
-    assert_eq!(read(&mut split).as_deref(), Some(RESET));
+    for chunks in [
+        &[&b"\xe4"[..], b"\xb8", b"\xad"][..],
+        &[&b"\x1b("[..], b"0q"][..],
+    ] {
+        let (mut split, wake) = pair(chunks);
+        read(&mut split).expect("the first part");
+        wake.ask(BEFORE, 1);
+        for part in &chunks[1..] {
+            assert_eq!(read(&mut split).as_deref(), Some(*part), "{chunks:?}");
+        }
+        assert_eq!(read(&mut split).as_deref(), Some(RESET), "{chunks:?}");
+    }
 }
 
 #[test]
-fn a_program_that_died_inside_a_sequence_keeps_the_reset_waiting() {
+fn a_program_silent_inside_a_sequence_gets_it_cancelled_past_the_quiet() {
     let (mut tapped, wake) = pair(&[b"\x1b[31"]);
     read(&mut tapped).expect("half a CSI");
-    wake.ask(1);
-    assert_eq!(read(&mut tapped), None, "nothing cut into it");
-    assert!(wake.pending.load(Ordering::Relaxed));
+    wake.ask(BEFORE, 1);
+    assert_eq!(read(&mut tapped), None, "nothing cut into it yet");
+    std::thread::sleep(QUIET);
+    let cancelled = read(&mut tapped).expect("a cancel and the reset");
+    assert_eq!(cancelled, [&[CAN][..], RESET].concat());
 }
 
 #[test]
-fn a_character_split_across_reads_is_found() {
-    assert!(mid_char(b"ab\xc3"));
-    assert!(mid_char(b"\xe4\xb8"));
-    assert!(!mid_char(b"\xe4\xb8\xad"));
-    assert!(!mid_char(b"x\x1b["));
-    assert!(!mid_char(b""));
+fn an_interrupted_read_keeps_the_reset_it_led() {
+    let (mut tapped, wake) = pair(&[]);
+    tapped.inner.interrupt = true;
+    wake.ask(BEFORE, 1);
+    assert_eq!(read(&mut tapped).as_deref(), Some(RESET));
 }
 
 #[test]

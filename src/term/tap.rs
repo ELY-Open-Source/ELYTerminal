@@ -39,8 +39,10 @@ pub(crate) struct Tapped<P> {
     pid: u32,
     /// A reset the view asked for, which the next read in ground carries.
     wake: Arc<Wake>,
-    /// The parser holds part of a character, which a reset would split.
-    mid_char: bool,
+    /// What the parser holds that the scanners do not, which a reset would split.
+    edge: Edge,
+    /// A reset went to the parser, which the next read reports.
+    landed: bool,
     last: Option<PathBuf>,
     /// The session's own shell names its prompts.
     named: bool,
@@ -61,7 +63,8 @@ impl<P> Tapped<P> {
             events,
             pid,
             wake,
-            mid_char: false,
+            edge: Edge::default(),
+            landed: false,
             last: None,
             named: false,
             #[cfg(windows)]
@@ -90,19 +93,9 @@ impl<P: EventedReadWrite> io::Read for Tapped<P> {
             if take == 0 {
                 return Ok(0);
             }
-            let ground = self.scanner.ground()
-                && self.modes.ground()
-                && self.prompts.ground()
-                && !self.mid_char;
-            let led = self.wake.lead(&mut buf[..take], ground, self.pid);
-            let (count, dry) = match self.fill(&mut buf[led..take]) {
-                Ok((count, dry)) => (led + count, dry),
-                // A silent program's woken read carries the reset alone.
-                Err(error) if led > 0 && error.kind() == io::ErrorKind::WouldBlock => (led, true),
-                Err(error) => return Err(error),
-            };
+            let (count, dry) = self.fill_resetting(buf, take)?;
             let passed = self.pass(buf, count);
-            self.mid_char = wake::mid_char(&buf[..passed]) || (passed == 0 && self.mid_char);
+            self.settle(&buf[..passed]);
             #[cfg(windows)]
             self.keep_waking(passed, dry);
             // Zero would end alacritty's turn while bytes wait.
@@ -177,7 +170,7 @@ impl<P: EventedReadWrite> Tapped<P> {
             "pty {}: a turn's bytes read, more may wait; waking the loop",
             self.pid
         );
-        self.wake.post(self.pid);
+        self.wake.ring(self.pid);
     }
 }
 
@@ -484,4 +477,5 @@ use holder::prompter;
 #[cfg(unix)]
 use holder::{holder, prompts};
 pub(crate) use modes::Modes;
-pub use wake::Wake;
+use wake::Edge;
+pub use wake::{QUIET, Wake};

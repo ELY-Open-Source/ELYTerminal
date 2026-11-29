@@ -211,7 +211,11 @@ fn a_reset_reaches_a_silent_program_s_terminal_through_conpty() {
         }
     };
     until(true);
-    pty.wake.ask(pty.pid);
+    let before = (
+        Default::default(),
+        alacritty_terminal::term::TermMode::empty(),
+    );
+    pty.wake.ask(before, pty.pid);
     until(false);
     assert!(
         pty.term

@@ -71,7 +71,7 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 PtyEvent::Term(Event::ChildExit(status)) => success = status.success(),
                 PtyEvent::Term(Event::PtyWrite(reply)) => pty.write(reply.into_bytes()),
                 PtyEvent::Term(Event::Exit) => break,
-                PtyEvent::Term(_) | PtyEvent::Mouse(_) => {}
+                PtyEvent::Term(_) | PtyEvent::Mouse(_) | PtyEvent::ModesReset => {}
             }
         }
         (folders, marks, statuses, asks, said, success)
@@ -484,7 +484,11 @@ fn a_reset_reaches_a_silent_program_s_terminal() {
         }
     };
     until(true);
-    pty.wake.ask(pty.pid);
+    let before = (
+        Default::default(),
+        alacritty_terminal::term::TermMode::empty(),
+    );
+    pty.wake.ask(before, pty.pid);
     until(false);
     assert!(
         pty.term
