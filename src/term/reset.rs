@@ -11,6 +11,24 @@ use gpui::Context;
 
 use super::view::TerminalView;
 
+/// The mouse modes the parser holds, by their numbers.
+const MOUSE: [(TermMode, NamedPrivateMode); 5] = [
+    (
+        TermMode::MOUSE_REPORT_CLICK,
+        NamedPrivateMode::ReportMouseClicks,
+    ),
+    (
+        TermMode::MOUSE_DRAG,
+        NamedPrivateMode::ReportCellMouseMotion,
+    ),
+    (
+        TermMode::MOUSE_MOTION,
+        NamedPrivateMode::ReportAllMouseMotion,
+    ),
+    (TermMode::UTF8_MOUSE, NamedPrivateMode::Utf8Mouse),
+    (TermMode::SGR_MOUSE, NamedPrivateMode::SgrMouse),
+];
+
 /// What a reset turned off: focus reporting, the kitty flags, and whether the cursor was hidden.
 struct Left {
     focus: bool,
@@ -18,11 +36,17 @@ struct Left {
     hidden: bool,
 }
 
-/// Turns off focus reporting and the shown screen's kitty flags, and shows the cursor.
+/// Turns off the parser's mouse modes, focus reporting and the shown screen's kitty flags, and shows the cursor.
 fn reset<T: EventListener>(term: &mut Term<T>) -> Left {
     let was = *term.mode();
+    for (mode, named) in MOUSE {
+        if was.contains(mode) {
+            term.unset_private_mode(PrivateMode::Named(named));
+        }
+    }
     let left = Left {
-        focus: was.contains(TermMode::FOCUS_IN_OUT),
+        // ConPTY asks for focus reports itself, at its start.
+        focus: !cfg!(windows) && was.contains(TermMode::FOCUS_IN_OUT),
         kitty: was & TermMode::KITTY_KEYBOARD_PROTOCOL,
         hidden: !was.contains(TermMode::SHOW_CURSOR),
     };
@@ -41,8 +65,8 @@ impl TerminalView {
     pub(super) fn reset_modes(&mut self, cx: &mut Context<Self>) {
         let left = reset(&mut self.pty.term.lock());
         self.kitty = TermMode::empty();
-        // The tap holds the mouse mode too, dropped before it scans its next read.
-        self.pty.reset.store(true, Ordering::Relaxed);
+        // The tap holds the mouse mode too, dropped before it scans its next read; modes it read before go unheard.
+        self.pty.reset.fetch_add(1, Ordering::Relaxed);
         let mouse = std::mem::take(&mut self.mouse);
         log::info!(
             "terminal {}: input modes reset: mouse {mouse:?}, focus reporting {}, kitty {:?}, hidden cursor {}",
@@ -78,12 +102,20 @@ mod tests {
 
     #[test]
     fn a_reset_turns_off_what_a_program_left_and_keeps_the_screen() {
-        let mut term = term(b"history\r\n\x1b[?1004h\x1b[?25l\x1b[>1u\x1b[>3u\x1b[?2004htext");
+        let mut term = term(
+            b"history\r\n\x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?25l\x1b[>1u\x1b[>3u\x1b[?2004htext",
+        );
         let left = reset(&mut term);
-        assert!(left.focus && left.hidden);
+        assert_eq!(left.focus, !cfg!(windows), "ConPTY's own");
+        assert!(left.hidden);
+        assert!(
+            !term
+                .mode()
+                .intersects(TermMode::MOUSE_MODE | TermMode::SGR_MOUSE)
+        );
         assert!(left.kitty.contains(TermMode::DISAMBIGUATE_ESC_CODES));
         let mode = *term.mode();
-        assert!(!mode.contains(TermMode::FOCUS_IN_OUT));
+        assert_eq!(mode.contains(TermMode::FOCUS_IN_OUT), cfg!(windows));
         assert!(mode.contains(TermMode::SHOW_CURSOR));
         assert!(!mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL));
         assert!(mode.contains(TermMode::BRACKETED_PASTE), "the shell's own");

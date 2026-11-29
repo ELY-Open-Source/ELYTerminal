@@ -1,5 +1,7 @@
 //! What the pty reports, as the view hears it.
 
+use std::sync::atomic::Ordering;
+
 use super::*;
 
 /// How long output and scrolling rest before history packs.
@@ -44,7 +46,13 @@ impl TerminalView {
                     cx.emit(TerminalEvent::Folder(folder, host));
                 }
                 PtyEvent::Term(event) => self.term_event(event, cx),
-                PtyEvent::Mouse(mode) => self.mouse = mode,
+                // A mode read before the latest reset is the dead program's.
+                PtyEvent::Mouse(mode, resets)
+                    if resets == self.pty.reset.load(Ordering::Relaxed) =>
+                {
+                    self.mouse = mode
+                }
+                PtyEvent::Mouse(..) => {}
                 #[cfg(windows)]
                 PtyEvent::Win32(on) => self.win32 = on,
                 PtyEvent::Mark(Mark::Done(status), _) => self.finished(status, cx),

@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex, atomic::AtomicBool},
+    sync::{Arc, Mutex, atomic::AtomicU64},
 };
 
 #[cfg(windows)]
@@ -34,7 +34,8 @@ pub enum PtyEvent {
     Term(Event),
     /// A folder, and the host it lies on when another.
     Folder(PathBuf, Option<String>),
-    Mouse(MouseMode),
+    /// The mouse mode, and the resets the tap had seen when it read it.
+    Mouse(MouseMode, u64),
     /// An OSC 133 mark, and who held the terminal then.
     Mark(Mark, Holder),
     /// OSC 7501 status, with the group holding the terminal then.
@@ -90,8 +91,8 @@ pub struct Pty {
     pub quote: Quote,
     /// Its kitty graphics: the parser writes them, the view draws.
     pub graphics: Arc<Mutex<Shared>>,
-    /// Asks the tap to drop the mouse mode it holds, at its next read.
-    pub(super) reset: Arc<AtomicBool>,
+    /// Counts Reset input modes; the tap drops its mouse mode at each new count.
+    pub(super) reset: Arc<AtomicU64>,
     notifier: Notifier,
     #[cfg(unix)]
     master: std::fs::File,
@@ -257,7 +258,7 @@ fn run(
     let shared = graphics.shared();
     term.set_graphics(Box::new(graphics));
     let term = Arc::new(FairMutex::new(term));
-    let reset = Arc::new(AtomicBool::new(false));
+    let reset = Arc::new(AtomicU64::new(0));
     let tapped = Tapped::new(raw, sender, pid, reset.clone());
     #[cfg(unix)]
     let tapped = tapped.holding(master.try_clone().map_err(|error| {

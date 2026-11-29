@@ -1,7 +1,7 @@
 use std::{
     io,
     path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{Arc, atomic::AtomicU64},
 };
 
 use alacritty_terminal::{
@@ -41,8 +41,8 @@ pub(crate) struct Tapped<P> {
     titles: Titles,
     events: UnboundedSender<PtyEvent>,
     pid: u32,
-    /// The view reset the mouse mode; the held one goes before the next read is scanned.
-    reset: Arc<AtomicBool>,
+    /// The view's count of resets; at a new one the held mouse mode goes before the next read is scanned.
+    reset: Arc<AtomicU64>,
     last: Option<PathBuf>,
     /// The session's own shell names its prompts.
     named: bool,
@@ -59,7 +59,7 @@ impl<P> Tapped<P> {
         inner: P,
         events: UnboundedSender<PtyEvent>,
         pid: u32,
-        reset: Arc<AtomicBool>,
+        reset: Arc<AtomicU64>,
     ) -> Self {
         Self {
             inner,

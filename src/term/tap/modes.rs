@@ -1,6 +1,6 @@
 //! The private modes the tap follows before the parser.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures::channel::mpsc::UnboundedSender;
 
@@ -26,6 +26,8 @@ pub(crate) struct Modes {
     /// Past a `:`, whose subparameters the parser's mode sets skip.
     sub: bool,
     pub(super) mode: MouseMode,
+    /// The view's count of resets as the mode was last dropped.
+    resets: u64,
     /// Keys go as Windows' records, as ConPTY asks; a full reset ends it, as in Windows Terminal.
     #[cfg(windows)]
     pub(super) win32: bool,
@@ -36,18 +38,22 @@ impl Modes {
     pub(super) fn scan(
         &mut self,
         read: &[u8],
-        reset: &AtomicBool,
+        reset: &AtomicU64,
         events: &UnboundedSender<PtyEvent>,
         pid: u32,
     ) {
-        if reset.swap(false, Ordering::Relaxed) {
-            self.mode = MouseMode::default();
+        let resets = reset.load(Ordering::Relaxed);
+        if resets != self.resets {
+            (self.mode, self.resets) = (MouseMode::default(), resets);
         }
         #[cfg(windows)]
         let win32 = self.win32;
         if let Some(mode) = self.feed(read) {
             log::info!("pty {pid}: mouse {mode:?}");
-            if events.unbounded_send(PtyEvent::Mouse(mode)).is_err() {
+            if events
+                .unbounded_send(PtyEvent::Mouse(mode, resets))
+                .is_err()
+            {
                 log::debug!("pty {pid}: a mouse mode after its session closed");
             }
         }
@@ -139,21 +145,25 @@ mod tests {
     #[test]
     fn a_reset_drops_the_held_mode_before_the_next_read() {
         let (events, mut heard) = unbounded();
-        let (mut modes, reset) = (Modes::default(), AtomicBool::new(false));
+        let (mut modes, reset) = (Modes::default(), AtomicU64::new(0));
         modes.scan(b"\x1b[?1003h\x1b[?1006h", &reset, &events, 1);
         assert_eq!(modes.mode.tracking, Tracking::Any);
-        reset.store(true, Ordering::Relaxed);
+        reset.fetch_add(1, Ordering::Relaxed);
         modes.scan(b"\x1b[?1006h", &reset, &events, 1);
         let mode = MouseMode {
             tracking: Tracking::Off,
             format: Format::Sgr,
         };
         assert_eq!(modes.mode, mode, "the dead program's tracking stays off");
-        assert!(!reset.load(Ordering::Relaxed));
-        let mut last = None;
-        while let Ok(PtyEvent::Mouse(mode)) = heard.try_recv() {
-            last = Some(mode);
+        let mut heard_all = Vec::new();
+        while let Ok(PtyEvent::Mouse(mode, resets)) = heard.try_recv() {
+            heard_all.push((mode.tracking, resets));
         }
-        assert_eq!(last, Some(mode));
+        let first = (Tracking::Any, 0);
+        assert_eq!(
+            heard_all,
+            [first, (Tracking::Off, 1)],
+            "each carries the resets it saw"
+        );
     }
 }
