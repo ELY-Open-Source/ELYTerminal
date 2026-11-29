@@ -8,8 +8,7 @@ use futures::channel::mpsc::UnboundedSender;
 use polling::{Event, PollMode, Poller};
 
 use super::{
-    clipboard,
-    marks::{self, Mark},
+    clipboard, marks,
     notify::{self, Kitty},
     prompts::{self, Prompts},
     pty::PtyEvent,
@@ -44,8 +43,8 @@ pub(crate) struct Tapped<P> {
     /// A reset went to the parser, which the next read reports.
     landed: bool,
     last: Option<PathBuf>,
-    /// The session's own shell names its prompts, and the session runs a shell.
-    shell: (bool, bool),
+    /// What the session's shell is known to do.
+    shell: Shell,
     /// Bytes since the pty ran dry or the loop woke.
     #[cfg(windows)]
     unwoken: usize,
@@ -66,7 +65,7 @@ impl<P> Tapped<P> {
             edge: Edge::default(),
             landed: false,
             last: None,
-            shell: (false, true),
+            shell: Shell::default(),
             #[cfg(windows)]
             unwoken: 0,
             #[cfg(unix)]
@@ -76,9 +75,14 @@ impl<P> Tapped<P> {
 
     /// Names, by `master`, the process group each report comes from.
     #[cfg(unix)]
-    pub fn holding(mut self, master: std::fs::File, (login, shell): (bool, bool)) -> Self {
+    pub fn holding(mut self, master: std::fs::File, login: bool) -> Self {
         self.master = Some((master, login));
-        self.shell.1 = shell;
+        self
+    }
+
+    /// Marks that the session started an interactive shell, whose command ends reset.
+    pub fn started(mut self, shell: bool) -> Self {
+        self.shell.started = shell;
         self
     }
 }
@@ -130,14 +134,16 @@ impl<P: EventedReadWrite> Tapped<P> {
         let (kitty, titles, shell) = (&mut self.kitty, &mut self.titles, &mut self.shell);
         let rewriter = &mut self.prompts;
         #[cfg(unix)]
-        let (holder, prompts) = (
+        let (holder, prompts, own) = (
             || holder(self.master.as_ref(), pid),
             |group: Option<i32>, click| group.is_some_and(|group| prompts(group, click, pid)),
+            |_| foreground(self.master.as_ref(), pid).is_some_and(|group| leads(group, pid)),
         );
         #[cfg(windows)]
-        let (holder, prompts) = (
+        let (holder, prompts, own) = (
             || None,
             |group: Option<i32>, _| group.is_none() && nested(pid),
+            |ours| if ours { idle(pid) } else { nested(pid) },
         );
         self.scanner.feed(read, &mut |found| {
             report(
@@ -146,8 +152,7 @@ impl<P: EventedReadWrite> Tapped<P> {
                 pid,
                 last,
                 (kitty, titles, shell, rewriter),
-                &holder,
-                &prompts,
+                (&holder, &prompts, &own),
             )
         });
         let out = self.prompts.pass(&buf[..count]);
@@ -187,9 +192,8 @@ fn report(
     events: &UnboundedSender<PtyEvent>,
     pid: u32,
     last: &mut Option<PathBuf>,
-    (kitty, titles, (named, shell), rewriter): (&mut Kitty, &mut Titles, &mut Shell, &mut Prompts),
-    holder: &dyn Fn() -> Option<i32>,
-    prompts: &dyn Fn(Option<i32>, marks::Click) -> bool,
+    (kitty, titles, shell, rewriter): (&mut Kitty, &mut Titles, &mut Shell, &mut Prompts),
+    (holder, prompts, own): Reads,
 ) {
     let event = match found {
         Found::Reset => {
@@ -211,24 +215,12 @@ fn report(
         },
         Found::Osc(body, length) => {
             if let Some(mark) = body.strip_prefix(b"133;").and_then(marks::read) {
-                let holder = match mark {
-                    Mark::Prompt(_) if body.strip_prefix(b"133;").is_some_and(marks::named) => {
-                        // A nested shell's name stays its own.
-                        *named |= holder().is_some_and(|group| u32::try_from(group) == Ok(pid));
-                        Holder::Shell
-                    }
-                    Mark::Prompt(click) => prompter(click, holder(), pid, *named, prompts),
-                    Mark::Done(_) => {
-                        let ours = body.strip_prefix(b"133;").is_some_and(marks::ours);
-                        ender((ours, *shell), holder(), pid, *named, prompts)
-                    }
-                    _ => Holder::Unknown,
-                };
-                log::debug!("pty {pid}: {mark:?} held by {holder:?}");
+                let (holder, ends) = held(mark, body, pid, shell, (holder, prompts, own));
                 // The rewriter takes a verdict for each D whose body the scanner kept.
-                if matches!(mark, Mark::Done(_)) {
-                    rewriter.heard(holder == Holder::Shell);
+                if let Some(ends) = ends {
+                    rewriter.heard(ends);
                 }
+                log::debug!("pty {pid}: {mark:?} held by {holder:?}");
                 PtyEvent::Mark(mark, holder)
             } else if let Some(status) = body
                 .strip_prefix(b"7501;")
@@ -486,14 +478,11 @@ mod modes;
 mod tests;
 mod wake;
 
-#[cfg(windows)]
-use holder::nested;
-use holder::{ender, prompter};
-
-/// Whether the session's shell names its prompts, and whether it runs one.
-type Shell = (bool, bool);
+use holder::{Reads, Shell, held};
 #[cfg(unix)]
-use holder::{holder, prompts};
+use holder::{foreground, holder, leads, prompts};
+#[cfg(windows)]
+use holder::{idle, nested};
 pub(crate) use modes::Modes;
 use wake::Edge;
 pub(crate) use wake::RESET;

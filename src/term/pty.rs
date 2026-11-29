@@ -187,11 +187,10 @@ pub fn spawn(
         launch.cwd.display()
     );
     let login = cfg!(target_os = "macos") && launch.program.is_none();
-    // A command's end resets only where the session runs an interactive shell, not `-e ssh`.
-    let shell = launch.program.as_ref().is_none_or(|(program, args)| {
-        crate::term::shell::options(std::path::Path::new(program))
-            .is_some_and(|o| o.interactive(args))
-    });
+    // Command ends reset only where the session starts an interactive shell, not `-e ssh`.
+    let shell = launch.reports
+        || (launch.program.as_ref())
+            .is_none_or(|(program, args)| super::shell::starts(program, args));
     run(raw, pid, (launch.quote, login, shell), size, cell, config)
 }
 
@@ -235,7 +234,7 @@ pub fn adopt(
     Ok((pty, events, launch))
 }
 
-/// Runs the grid and its event loop on a started pty; `login` and `shell` name the tap's shell on Unix.
+/// Runs the grid and its event loop on a started pty; `login` names the tap's shell on Unix, `shell` whether it is one.
 #[cfg_attr(windows, allow(unused_variables))]
 fn run(
     raw: Raw,
@@ -263,13 +262,13 @@ fn run(
     let wake = Arc::new(
         Wake::new().map_err(|error| anyhow::anyhow!("pty {pid}: no wake for resets: {error}"))?,
     );
-    let tapped = Tapped::new(raw, sender, pid, wake.clone());
+    let tapped = Tapped::new(raw, sender, pid, wake.clone()).started(shell);
     #[cfg(unix)]
     let tapped = tapped.holding(
         master.try_clone().map_err(|error| {
             anyhow::anyhow!("pty {pid}: no copy of the master for the tap: {error}")
         })?,
-        (login, shell),
+        login,
     );
     let event_loop = EventLoop::new(term.clone(), listener, tapped, true, false)?;
     let notifier = Notifier(event_loop.channel());

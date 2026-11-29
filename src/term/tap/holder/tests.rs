@@ -40,29 +40,63 @@ fn an_unnamed_prompt_is_held_by_its_group_as_its_leader_reads() {
 }
 
 #[test]
-fn a_command_end_is_the_shell_s_only_where_the_session_runs_one() {
+fn a_command_end_resets_only_where_the_session_s_shell_started_it() {
     let program = |_: Option<i32>, _: Click| false;
-    // Ours, the session's shell's.
+    let (at_prompt, running) = (|_: bool| true, |_: bool| false);
+    let started = || Shell {
+        started: true,
+        ..Shell::default()
+    };
+    let mark = |done, ours, group, shell: &mut Shell, own: &dyn Fn(bool) -> bool| {
+        command((done, ours), Some(group), 10, shell, own, &program)
+    };
+    // The shell's C, then its D, which resets once.
+    let mut shell = started();
     assert_eq!(
-        ender((true, true), Some(10), 10, true, &program),
-        Holder::Shell
+        mark(false, true, 10, &mut shell, &at_prompt),
+        (Holder::Unknown, false)
     );
-    // Ours over ssh, another group's.
-    let remote = ender((true, true), Some(20), 10, true, &program);
-    assert_eq!(remote, Holder::Group(20));
-    // `-e ssh`: the program's own group, no shell.
     assert_eq!(
-        ender((true, false), Some(10), 10, true, &program),
-        Holder::Unknown
+        mark(true, true, 10, &mut shell, &at_prompt),
+        (Holder::Shell, true)
+    );
+    // A background job's D at the prompt ends no command.
+    assert_eq!(
+        mark(true, false, 10, &mut shell, &at_prompt),
+        (Holder::Shell, false)
+    );
+    // Over ssh, another group's marks leave the shell's command open.
+    mark(false, true, 10, &mut shell, &at_prompt);
+    assert_eq!(
+        mark(true, true, 20, &mut shell, &at_prompt),
+        (Holder::Group(20), false)
     );
     assert_eq!(
-        ender((false, false), Some(10), 10, false, &program),
-        Holder::Unknown
+        mark(true, true, 10, &mut shell, &at_prompt),
+        (Holder::Shell, true)
     );
-    // fish's own, unnamed.
+    // `exec ssh`: the group's leader runs no shell now.
+    mark(false, true, 10, &mut shell, &at_prompt);
     assert_eq!(
-        ender((false, true), Some(10), 10, false, &program),
-        Holder::Shell
+        mark(true, true, 10, &mut shell, &running),
+        (Holder::Unknown, false)
+    );
+    // `-e ssh`: the session started no shell.
+    let mut none = Shell::default();
+    mark(false, true, 10, &mut none, &at_prompt);
+    assert_eq!(
+        mark(true, true, 10, &mut none, &at_prompt),
+        (Holder::Unknown, false)
+    );
+    // A program's unnamed D under a shell that names its own.
+    let mut named = Shell {
+        named: true,
+        ..started()
+    };
+    mark(false, true, 10, &mut named, &at_prompt);
+    assert_eq!(
+        mark(true, false, 10, &mut named, &at_prompt),
+        (Holder::Unknown, false)
     );
 }
 

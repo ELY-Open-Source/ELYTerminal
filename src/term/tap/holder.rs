@@ -1,19 +1,67 @@
-use super::{Holder, marks::Click};
+use super::{
+    Holder,
+    marks::{self, Click, Mark},
+};
+
+/// The foreground's holder, whether a group's interactive shell drew a mark, and whether the session's own did.
+pub(super) type Reads<'a> = (
+    &'a dyn Fn() -> Option<i32>,
+    &'a dyn Fn(Option<i32>, Click) -> bool,
+    &'a dyn Fn(bool) -> bool,
+);
+
+/// A mark's holder, and for a D whether it ends the shell's command.
+pub(super) fn held(
+    mark: Mark,
+    body: &[u8],
+    pid: u32,
+    shell: &mut Shell,
+    (holder, prompts, own): Reads,
+) -> (Holder, Option<bool>) {
+    let body = body.strip_prefix(b"133;").unwrap_or_default();
+    match mark {
+        Mark::Prompt(_) if marks::named(body) => {
+            // A nested shell's name stays its own.
+            shell.named |= holder().is_some_and(|group| u32::try_from(group) == Ok(pid));
+            (Holder::Shell, None)
+        }
+        Mark::Prompt(click) => (prompter(click, holder(), pid, shell.named, prompts), None),
+        Mark::Output | Mark::Done(_) => {
+            let done = matches!(mark, Mark::Done(_));
+            let (holder, ends) = command(
+                (done, marks::ours(body)),
+                holder(),
+                pid,
+                shell,
+                own,
+                prompts,
+            );
+            (holder, done.then_some(ends))
+        }
+        Mark::Input => (Holder::Unknown, None),
+    }
+}
+
+/// The process group that holds the terminal now, by `master`, as the kernel names it.
+#[cfg(unix)]
+pub(super) fn foreground(master: Option<&(std::fs::File, bool)>, pid: u32) -> Option<i32> {
+    match crate::term::unix::foreground(&master?.0) {
+        Ok(group) => group,
+        Err(error) => {
+            log::warn!("pty {pid}: no foreground group for a report: {error}");
+            None
+        }
+    }
+}
 
 /// The process group that holds the terminal now, by `master`.
 #[cfg(unix)]
 pub(super) fn holder(master: Option<&(std::fs::File, bool)>, pid: u32) -> Option<i32> {
     use crate::term::unix;
-    let (master, login) = master?;
-    let group = match unix::foreground(master) {
-        Ok(group) => group?,
-        Err(error) => {
-            log::warn!("pty {pid}: no foreground group for a report: {error}");
-            return None;
-        }
-    };
+    let group = foreground(master, pid)?;
+    let login = master?.1;
     // The session's own shell counts as the pty's process, `login`'s child among them.
-    match unix::own(pid as i32, *login, group) {
+    match unix::own(pid as i32, login, group) {
         Ok(true) => Some(pid as i32),
         Ok(false) => Some(group),
         Err(error) => {
@@ -64,7 +112,26 @@ pub(super) fn prompts(group: i32, click: Click, pid: u32) -> bool {
             }
         };
     }
-    let Some(options) = shell::options(&exe) else {
+    // fish and nu mark their own lines and fork no copy.
+    interactive(group, &exe, pid)
+        && ((click != Click::Arrows && shell::clicks(&exe))
+            || unix::lone(group).unwrap_or_else(|error| {
+                log::warn!("pty {pid}: group {group}'s processes do not read: {error}");
+                false
+            }))
+}
+
+/// Whether an interactive shell leads `group`, as the session's own does at its prompt.
+#[cfg(unix)]
+pub(super) fn leads(group: i32, pid: u32) -> bool {
+    leader(group, pid).is_some_and(|exe| interactive(group, &exe, pid))
+}
+
+/// Whether `group`'s leader, running `exe`, is a shell started interactive.
+#[cfg(unix)]
+fn interactive(group: i32, exe: &std::path::Path, pid: u32) -> bool {
+    use crate::term::{shell, unix};
+    let Some(options) = shell::options(exe) else {
         return false;
     };
     let interactive = match unix::args(group) {
@@ -83,35 +150,45 @@ pub(super) fn prompts(group: i32, click: Click, pid: u32) -> bool {
         }
     };
     // An exec between the two reads mixes two programs.
-    if interactive && leader(group, pid).as_ref() != Some(&exe) {
+    if interactive && leader(group, pid).as_deref() != Some(exe) {
         log::debug!("pty {pid}: group {group} left {exe:?} mid-read");
         return false;
     }
-    // fish and nu mark their own lines and fork no copy.
     interactive
-        && ((click != Click::Arrows && shell::clicks(&exe))
-            || unix::lone(group).unwrap_or_else(|error| {
-                log::warn!("pty {pid}: group {group}'s processes do not read: {error}");
-                false
-            }))
 }
 
-/// Whether an interactive shell, the one leaf under the session's or the session's own running nothing, drew it.
+/// The one process under the session's shell that starts none, and its name.
 #[cfg(windows)]
-pub(super) fn nested(pid: u32) -> bool {
-    use crate::term::{procs, shell};
+fn leaf(pid: u32) -> Option<(u32, String)> {
+    use crate::term::procs;
     let processes = match procs::processes() {
         Ok(processes) => processes,
         Err(error) => {
             log::warn!("pty {pid}: the processes do not read: {error}");
-            return false;
+            return None;
         }
     };
     let [leaf] = leaves(&processes, pid, &procs::started)[..] else {
+        return None;
+    };
+    let (_, _, name) = processes.into_iter().find(|(id, ..)| *id == leaf)?;
+    Some((leaf, name))
+}
+
+/// Whether the session's own shell runs nothing.
+#[cfg(windows)]
+pub(super) fn idle(pid: u32) -> bool {
+    leaf(pid).is_some_and(|(leaf, _)| leaf == pid)
+}
+
+/// Whether an interactive shell, the one leaf under the session's, the session's own among them, drew it.
+#[cfg(windows)]
+pub(super) fn nested(pid: u32) -> bool {
+    use crate::term::{procs, shell};
+    let Some((leaf, name)) = leaf(pid) else {
         return false;
     };
-    let name = processes.iter().find(|(id, ..)| *id == leaf);
-    let Some(options) = name.and_then(|(_, _, name)| shell::options(name.as_ref())) else {
+    let Some(options) = shell::options(name.as_ref()) else {
         return false;
     };
     match procs::launch(leaf) {
@@ -161,20 +238,43 @@ pub(super) fn leaves(
     under.iter().copied().filter(|pid| !starts(*pid)).collect()
 }
 
-/// A command end's holder: our named one's group, else as an unnamed prompt's; none where the session runs no shell.
-pub(super) fn ender(
-    (ours, shell): (bool, bool),
+/// What the tap knows of the session's shell.
+#[derive(Default)]
+pub(super) struct Shell {
+    /// It names its prompts.
+    pub named: bool,
+    /// The session started one, its program read at the start.
+    pub started: bool,
+    /// It started a command, which its D ends.
+    pub ran: bool,
+}
+
+/// A C's or D's holder, the session's own read by `own` with whether it is ours; for a D, whether it ends the shell's command.
+fn command(
+    (done, ours): (bool, bool),
     group: Option<i32>,
     pid: u32,
-    named: bool,
+    shell: &mut Shell,
+    own: &dyn Fn(bool) -> bool,
     prompts: &dyn Fn(Option<i32>, Click) -> bool,
-) -> Holder {
-    match group {
-        Some(group) if ours && u32::try_from(group) != Ok(pid) => Holder::Group(group),
-        Some(_) if !shell => Holder::Unknown,
-        _ if ours => Holder::Shell,
-        _ => prompter(Click::Arrows, group, pid, named, prompts),
+) -> (Holder, bool) {
+    let holder = match group {
+        Some(group) if u32::try_from(group) != Ok(pid) && ours => Holder::Group(group),
+        Some(group) if u32::try_from(group) != Ok(pid) => {
+            prompter(Click::Arrows, Some(group), pid, shell.named, prompts)
+        }
+        // A program's under a shell that names its own, as PowerShell's group holds both.
+        _ if !ours && shell.named => Holder::Unknown,
+        _ if shell.started && own(ours) => Holder::Shell,
+        _ => Holder::Unknown,
+    };
+    if !done {
+        shell.ran |= holder == Holder::Shell;
+        return (Holder::Unknown, false);
     }
+    // A D at a prompt, a background job's, ends no command.
+    let ends = holder == Holder::Shell && std::mem::take(&mut shell.ran);
+    (holder, ends)
 }
 
 /// An unnamed prompt's holder, by its click and `group`, or none.

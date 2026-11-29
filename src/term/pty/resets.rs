@@ -79,14 +79,22 @@ fn the_shell_s_prompt_after_a_command_turns_off_what_it_left() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_login_shell_s_named_command_end_is_its_own() {
-    // No user's zsh setup or history.
+    // login sets HOME again, so only zsh's ZDOTDIR and fish's XDG folders keep the user's setup out.
+    let shell = crate::term::unix::login_shell_path().expect("the login shell");
+    if !["zsh", "fish"].contains(&shell.rsplit('/').next().unwrap_or_default()) {
+        eprintln!("skipped: the login shell {shell} would read the user's own setup");
+        return;
+    }
     let dotdir = std::env::temp_dir().join(format!("ely-reset-login-{}", std::process::id()));
-    std::fs::create_dir_all(&dotdir).expect("an empty ZDOTDIR");
+    std::fs::create_dir_all(&dotdir).expect("an empty home");
+    let home = dotdir.display().to_string();
     let launch = Launch {
         program: None,
         cwd: std::env::temp_dir(),
         env: vec![
-            ("ZDOTDIR".into(), dotdir.display().to_string()),
+            ("ZDOTDIR".into(), home.clone()),
+            ("XDG_CONFIG_HOME".into(), home.clone()),
+            ("XDG_DATA_HOME".into(), home),
             ("HISTFILE".into(), String::new()),
         ],
         reports: false,
@@ -108,5 +116,5 @@ fn the_login_shell_s_named_command_end_is_its_own() {
     };
     until(true);
     until(false);
-    std::fs::remove_dir_all(&dotdir).expect("the ZDOTDIR goes");
+    std::fs::remove_dir_all(&dotdir).expect("the home goes");
 }

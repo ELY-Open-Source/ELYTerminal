@@ -195,6 +195,11 @@ const PWSH: &[(&str, &str)] = &[
     ),
 ];
 
+/// Whether `program`, given `args`, starts an interactive shell.
+pub(crate) fn starts(program: &str, args: &[String]) -> bool {
+    options(Path::new(program)).is_some_and(|options| options.interactive(args))
+}
+
 /// A shell's options where it leads its prompt; none elsewhere.
 pub(crate) fn options(path: &Path) -> Option<Options> {
     let plain = Options {

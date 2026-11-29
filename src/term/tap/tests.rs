@@ -466,17 +466,16 @@ fn a_turn_s_bytes_with_more_waiting_wake_the_event_loop_once() {
 fn only_the_session_s_own_named_prompt_names_its_shell() {
     let (events, mut heard) = futures::channel::mpsc::unbounded();
     let (mut kitty, mut titles, mut shell, mut last) =
-        (Kitty::default(), Titles::default(), (false, true), None);
+        (Kitty::default(), Titles::default(), Shell::default(), None);
     let mut rewriter = Prompts::default();
-    let mut prompt = |body: &[u8], group: i32, shell: &mut (bool, bool)| {
+    let mut prompt = |body: &[u8], group: i32, shell: &mut Shell| {
         report(
             Found::Osc(body, body.len()),
             &events,
             10,
             &mut last,
             (&mut kitty, &mut titles, shell, &mut rewriter),
-            &|| Some(group),
-            &|_, _| false,
+            (&|| Some(group), &|_, _| false, &|_| false),
         );
         match heard.try_recv() {
             Ok(PtyEvent::Mark(_, holder)) => holder,
@@ -488,13 +487,13 @@ fn only_the_session_s_own_named_prompt_names_its_shell() {
         prompt(b"133;A;aid=elyterminal", 20, &mut shell),
         Holder::Shell
     );
-    assert!(!shell.0);
+    assert!(!shell.named);
     // Back in fish, its unnamed prompt is the shell's.
     assert_eq!(prompt(b"133;A", 10, &mut shell), Holder::Shell);
     assert_eq!(
         prompt(b"133;A;aid=elyterminal", 10, &mut shell),
         Holder::Shell
     );
-    assert!(shell.0);
+    assert!(shell.named);
     assert_eq!(prompt(b"133;A", 10, &mut shell), Holder::Unknown);
 }

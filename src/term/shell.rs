@@ -440,9 +440,9 @@ fn alias(path: &str) -> bool {
 mod options;
 #[cfg(unix)]
 pub(super) use options::clicks;
-pub(super) use options::options;
 #[cfg(unix)]
 pub(super) use options::relays;
+pub(super) use options::{options, starts};
 
 #[cfg(all(test, unix))]
 mod tests;
