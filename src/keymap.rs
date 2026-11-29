@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, bail, ensure};
 use ely_gpui_component::forms::{Copy, Paste, SelectAll};
 use gpui::{
-    Action, App, DummyKeyboardMapper, Global, KeyBinding, KeyBindingContextPredicate, Keystroke,
-    Modifiers, NoAction,
+    Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, Modifiers, NoAction,
+    OperatingSystem,
 };
 
 use crate::{
@@ -21,6 +21,15 @@ use crate::{
         self, CloseSession, LastSession, MovePane, NewSession, NextPane, NextSession, PreviousPane,
         PreviousSession, SelectSession, SplitDown, SplitRight, TogglePanel, ToggleSessions,
     },
+};
+
+/// The system whose spelling keys parse and print in.
+pub const OS: OperatingSystem = if cfg!(target_os = "macos") {
+    OperatingSystem::Mac
+} else if cfg!(windows) {
+    OperatingSystem::Windows
+} else {
+    OperatingSystem::Linux
 };
 
 /// The sessions a key shows by their place.
@@ -70,7 +79,7 @@ impl Command {
         shortcuts: &Shortcuts,
         commands: &'a [Command],
     ) -> Option<&'a Command> {
-        let stroke = |key: &str| Keystroke::parse(key).ok().map(|stroke| stroke.unparse());
+        let stroke = |key: &str| Some(Keystroke::parse_with_os(key, OS).ok()?.unparse(OS));
         let own = stroke(key)?;
         commands.iter().find(|other| {
             other.name != self.name
@@ -387,14 +396,14 @@ pub fn check(shortcuts: &Shortcuts) -> anyhow::Result<()> {
     let mut held: Vec<(String, &Command)> = Vec::new();
     for command in &commands {
         for key in command.keys(shortcuts, &commands) {
-            let stroke = Keystroke::parse(&key)
+            let stroke = Keystroke::parse_with_os(&key, OS)
                 .with_context(|| format!("shortcuts: {}'s {key:?} is no key", command.name))?;
             // gpui reads any word as a key's name.
             let named = !stroke.key.is_empty()
                 && !stroke.key.contains(char::is_whitespace)
                 && !MODIFIERS.contains(&stroke.key.as_str());
             ensure!(named, "shortcuts: {}'s {key:?} names no key", command.name);
-            let stroke = stroke.unparse();
+            let stroke = stroke.unparse(OS);
             ensure!(
                 !FOCUS_KEYS.contains(&stroke.as_str()),
                 "shortcuts: {key} moves the focus and goes to the terminal's program, so {} cannot take it",
@@ -470,15 +479,8 @@ pub fn apply(cx: &mut App) {
         });
         for key in command.keys(&shortcuts, &commands) {
             let action = command.action.boxed_clone();
-            let binding = KeyBinding::load(
-                &key,
-                action,
-                context.clone(),
-                false,
-                None,
-                &DummyKeyboardMapper,
-            )
-            .expect("the settings checked the key");
+            let binding = KeyBinding::load(&key, action, context.clone(), false, None, cx)
+                .expect("the settings checked the key");
             bindings.push(binding);
         }
     }

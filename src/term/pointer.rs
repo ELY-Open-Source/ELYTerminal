@@ -8,7 +8,7 @@ use alacritty_terminal::{
 };
 use gpui::{
     App, Context, DispatchPhase, Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent, Size, Task, Window,
+    MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Size, Task, Window,
 };
 
 use super::{
@@ -393,12 +393,7 @@ impl TerminalView {
         }
     }
 
-    pub(super) fn wheel(
-        &mut self,
-        event: &ScrollWheelEvent,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let height = self.pointer.cell.height;
         if height <= Pixels::ZERO {
             return;

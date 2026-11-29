@@ -12,5 +12,5 @@ RUN sed -i 's|http://|https://|g' /etc/apt/sources.list \
     libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev \
     dpkg-dev rpm patchelf file xz-utils desktop-file-utils shellcheck lintian xvfb \
  && rm -rf /var/lib/apt/lists/* \
- && rustup component add clippy rustfmt
+ && rustup component add clippy llvm-tools rustfmt
 WORKDIR /src

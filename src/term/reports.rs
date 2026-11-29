@@ -244,12 +244,12 @@ impl TerminalView {
                 if view.notices.take(&tag, Some(count)).is_some() {
                     log::info!("terminal {}: notification {tag} expires", view.pty.pid);
                 }
-                cx.dismiss_system_notification(&tag);
+                cx.dismiss_system_notification(&tag).detach();
             });
             // The system keeps what a closed session posted, so its expiry still takes it.
             if held.is_err() {
                 log::info!("app: notification {tag} expires after its session");
-                cx.update(|cx| cx.dismiss_system_notification(&tag));
+                cx.update(|cx| cx.dismiss_system_notification(&tag).detach());
             }
         })
         .detach();
@@ -265,7 +265,7 @@ impl TerminalView {
             );
         } else if self.notices.take(&tag, None).is_some() {
             log::info!("terminal {}: closes notification {tag}", self.pty.pid);
-            cx.dismiss_system_notification(&tag);
+            cx.dismiss_system_notification(&tag).detach();
         }
     }
 

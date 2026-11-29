@@ -431,7 +431,7 @@ impl Render for TerminalView {
                 view.pointer.hover = hovered.then(|| window.mouse_position());
                 cx.notify();
             }))
-            .on_scroll_wheel(cx.listener(Self::wheel))
+            .on_scroll(cx.listener(Self::wheel))
             .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| view.drop_paths(paths, cx)))
             .on_drop(cx.listener(|view, drag: &TreeDrag, _, cx| view.dragged(drag, cx)))
             .size_full()
