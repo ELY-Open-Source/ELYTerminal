@@ -322,6 +322,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.quit", "退出"),
     ("et.session.new", "新建会话"),
     ("et.session.profiles", "配置文件"),
+    ("et.session.commands", "命令"),
     ("et.session.close", "关闭会话"),
     ("et.group.new", "新建分组"),
     ("et.group.default", "分组 {number}"),

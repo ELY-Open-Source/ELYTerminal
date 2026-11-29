@@ -349,6 +349,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.quit", "Quit"),
     ("et.session.new", "New session"),
     ("et.session.profiles", "Profiles"),
+    ("et.session.commands", "Commands"),
     ("et.session.close", "Close session"),
     ("et.group.new", "New group"),
     ("et.group.default", "Group {number}"),

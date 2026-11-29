@@ -10,13 +10,12 @@ use ely_gpui_component::{
     typography::KbdCombo,
 };
 use gpui::{
-    App, Context, Div, Entity, Keystroke, ParentElement, SharedString, Styled, Subscription,
-    Window, div,
+    Context, Div, Entity, Keystroke, ParentElement, SharedString, Styled, Subscription, Window, div,
 };
 
 use super::{SettingsWindow, set};
 use crate::{
-    keymap::{self, Command, Shortcuts},
+    keymap::{self, Command, Shortcuts, title},
     settings::SettingsStore,
 };
 
@@ -24,15 +23,6 @@ use crate::{
 pub(super) struct Recording {
     name: String,
     _keys: Subscription,
-}
-
-/// A command's words, a session's number among them.
-fn title(command: &Command, cx: &App) -> SharedString {
-    let number = command.number.map(|number| number.to_string());
-    match &number {
-        Some(number) => text(cx, command.label, &[("number", number)]),
-        None => text(cx, command.label, &[]),
-    }
 }
 
 /// Whether a command's words or keys hold every word of `query`.

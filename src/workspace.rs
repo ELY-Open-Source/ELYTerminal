@@ -384,7 +384,8 @@ impl Render for Workspace {
                 .side_column(Side::Sessions, cx)
                 .leading(left)
                 .action(new)
-                .action(crate::profiles::button(&cx.entity(), &self.found, cx));
+                .action(crate::profiles::button(&cx.entity(), &self.found, cx))
+                .action(crate::keymap::menu(&cx.entity(), cx));
             shell = shell.column(
                 column.child(
                     div()

@@ -198,8 +198,10 @@ pub fn apply(cx: &mut App) {
     );
 }
 
+mod menu;
 mod table;
 #[cfg(test)]
 mod tests;
 
+pub use menu::{menu, title};
 pub use table::commands;

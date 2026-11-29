@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::Context as _;
-use gpui::{Context, EntityId, Window};
+use gpui::{App, Context, EntityId, FocusHandle, Focusable, Window};
 
 use super::Workspace;
 use crate::{
@@ -15,6 +15,12 @@ use crate::{
 };
 
 impl Workspace {
+    /// The focus of the shown session's focused pane.
+    pub fn shown_focus(&self, cx: &App) -> Option<FocusHandle> {
+        let session = self.sessions.get(self.active)?;
+        Some(session.terminal().focus_handle(cx))
+    }
+
     /// A session of the set shell, where Start in says.
     pub(super) fn new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(start) = self.start_in(cx) else {
