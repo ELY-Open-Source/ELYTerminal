@@ -50,7 +50,7 @@ fn a_program_s_mouse_mode_reaches_the_tap_through_conpty() {
     let modes: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
-            PtyEvent::Mouse(mode) => Some((mode.tracking, mode.format)),
+            PtyEvent::Mouse(mode, _) => Some((mode.tracking, mode.format)),
             _ => None,
         })
         .collect();
