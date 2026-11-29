@@ -3084,7 +3084,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.14"
-source = "git+https://github.com/ELY-Open-Source/gpui-pre-windows.git?rev=1bcd08af03e08101c089f0151f4ffe35cd29e206#1bcd08af03e08101c089f0151f4ffe35cd29e206"
+source = "git+https://github.com/ELY-Open-Source/gpui-pre-windows.git?rev=e874a88941373ae93336c5c553d2c88e703b2da8#e874a88941373ae93336c5c553d2c88e703b2da8"
 dependencies = [
  "accesskit",
  "accesskit_windows",

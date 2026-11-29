@@ -1,15 +1,12 @@
-use std::env;
+use std::{env, ffi::OsStr};
 
 use gpui::DummyKeyboardMapper;
 
 use super::*;
 
-/// Keys as written, which no keyboard folds.
-const KEYS: crate::menus::Mapper<'static> = &DummyKeyboardMapper;
-
 #[test]
 fn defaults_are_valid() {
-    Settings::default().validate(KEYS).expect("defaults pass");
+    Settings::default().validate().expect("defaults pass");
 }
 
 #[test]
@@ -65,19 +62,19 @@ fn a_value_out_of_range_names_its_field() {
         line_height: 2.5,
         ..Settings::default()
     };
-    let error = settings.validate(KEYS).expect_err("2.5 is too tall");
+    let error = settings.validate().expect_err("2.5 is too tall");
     assert_eq!(error.to_string(), "line_height is 2.5, outside 1 to 2");
     let settings = Settings {
         font_weight: 950.0,
         ..Settings::default()
     };
-    let error = settings.validate(KEYS).expect_err("950 is past black");
+    let error = settings.validate().expect_err("950 is past black");
     assert_eq!(error.to_string(), "font_weight is 950, outside 100 to 900");
     let settings = Settings {
         scrollback: 100_001,
         ..Settings::default()
     };
-    let error = settings.validate(KEYS).expect_err("too many lines");
+    let error = settings.validate().expect_err("too many lines");
     assert_eq!(
         error.to_string(),
         "scrollback is 100001, outside 0 to 100000"
@@ -86,7 +83,7 @@ fn a_value_out_of_range_names_its_field() {
         window_width: 50.0,
         ..Settings::default()
     };
-    let error = settings.validate(KEYS).expect_err("too narrow");
+    let error = settings.validate().expect_err("too narrow");
     assert_eq!(
         error.to_string(),
         "window_width is 50, outside 100 to 16384"
@@ -95,7 +92,7 @@ fn a_value_out_of_range_names_its_field() {
         panel_width: 1000.0,
         ..Settings::default()
     };
-    let error = settings.validate(KEYS).expect_err("too wide");
+    let error = settings.validate().expect_err("too wide");
     assert_eq!(error.to_string(), "panel_width is 1000, outside 160 to 960");
 }
 
@@ -107,13 +104,123 @@ fn fallback_fonts_are_none_unless_named_and_none_is_empty() {
         serde_json::from_str(r#"{"font_fallbacks":["Kaiti SC","Noto Sans CJK SC"]}"#)
             .expect("parses");
     assert_eq!(named.font_fallbacks, ["Kaiti SC", "Noto Sans CJK SC"]);
-    named.validate(KEYS).expect("named families pass");
+    named.validate().expect("named families pass");
     let empty = Settings {
         font_fallbacks: vec!["Kaiti SC".into(), String::new()],
         ..Settings::default()
     };
-    let error = empty.validate(KEYS).expect_err("an empty family");
+    let error = empty.validate().expect_err("an empty family");
     assert_eq!(error.to_string(), "font_fallbacks holds an empty family");
+}
+
+#[test]
+fn a_shell_names_a_program_or_none() {
+    let shell = |shell: &str| Settings {
+        shell: shell.into(),
+        ..Settings::default()
+    };
+    assert!(shell("").validate().is_ok(), "the login shell");
+    let named = if cfg!(windows) { "cmd" } else { "sh" };
+    assert!(shell(named).validate().is_ok(), "a name on PATH");
+    let error = shell("/no/such/shell").validate().expect_err("no file");
+    let said = "shell is \"/no/such/shell\", which names no program";
+    assert_eq!(error.to_string(), said);
+    assert!(shell("bin/sh").validate().is_err(), "a relative path");
+    #[cfg(unix)]
+    {
+        let sh = find("sh", OsStr::new("/bin"), false).expect("sh");
+        assert_eq!(sh, "/bin/sh");
+        let root = OsStr::new("/");
+        assert!(
+            find("bin/sh", root, false).is_err(),
+            "a relative path, though / holds bin/sh"
+        );
+        assert!(shell("/bin/sh").validate().is_ok());
+        assert!(shell("/bin").validate().is_err(), "a folder");
+        // A file of its own, since a machine's /etc/hosts may carry an execute bit.
+        let plain = std::env::temp_dir().join(format!("ely-plain-{}", std::process::id()));
+        std::fs::write(&plain, "text").expect("a plain file");
+        let refused = shell(plain.to_str().expect("UTF-8")).validate().is_err();
+        std::fs::remove_file(&plain).expect("the file goes");
+        assert!(refused, "a file that does not run");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shell_runs_for_this_user_from_a_full_folder() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let folder = std::env::temp_dir().join(format!("elyterminal-shell-{}", std::process::id()));
+    fs::create_dir_all(&folder).expect("a test folder");
+    let file = folder.join("review-shell");
+    fs::write(&file, "#!/bin/sh\n").expect("a script");
+    // Root may run what any execute bit allows.
+    let root = unsafe { libc::geteuid() } == 0;
+    for (mode, runs) in [(0o644, false), (0o641, root), (0o755, true)] {
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).expect("a mode");
+        assert_eq!(program(&file), runs, "mode {mode:o}");
+    }
+    let found = find("review-shell", folder.as_os_str(), false).expect("a program");
+    assert_eq!(Path::new(&found), file);
+}
+
+#[test]
+fn exe_joins_only_a_name_without_an_extension() {
+    use std::fs;
+    let folder = env::temp_dir().join(format!("elyterminal-exe-{}", std::process::id()));
+    fs::create_dir_all(&folder).expect("a test folder");
+    let file = folder.join("review.exe");
+    fs::write(&file, "").expect("a program");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("755");
+    }
+    let folders = folder.as_os_str();
+    for name in ["review", "review.exe"] {
+        let found = find(name, folders, true).expect("review.exe");
+        assert_eq!(Path::new(&found), file, "{name}");
+    }
+    assert!(
+        find("review.com", folders, true).is_err(),
+        "its own extension"
+    );
+    assert!(
+        find("review", folders, false).is_err(),
+        "no .exe off Windows"
+    );
+    fs::remove_dir_all(&folder).expect("cleanup");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_at_a_path_not_in_utf_8_counts_for_none() {
+    use std::{
+        ffi::OsString,
+        fs,
+        os::unix::{ffi::OsStringExt, fs::PermissionsExt},
+        path::PathBuf,
+    };
+    let folder = env::temp_dir().join(format!("elyterminal-bytes-{}-", std::process::id()));
+    let mut name = folder.into_os_string().into_vec();
+    name.push(0xff);
+    let folder = PathBuf::from(OsString::from_vec(name));
+    fs::create_dir_all(&folder).expect("a folder named in raw bytes");
+    let file = folder.join("review-shell");
+    fs::write(&file, "#!/bin/sh\n").expect("a script");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("755");
+    assert!(program(&file), "the file runs");
+    let error = find("review-shell", folder.as_os_str(), false).expect_err("not UTF-8");
+    assert!(error.to_string().ends_with("which is not UTF-8"), "{error}");
+    fs::remove_dir_all(&folder).expect("cleanup");
+}
+
+#[test]
+fn a_relative_folder_counts_for_none() {
+    // Tests run in the crate, whose scripts folder holds a program.
+    let scripts = OsStr::new("scripts");
+    assert!(program(Path::new("scripts/check.sh")));
+    assert!(find("check.sh", scripts, false).is_err());
 }
 
 #[test]
@@ -122,7 +229,7 @@ fn a_nan_is_out_of_range() {
         font_size: f32::NAN,
         ..Settings::default()
     };
-    assert!(settings.validate(KEYS).is_err());
+    assert!(settings.validate().is_err());
 }
 
 #[test]
@@ -132,7 +239,7 @@ fn an_unknown_theme_fails() {
         ..Settings::default()
     };
     assert_eq!(
-        settings.validate(KEYS).expect_err("empty").to_string(),
+        settings.validate().expect_err("empty").to_string(),
         "dark_theme is \"\", no built-in or custom theme"
     );
     let settings = Settings {
@@ -140,7 +247,7 @@ fn an_unknown_theme_fails() {
         ..Settings::default()
     };
     assert_eq!(
-        settings.validate(KEYS).expect_err("unknown").to_string(),
+        settings.validate().expect_err("unknown").to_string(),
         "theme is \"mocha\", no built-in or custom theme"
     );
 }
@@ -149,26 +256,22 @@ fn an_unknown_theme_fails() {
 fn start_in_a_folder_needs_one_that_exists_at_a_full_path() {
     let mut settings: Settings =
         serde_json::from_str(r#"{"start_in": "folder"}"#).expect("a known choice");
-    assert!(settings.validate(KEYS).is_err(), "Folder with none named");
+    assert!(settings.validate().is_err(), "Folder with none named");
     let gone = env::temp_dir().join(format!("elyterminal-gone-{}", std::process::id()));
     for folder in ["relative/folder".into(), gone.display().to_string()] {
         settings.start_folder = folder;
-        assert!(
-            settings.validate(KEYS).is_err(),
-            "{:?}",
-            settings.start_folder
-        );
+        assert!(settings.validate().is_err(), "{:?}", settings.start_folder);
     }
     settings.start_folder = env::temp_dir().display().to_string();
-    settings.validate(KEYS).expect("a folder that exists");
+    settings.validate().expect("a folder that exists");
     settings.start_in = StartIn::Home;
     settings.start_folder = gone.display().to_string();
     assert!(
-        settings.validate(KEYS).is_err(),
+        settings.validate().is_err(),
         "a folder kept for later is checked too"
     );
     settings.start_folder.clear();
-    settings.validate(KEYS).expect("home, no folder");
+    settings.validate().expect("home, no folder");
 }
 
 #[test]
@@ -184,16 +287,16 @@ fn a_window_place_is_kept_within_its_range() {
         ..Settings::default()
     };
     let error = place("d", -100.0, 40000.0)
-        .validate(KEYS)
+        .validate()
         .expect_err("past every screen");
     assert_eq!(
         error.to_string(),
         "window_place is 40000, outside -32768 to 32768"
     );
-    let error = place("", 0.0, 0.0).validate(KEYS).expect_err("no display");
+    let error = place("", 0.0, 0.0).validate().expect_err("no display");
     assert_eq!(error.to_string(), "window_place names no display");
     place("d", -2560.0, -200.0)
-        .validate(KEYS)
+        .validate()
         .expect("a place within range");
 }
 
@@ -205,13 +308,13 @@ fn a_custom_theme_is_chosen_by_its_id_and_held_once() {
         custom_themes: vec![mine.clone()],
         ..Settings::default()
     };
-    settings.validate(KEYS).expect("a custom theme by its id");
+    settings.validate().expect("a custom theme by its id");
     let gone = Settings {
         custom_themes: Vec::new(),
         ..settings.clone()
     };
     assert_eq!(
-        gone.validate(KEYS).expect_err("no such theme").to_string(),
+        gone.validate().expect_err("no such theme").to_string(),
         "theme is \"custom-1\", no built-in or custom theme"
     );
     let twice = Settings {
@@ -219,7 +322,7 @@ fn a_custom_theme_is_chosen_by_its_id_and_held_once() {
         ..settings
     };
     assert_eq!(
-        twice.validate(KEYS).expect_err("one id twice").to_string(),
+        twice.validate().expect_err("one id twice").to_string(),
         "custom_themes holds custom-1 twice"
     );
 }
@@ -231,25 +334,19 @@ fn a_background_image_is_a_file_at_a_full_path() {
         ..Settings::default()
     };
     assert_eq!(
-        image("a.png")
-            .validate(KEYS)
-            .expect_err("relative")
-            .to_string(),
+        image("a.png").validate().expect_err("relative").to_string(),
         "background_image is \"a.png\", not a full path"
     );
     let dir = std::env::temp_dir();
     let missing = dir.join("elyterminal-no-such-image.png");
     let missing = missing.to_str().expect("utf-8");
-    assert!(image(missing).validate(KEYS).is_err(), "no file there");
+    assert!(image(missing).validate().is_err(), "no file there");
     let folder = dir.to_str().expect("utf-8");
-    assert!(
-        image(folder).validate(KEYS).is_err(),
-        "a folder is no picture"
-    );
+    assert!(image(folder).validate().is_err(), "a folder is no picture");
     let file = dir.join("elyterminal-background.png");
     std::fs::write(&file, b"\x89PNG").expect("a file");
     image(file.to_str().expect("utf-8"))
-        .validate(KEYS)
+        .validate()
         .expect("a file at a full path");
 }
 
@@ -266,13 +363,13 @@ fn the_interface_wears_the_system_font_at_13_px_unless_named() {
         (named.interface_font.as_str(), named.interface_size),
         ("Menlo", 16)
     );
-    named.validate(KEYS).expect("16 px passes");
+    named.validate().expect("16 px passes");
     for size in [11, 17] {
         let settings = Settings {
             interface_size: size,
             ..Settings::default()
         };
-        let error = settings.validate(KEYS).expect_err("outside 12 to 16");
+        let error = settings.validate().expect_err("outside 12 to 16");
         assert_eq!(
             error.to_string(),
             format!("interface_size is {size}, outside 12 to 16")
@@ -326,10 +423,10 @@ fn a_gradient_keeps_its_angle_and_colors() {
     .expect("a gradient");
     assert!(painted.background_gradient);
     assert_eq!(painted.background_gradient_angle, 45.0);
-    painted.validate(KEYS).expect("the colors read");
+    painted.validate().expect("the colors read");
     let mut broken = painted.clone();
     broken.background_gradient_from = "#zz".into();
-    assert!(broken.validate(KEYS).is_err());
+    assert!(broken.validate().is_err());
     let json = serde_json::to_string(&painted).expect("the settings write");
     assert!(
         json.contains(r##""background_gradient_from":"#202030cc""##),
@@ -342,9 +439,9 @@ fn shortcuts_keep_the_keys_a_command_takes_and_refuse_what_no_keymap_holds() {
     let chosen: Settings =
         serde_json::from_str(r#"{"shortcuts":{"clear":["ctrl-alt-l"],"quit":[]}}"#)
             .expect("shortcuts read");
-    chosen
-        .validate(KEYS)
-        .expect("a free key and a command left without one");
+    let keys =
+        |settings: &Settings| crate::keymap::check(&settings.shortcuts, &DummyKeyboardMapper);
+    keys(&chosen).expect("a free key and a command left without one");
     assert_eq!(chosen.shortcuts["clear"], ["ctrl-alt-l"]);
     for refused in [
         r#"{"shortcuts":{"fly":["ctrl-alt-l"]}}"#,
@@ -352,7 +449,7 @@ fn shortcuts_keep_the_keys_a_command_takes_and_refuse_what_no_keymap_holds() {
         r#"{"shortcuts":{"clear":["ctrl-alt-l"],"find":["ctrl-alt-l"]}}"#,
     ] {
         let settings: Settings = serde_json::from_str(refused).expect("it parses");
-        assert!(settings.validate(KEYS).is_err(), "{refused}");
+        assert!(keys(&settings).is_err(), "{refused}");
     }
 }
 
@@ -372,12 +469,12 @@ fn a_mask_and_the_pictures_opacity_keep_their_figures() {
         r##"{"background_image_opacity":0.25,"background_mask":true,"background_mask_angle":90,"background_mask_size":"40% 100%","background_mask_position":"right top","background_mask_stops":"transparent, black, black"}"##,
     )
     .expect("an opacity and a mask");
-    masked.validate(KEYS).expect("they are in range");
+    masked.validate().expect("they are in range");
     assert_eq!(masked.background_mask_size.to_string(), "40% 100%");
     assert_eq!(masked.background_mask_position.to_string(), "right top");
     let mut broken = masked.clone();
     broken.background_mask_stops = "black".into();
-    assert!(broken.validate(KEYS).is_err(), "one stop is no mask");
+    assert!(broken.validate().is_err(), "one stop is no mask");
     let json = serde_json::to_string(&masked).expect("the settings write");
     assert!(
         json.contains(r##""background_image_opacity":0.25"##),
@@ -396,5 +493,3 @@ fn a_mask_and_the_pictures_opacity_keep_their_figures() {
         "{json}"
     );
 }
-
-mod shell;

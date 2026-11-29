@@ -42,7 +42,11 @@ impl SettingsStore {
         if next == store.settings {
             return Ok(());
         }
-        next.validate(cx.keyboard_mapper().as_ref())?;
+        next.validate()?;
+        // A layout changed since the keys were bound would refuse every other save.
+        if next.shortcuts != store.settings.shortcuts {
+            crate::keymap::check(&next.shortcuts, cx.keyboard_mapper().as_ref())?;
+        }
         let (was, now) = (&store.settings, &next);
         if (
             &now.font_family,
@@ -105,7 +109,8 @@ pub fn load(path: &Path, keys: crate::menus::Mapper) -> anyhow::Result<Settings>
         .end()
         .with_context(|| format!("settings: {} does not parse", path.display()))?;
     settings
-        .validate(keys)
+        .validate()
+        .and_then(|()| crate::keymap::check(&settings.shortcuts, keys))
         .with_context(|| format!("settings: {} holds a bad value", path.display()))?;
     log::info!("settings: loaded {}", path.display());
     Ok(settings)
