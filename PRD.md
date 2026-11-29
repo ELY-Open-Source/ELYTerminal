@@ -71,7 +71,8 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - Idle history packed small, unpacked as it is read, on every system, as Ghostty 1.4 compresses its scrollback.
 - Plain text passes the pty's scanners and the parser in runs, not a byte at a time.
 - On Linux, through gpui's wgpu, text draws on whole device pixels at fractional scales and nothing tears, on Vulkan and on GL.
-- A scrollbar over the history, along the terminal's right edge: a drag on its thumb scrolls, whatever the program does with the wheel.
+- A scrollbar over the history, along the terminal's right edge: a drag on its thumb scrolls, whatever the program does with the wheel. The thumb rests thin near the edge and widens while the pointer is over the bar or a drag holds it, as Windows Terminal's.
+- Reset input modes, Cmd-R on macOS and Ctrl-Shift-R elsewhere, turns off mouse tracking and its formats, focus reporting off Windows, the kitty keyboard flags a program left, and shows a hidden cursor, the screen and the history kept. The same reset runs when a command the session's own shell ran ends, before the shell's own setup for its next prompt; a remote shell, a program's marks, macOS's bash 3.2 and cmd run none.
 - Bell: no sound. The session row marks it until the session is shown.
 - A cell's size in pixels, CSI 16 t, is answered, as 14 t and 18 t are, so image tools size images where the pty carries no pixel size, as on Windows.
 - A prompt zsh draws again on a resize keeps its rows unreflowed, as kitty keeps them, so no copy of it goes into the history.
@@ -116,6 +117,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - Groups: a row's menu puts it in a new group, whose name opens to type, in another group, or out of its group; a group's name renames on a double press and its menu ungroups it; the ungrouped rows come first, then each group in the order made, a drag moving a row inside its block; a new session joins the shown session's group, and a group no row holds goes.
 - Restore: the next start opens the sessions left, their panes and split sizes, programs, folders, names and groups, not their scrollback, nor a pane `-e` started, nor a session Windows handed over, from `sessions.json` beside the settings, saved as they change; a pane whose folder is gone is left out; a start given a folder or a program opens only that, and keeps nothing. Settings › Terminal › Restore sessions, on by default.
 - The menu beside + ends with Choose folder for a new session…, which opens the system's folder chooser and starts the shown session's shell there.
+- Commands: a keyboard button in the sessions column's header opens a palette of every command with all its keys, in groups, searched by its words; Enter or a press runs the one picked where its keys would run it, the find box's own while it is open, Settings' own while Settings is open.
 
 
 ## 8. Right panel: Files
@@ -183,6 +185,7 @@ Cmd-, opens it; on Windows and Linux, which have no menu bar, so does a gear in 
 - The same shortcuts on Windows and Linux with Ctrl-Shift for terminal-colliding keys. On Windows Ctrl-V pastes too, Ctrl-Insert copies and Shift-Insert pastes, as in Windows Terminal.
 - Every shortcut may be changed, in Settings › Terminal › Shortcuts or in `shortcuts` in the settings; the menu bar shows the keys in force. A key the settings give one command takes it from another's own, so a settings file from before a new own key still starts. Tab, Shift-Tab, F6 and Shift-F6 stay Ely's and the program's.
 - Edit › Clear clears the terminal.
+- Reset input modes has a key and a row in Shortcuts, as any command.
 
 
 ## 13. Acceptance
