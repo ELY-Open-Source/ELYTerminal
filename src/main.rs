@@ -37,6 +37,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
         return wait_for_handoff(cx);
     }
     let mut asked = app::args::parse(std::env::args_os().skip(1))?;
+    let title = asked.title.take();
     if asked.folder.is_none() && !dropped.is_empty() {
         let url = dropped.remove(0);
         match app::dropped_folder(&url) {
@@ -120,7 +121,12 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
         };
         (launch, program)
     };
-    app::open(launch, program, cx)?;
+    let main = app::open(launch, program, cx)?;
+    if let Some(title) = title {
+        main.update(cx, |workspace, window, cx| {
+            workspace.name_shown(title, window, cx)
+        })?;
+    }
     cx.activate(true);
     Ok(())
 }

@@ -54,14 +54,15 @@ EOF
 cat > "$package/DEBIAN/postinst" <<'SCRIPT'
 #!/bin/sh
 set -e
-if [ "$1" = configure ]; then
-    update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/elyterminal 20
-fi
+case "$1" in configure|abort-upgrade|abort-deconfigure|abort-remove)
+    update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/elyterminal 20 ;;
+esac
 SCRIPT
 cat > "$package/DEBIAN/prerm" <<'SCRIPT'
 #!/bin/sh
 set -e
-if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+# A deconfigure keeps the package, and the user's choice of it, in place.
+if [ "$1" = remove ]; then
     update-alternatives --remove x-terminal-emulator /usr/bin/elyterminal
 fi
 SCRIPT

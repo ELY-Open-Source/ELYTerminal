@@ -32,6 +32,20 @@ impl Workspace {
         self.rename(self.active, window, cx);
     }
 
+    /// Names the session shown, as the command line's `-T` asks.
+    pub fn name_shown(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = self.sessions.get_mut(self.active) {
+            session.name = name.trim().to_string();
+            log::info!(
+                "app: session {} is named {:?}",
+                self.active + 1,
+                session.name
+            );
+            self.retitle(window);
+            cx.notify();
+        }
+    }
+
     /// Opens a field over session `index`'s title, what it is called selected.
     pub fn rename(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(session) = self.sessions.get(index) else {
