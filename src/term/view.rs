@@ -121,7 +121,7 @@ pub struct TerminalView {
     blinking: bool,
     shown: bool,
     /// The kitty keyboard flags, as the parser last left them.
-    pub(super) kitty: TermMode,
+    kitty: TermMode,
     _events: Task<()>,
     _blink: Task<()>,
     /// Wakes the view at its animations' next frame.

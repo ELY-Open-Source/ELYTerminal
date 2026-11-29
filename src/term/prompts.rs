@@ -97,6 +97,11 @@ pub(crate) struct Prompts {
 }
 
 impl Prompts {
+    /// Whether no sequence is under way.
+    pub(crate) fn ground(&self) -> bool {
+        self.state == State::Ground
+    }
+
     /// The bytes held from earlier reads.
     pub fn held(&self) -> usize {
         self.held.len()

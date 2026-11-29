@@ -71,7 +71,7 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 PtyEvent::Term(Event::ChildExit(status)) => success = status.success(),
                 PtyEvent::Term(Event::PtyWrite(reply)) => pty.write(reply.into_bytes()),
                 PtyEvent::Term(Event::Exit) => break,
-                PtyEvent::Term(_) | PtyEvent::Mouse(..) => {}
+                PtyEvent::Term(_) | PtyEvent::Mouse(_) => {}
             }
         }
         (folders, marks, statuses, asks, said, success)
@@ -456,4 +456,40 @@ fn e_searches_a_relative_path_entry_from_the_session_s_folder() {
     launch.env.push(("PATH".into(), ".:/usr/bin:/bin".into()));
     assert_eq!(ended_well(&launch), Some(true));
     std::fs::remove_dir_all(&folder).expect("cleaned");
+}
+
+#[test]
+fn a_reset_reaches_a_silent_program_s_terminal() {
+    let script = "printf '\\033[?1003h\\033[?1006h\\033[?25l'; exec sleep 30";
+    let launch = Launch {
+        program: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        reports: false,
+        quote: Quote::Posix,
+    };
+    let (pty, _events) =
+        spawn(&launch, (20, 4), (8, 16), config(&Settings::default())).expect("sh starts");
+    let until = |tracking: bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while pty
+            .term
+            .lock()
+            .mode()
+            .contains(alacritty_terminal::term::TermMode::MOUSE_MOTION)
+            != tracking
+        {
+            assert!(std::time::Instant::now() < deadline, "tracking {tracking}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    until(true);
+    pty.wake.ask(pty.pid);
+    until(false);
+    assert!(
+        pty.term
+            .lock()
+            .mode()
+            .contains(alacritty_terminal::term::TermMode::SHOW_CURSOR)
+    );
 }

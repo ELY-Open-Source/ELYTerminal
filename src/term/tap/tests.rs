@@ -356,7 +356,7 @@ impl Chunks {
             dry: 0,
             sink: io::sink(),
         };
-        Tapped::new(pty, sender, 1, Default::default())
+        Tapped::new(pty, sender, 1, Arc::new(Wake::new().expect("a wake")))
     }
 }
 

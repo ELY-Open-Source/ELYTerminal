@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex, atomic::AtomicU64},
+    sync::{Arc, Mutex},
 };
 
 #[cfg(windows)]
@@ -24,7 +24,7 @@ use super::{
     mouse::MouseMode,
     notify::Ask,
     status::{Holder, Status},
-    tap::Tapped,
+    tap::{Tapped, Wake},
 };
 use crate::settings::{CursorStyle, Settings};
 
@@ -34,8 +34,7 @@ pub enum PtyEvent {
     Term(Event),
     /// A folder, and the host it lies on when another.
     Folder(PathBuf, Option<String>),
-    /// The mouse mode, and the resets the tap had seen when it read it.
-    Mouse(MouseMode, u64),
+    Mouse(MouseMode),
     /// An OSC 133 mark, and who held the terminal then.
     Mark(Mark, Holder),
     /// OSC 7501 status, with the group holding the terminal then.
@@ -91,8 +90,8 @@ pub struct Pty {
     pub quote: Quote,
     /// Its kitty graphics: the parser writes them, the view draws.
     pub graphics: Arc<Mutex<Shared>>,
-    /// Counts Reset input modes; the tap drops its mouse mode at each new count.
-    pub(super) reset: Arc<AtomicU64>,
+    /// Asks the tap's next read to carry Reset input modes.
+    pub(super) wake: Arc<Wake>,
     notifier: Notifier,
     #[cfg(unix)]
     master: std::fs::File,
@@ -258,8 +257,10 @@ fn run(
     let shared = graphics.shared();
     term.set_graphics(Box::new(graphics));
     let term = Arc::new(FairMutex::new(term));
-    let reset = Arc::new(AtomicU64::new(0));
-    let tapped = Tapped::new(raw, sender, pid, reset.clone());
+    let wake = Arc::new(
+        Wake::new().map_err(|error| anyhow::anyhow!("pty {pid}: no wake for resets: {error}"))?,
+    );
+    let tapped = Tapped::new(raw, sender, pid, wake.clone());
     #[cfg(unix)]
     let tapped = tapped.holding(master.try_clone().map_err(|error| {
         anyhow::anyhow!("pty {pid}: no copy of the master for the tap: {error}")
@@ -273,7 +274,7 @@ fn run(
             pid,
             quote,
             graphics: shared,
-            reset,
+            wake,
             notifier,
             #[cfg(unix)]
             master,
