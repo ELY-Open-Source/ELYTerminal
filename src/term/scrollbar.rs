@@ -1,4 +1,4 @@
-//! The terminal's scrollbar: a thumb over the history, in Ely's sizes and colors, that a drag moves through it, whatever the wheel is bound to.
+//! The terminal's scrollbar: a thumb over the history, thin at rest and Ely's own width under the pointer or a drag, that a drag moves through it, whatever the wheel is bound to.
 
 use std::{cell::Cell, rc::Rc};
 
@@ -15,11 +15,28 @@ use gpui::{
 
 use super::view::TerminalView;
 
-/// A drag of the thumb: its view, how far down the history the view stood as it began, and the drag's first point.
+thread_local! {
+    /// The view whose thumb a drag holds now.
+    static HELD: Cell<Option<EntityId>> = const { Cell::new(None) };
+    /// The view whose bar the pointer is over.
+    static OVER: Cell<Option<EntityId>> = const { Cell::new(None) };
+}
+
+/// A drag of the thumb: its view, how far down the history the view stood as it began, the drag's first point, and whether it began.
 pub(super) struct ThumbDrag {
     owner: EntityId,
     from: f32,
     anchor: Rc<Cell<Option<Pixels>>>,
+    held: Cell<bool>,
+}
+
+impl Drop for ThumbDrag {
+    /// gpui drops the drag's value once the drag ends.
+    fn drop(&mut self) {
+        if self.held.get() {
+            HELD.set(None);
+        }
+    }
 }
 
 /// Where the view stands in the history: the lines above the screen, the screen's lines, and how far up the view is.
@@ -63,6 +80,7 @@ pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Op
     let theme = cx.theme();
     let rem = window.rem_size();
     let thickness = theme.scrollbar_thickness().to_pixels(rem);
+    let (track, thin) = (theme.scrollbar_track().to_pixels(rem), thickness / 3.0);
     let min_thumb = theme.scrollbar_min_thumb().to_pixels(rem);
     let (idle, busy) = (theme.colors.fg.opacity(0.22), theme.colors.fg.opacity(0.42));
     let ratio = span.ratio();
@@ -74,33 +92,48 @@ pub(super) fn bar(span: Span, window: &Window, cx: &Context<TerminalView>) -> Op
         owner: cx.entity_id(),
         from: ratio,
         anchor: Rc::default(),
+        held: Cell::new(false),
     };
+    let owner = cx.entity_id();
+    let wide = HELD.get() == Some(owner) || OVER.get() == Some(owner);
     let thumb = div()
         .id("thumb")
-        .w(thickness)
+        .w(if wide { thickness } else { thin })
         .h(relative(span.share()))
         .min_h(min_thumb)
         .flex_shrink_0()
         .rounded_full()
-        .bg(idle)
-        .hover(|style| style.bg(busy))
-        .on_drag(drag, |_, _, _, cx| cx.new(|_| EmptyView));
+        .bg(if wide { busy } else { idle })
+        .on_drag(drag, |drag, _, _, cx| {
+            drag.held.set(true);
+            HELD.set(Some(drag.owner));
+            cx.new(|_| EmptyView)
+        });
     let bar = div()
         .id("scrollbar")
         .absolute()
         .top_0()
         .bottom_0()
         .right_0()
-        .w(thickness * 2.0)
-        .pl(thickness * 0.5)
+        .w(track)
+        .pr(thin)
         .flex()
         .flex_col()
+        .items_end()
         .occlude()
         // It covers the grid, so it gives its terminal the keys.
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _, window, cx| window.focus(&view.focus, cx)),
         )
+        .on_hover(move |over, _, cx| {
+            match (*over, OVER.get() == Some(owner)) {
+                (true, _) => OVER.set(Some(owner)),
+                (false, true) => OVER.set(None),
+                (false, false) => return,
+            }
+            cx.notify(owner);
+        })
         .on_drag_move(cx.listener(TerminalView::drag_thumb))
         .child(above)
         .child(thumb)
@@ -172,5 +205,24 @@ mod tests {
         assert_eq!(span(0).offset_at(0.5), 150);
         assert_eq!(span(0).offset_at(-0.2), 300, "past the track's ends");
         assert_eq!(span(0).offset_at(1.3), 0);
+    }
+
+    #[test]
+    fn a_thumb_stays_held_until_its_started_drag_goes() {
+        let drag = |held| ThumbDrag {
+            owner: EntityId::from(7u64),
+            from: 1.0,
+            anchor: Rc::default(),
+            held: Cell::new(held),
+        };
+        HELD.set(Some(EntityId::from(7u64)));
+        drop(drag(false));
+        assert_eq!(
+            HELD.get(),
+            Some(EntityId::from(7u64)),
+            "a drawn bar's value"
+        );
+        drop(drag(true));
+        assert_eq!(HELD.get(), None, "the drag ended");
     }
 }
