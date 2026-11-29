@@ -236,7 +236,8 @@ pub fn adopt(
     Ok((pty, events, launch))
 }
 
-/// Runs the grid and its event loop on a started pty.
+/// Runs the grid and its event loop on a started pty; `login` names the tap's shell on Unix.
+#[cfg_attr(windows, allow(unused_variables))]
 fn run(
     raw: Raw,
     pid: u32,
