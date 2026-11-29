@@ -24,7 +24,7 @@ fn a_command_s_modes_go_at_its_end(shell: &str, marks: &[Mark], resets: bool) {
 /// The installed fish's major version.
 fn fish_major() -> u32 {
     let version = std::process::Command::new(installed("fish"))
-        .args(["-c", "string split . $version"])
+        .args(["--no-config", "-c", "string split . $version"])
         .output()
         .expect("fish runs");
     let text = String::from_utf8(version.stdout).expect("utf-8");
