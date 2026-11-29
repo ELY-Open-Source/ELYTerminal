@@ -58,13 +58,18 @@ case "$1" in configure|abort-upgrade|abort-deconfigure|abort-remove)
     update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/elyterminal 20 ;;
 esac
 SCRIPT
-cat > "$package/DEBIAN/prerm" <<'SCRIPT'
+# A deconfigure keeps the package and the user's choice of it; a downgrade may go to a release without these scripts.
+cat > "$package/DEBIAN/prerm" <<SCRIPT
 #!/bin/sh
 set -e
-# A deconfigure keeps the package, and the user's choice of it, in place.
-if [ "$1" = remove ]; then
-    update-alternatives --remove x-terminal-emulator /usr/bin/elyterminal
-fi
+case "\$1" in
+remove) update-alternatives --remove x-terminal-emulator /usr/bin/elyterminal ;;
+upgrade)
+    if dpkg --compare-versions "\$2" lt "$version"; then
+        update-alternatives --remove x-terminal-emulator /usr/bin/elyterminal
+    fi
+    ;;
+esac
 SCRIPT
 chmod 755 "$package/DEBIAN/postinst" "$package/DEBIAN/prerm"
 dpkg-deb --root-owner-group --build "$package" "$out/elyterminal_${version}_amd64.deb"
