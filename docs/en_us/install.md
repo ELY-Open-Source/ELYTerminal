@@ -32,15 +32,16 @@ tarball and AppImage do not. Choose it with:
 sudo update-alternatives --config x-terminal-emulator
 ```
 
-On GNOME and desktops that read GNOME's setting:
+For desktops and extensions that still read GNOME's terminal keys (GNOME 42 and
+later ignore them for their own apps):
 
 ```sh
 gsettings set org.gnome.desktop.default-applications.terminal exec elyterminal
 gsettings set org.gnome.desktop.default-applications.terminal exec-arg '-e'
 ```
 
-A desktop's Open in Terminal then starts ELYTerminal in that folder, since it
-takes `--working-directory=FOLDER`. Nautilus' own Open in Terminal entry
+A desktop's Open in Terminal that reads them then opens ELYTerminal in that
+folder, since it takes `--working-directory=FOLDER`. Nautilus' own Open in Terminal entry
 belongs to GNOME Terminal; an extension such as `nautilus-open-any-terminal`
 can open ELYTerminal there instead.
 
