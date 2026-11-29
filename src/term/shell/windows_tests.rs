@@ -137,7 +137,7 @@ fn cd_takes_git_bash_s_drive_paths() {
             "cd /c/Windows",
             r"cd I:\",
             // The hook marks the command's start first.
-            "\u{1b}]133;C\u{7}run: cd C:\\Windows",
+            "\u{1b}]133;C;aid=elyterminal\u{7}run: cd C:\\Windows",
         ],
         "{}",
         String::from_utf8_lossy(&out.stderr)
