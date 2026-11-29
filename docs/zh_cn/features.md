@@ -18,7 +18,7 @@
 - 命令：会话栏顶部在 + 和配置文件箭头旁有一个键盘按钮，打开按分组列出所有命令及其全部快捷键的面板。输入即可搜索，按回车或点按就会在快捷键生效的位置运行它；查找框打开时列出查找自身的命令，设置窗口打开时列出设置自身的命令。
 - 通知：窗口在后台或会话隐藏时，会话开始等待、完成或失败、跑了 5 秒或更久的命令结束，以及程序的 OSC 9、777 或 99，会发一条系统通知，每个会话最多每 3 秒一条；点按显示该会话。在 macOS 上只有应用包会发通知，`cargo run` 不会。
 - Cmd-Up 和 Cmd-Down，非 macOS 上是 Ctrl-Shift-Up 和 Ctrl-Shift-Down，跳到视口顶部之前或之后的提示符。
-- 重置输入模式：Cmd-R 或 Ctrl-Shift-R，关闭遗留的鼠标跟踪、焦点上报（Windows 除外）和 kitty 键盘标志，并显示隐藏的光标，不改动屏幕和历史，如 ssh 断线后 shell 仍收到鼠标上报或异常按键。会话自身 shell 的命令结束时，在下一提示符前自动重置，支持 zsh、bash 4.4+、fish 和 PowerShell；ssh 远端 shell、程序自身标记、macOS 的 bash 3.2 和 cmd 不会触发。
+- 重置输入模式：Cmd-R 或 Ctrl-Shift-R，关闭遗留的鼠标跟踪、焦点上报（Windows 除外）和 kitty 键盘标志，并显示隐藏的光标，保留屏幕文字和历史，如 ssh 断线后 shell 仍收到鼠标上报或异常按键。会话自身 shell 的命令结束时，在下一提示符前自动重置，支持 zsh、bash 4.4+、fish、nu 和 PowerShell；ssh 远端 shell、程序自身标记、macOS 的 bash 3.2 和 cmd 通常不会触发。
 - macOS 上的自然文本编辑，设置 › 终端 里默认开启：Option-Left 和 Option-Right 按词移动，Option-Backspace 和 Option-Delete 按词删除，Command-Left 和 Command-Right 移到行首行尾，Command-Backspace 和 Command-Delete 删到行首行尾，发出的是 shell 期望的编辑字节。
 - 设置 › 终端 里的 Option 键作为 Alt 把所选的 macOS Option 键变成终端的 Alt，选了拼音之类的输入法时也一样；未选的 Option 键仍输入特殊字符。
 - 标题栏两端各有一个按钮，隐藏或显示该侧栏；侧栏与终端之间的边框可拖动改宽度；窗口按离开时的大小和宽度打开，在 macOS、Windows 和 X11 上还回到离开时的显示器和位置。在 Windows 和 Linux 上，右侧按钮旁的齿轮打开设置。全屏时隐藏标题栏和各列列头，退出全屏后恢复。在带 Touch Bar 的 Mac 上，关闭设置或窗口不再让应用崩溃。
