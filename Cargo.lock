@@ -2045,7 +2045,6 @@ dependencies = [
  "gethostname",
  "getrandom 0.3.4",
  "gpui-pre",
- "gpui-pre-collections",
  "gpui-pre-platform",
  "image",
  "libc",
@@ -3084,7 +3083,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.14"
-source = "git+https://github.com/ELY-Open-Source/gpui-pre-windows.git?rev=e874a88941373ae93336c5c553d2c88e703b2da8#e874a88941373ae93336c5c553d2c88e703b2da8"
+source = "git+https://github.com/ELY-Open-Source/gpui-pre-windows.git?rev=e9b03a50687d308843fc481550dffa646a7f342e#e9b03a50687d308843fc481550dffa646a7f342e"
 dependencies = [
  "accesskit",
  "accesskit_windows",

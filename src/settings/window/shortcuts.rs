@@ -60,7 +60,7 @@ impl SettingsWindow {
                 .filter(|command| {
                     kept(
                         &title(command, cx),
-                        &command.keys(shortcuts, &commands, cx.keyboard_mapper().as_ref()),
+                        &command.keys(shortcuts, &commands),
                         &query,
                     )
                 })
@@ -88,7 +88,7 @@ impl SettingsWindow {
             .recording
             .as_ref()
             .is_some_and(|recording| recording.name == name);
-        let keys = command.keys(shortcuts, commands, cx.keyboard_mapper().as_ref());
+        let keys = command.keys(shortcuts, commands);
         let shown = div().flex().items_center().gap_2();
         let shown = if recording {
             shown.child(text(cx, "et.keys.press", &[]))

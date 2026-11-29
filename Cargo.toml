@@ -36,7 +36,6 @@ unicode-segmentation = "1.13"
 embed-resource = "3"
 
 [dev-dependencies]
-collections = { package = "gpui-pre-collections", version = "=0.3.14" }
 resvg = { version = "0.46", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
@@ -78,7 +77,7 @@ windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_IO
 alacritty_terminal = { git = "https://github.com/ELY-Open-Source/alacritty.git", rev = "a322b1b279168222bcad4b211dcdb04315524bcf" }
 vte = { git = "https://github.com/ELY-Open-Source/vte.git", rev = "8fa83a9b51cadcad3269e1ef3ab059672d875983" }
 xim-ctext = { path = "vendor/xim-ctext" }
-gpui-pre-windows = { git = "https://github.com/ELY-Open-Source/gpui-pre-windows.git", rev = "e874a88941373ae93336c5c553d2c88e703b2da8" }
+gpui-pre-windows = { git = "https://github.com/ELY-Open-Source/gpui-pre-windows.git", rev = "e9b03a50687d308843fc481550dffa646a7f342e" }
 gpui-pre-macos = { git = "https://github.com/ELY-Open-Source/gpui-pre-macos.git", rev = "e43b723425b0f9574cd64ba9428da3e80d2dcbdc" }
 gpui-pre-linux = { git = "https://github.com/ELY-Open-Source/gpui-pre-linux.git", rev = "f2b1f3c3bb843750d585bddf611ff587dc4f55e3" }
 

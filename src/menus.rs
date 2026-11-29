@@ -2,10 +2,7 @@ use ely_gpui_component::{
     forms::{Copy, Paste, SelectAll},
     i18n::text,
 };
-use gpui::{
-    App, InteractiveElement, InvalidKeystrokeError, KeybindingKeystroke, Keystroke, Menu, MenuItem,
-    OperatingSystem, OsAction, PlatformKeyboardMapper, actions,
-};
+use gpui::{App, InteractiveElement, Menu, MenuItem, OperatingSystem, OsAction, actions};
 
 use crate::{
     settings::window::OpenSettings,
@@ -37,17 +34,6 @@ pub const OS: OperatingSystem = if cfg!(target_os = "macos") {
 } else {
     OperatingSystem::Linux
 };
-
-/// The keyboard mapper gpui binds a key through.
-pub type Mapper<'a> = &'a dyn PlatformKeyboardMapper;
-
-/// The chord `key` presses, as gpui binds it through `map`.
-pub fn chord(key: &str, map: Mapper) -> Result<String, InvalidKeystrokeError> {
-    let stroke = Keystroke::parse_with_os(key, OS)?;
-    Ok(KeybindingKeystroke::new_with_mapper(stroke, false, map)
-        .inner()
-        .unparse(OS))
-}
 
 /// The PRD's menu bar, in the interface's language.
 pub fn menus(cx: &App) -> Vec<Menu> {

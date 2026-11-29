@@ -23,7 +23,7 @@ impl SettingsStore {
     pub fn init(cx: &mut App) -> anyhow::Result<()> {
         let folder = dirs::config_dir().context("settings: the platform names no config folder")?;
         let path = folder.join("ELYTerminal").join("settings.json");
-        let settings = load(&path, cx.keyboard_mapper().as_ref())?;
+        let settings = load(&path)?;
         fonts(&settings, cx)
             .with_context(|| format!("settings: {} holds a bad value", path.display()))?;
         cx.set_global(Self { settings, path });
@@ -43,10 +43,6 @@ impl SettingsStore {
             return Ok(());
         }
         next.validate()?;
-        // A layout changed since the keys were bound would refuse every other save.
-        if next.shortcuts != store.settings.shortcuts {
-            crate::keymap::check(&next.shortcuts, cx.keyboard_mapper().as_ref())?;
-        }
         let (was, now) = (&store.settings, &next);
         if (
             &now.font_family,
@@ -85,7 +81,7 @@ fn fonts(settings: &Settings, cx: &App) -> anyhow::Result<()> {
 }
 
 /// The file's settings; defaults when there is no file. A file that fails to read or check is an error.
-pub fn load(path: &Path, keys: crate::menus::Mapper) -> anyhow::Result<Settings> {
+pub fn load(path: &Path) -> anyhow::Result<Settings> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -110,7 +106,6 @@ pub fn load(path: &Path, keys: crate::menus::Mapper) -> anyhow::Result<Settings>
         .with_context(|| format!("settings: {} does not parse", path.display()))?;
     settings
         .validate()
-        .and_then(|()| crate::keymap::check(&settings.shortcuts, keys))
         .with_context(|| format!("settings: {} holds a bad value", path.display()))?;
     log::info!("settings: loaded {}", path.display());
     Ok(settings)
@@ -168,7 +163,6 @@ static SAVES: AtomicU64 = AtomicU64::new(0);
 mod tests {
     use super::*;
     use crate::settings::CursorStyle;
-    use gpui::DummyKeyboardMapper;
 
     fn folder(name: &str) -> PathBuf {
         let folder =
@@ -182,10 +176,7 @@ mod tests {
     #[test]
     fn no_file_gives_defaults() {
         let path = folder("none").join("settings.json");
-        assert_eq!(
-            load(&path, &DummyKeyboardMapper).expect("defaults"),
-            Settings::default()
-        );
+        assert_eq!(load(&path).expect("defaults"), Settings::default());
     }
 
     #[test]
@@ -199,7 +190,7 @@ mod tests {
             ..Settings::default()
         };
         save(&path, &settings, "settings").expect("saves");
-        assert_eq!(load(&path, &DummyKeyboardMapper).expect("loads"), settings);
+        assert_eq!(load(&path).expect("loads"), settings);
         assert!(!path.with_extension("json.tmp").exists());
         fs::remove_dir_all(folder).expect("cleanup");
     }
@@ -225,7 +216,7 @@ mod tests {
         for writer in writers {
             writer.join().expect("a writer finishes");
         }
-        let settings = load(&path, &DummyKeyboardMapper).expect("the file is whole");
+        let settings = load(&path).expect("the file is whole");
         assert_eq!(settings.scrollback % 1000, 49);
         let left: Vec<_> = fs::read_dir(&folder).expect("folder").collect();
         assert_eq!(left.len(), 1, "only settings.json remains");
@@ -251,7 +242,7 @@ mod tests {
         let path = folder.join("settings.json");
         fs::create_dir_all(&folder).expect("folder");
         fs::write(&path, r#"{ "font_size": 16.0 }"#).expect("write");
-        let settings = load(&path, &DummyKeyboardMapper).expect("loads");
+        let settings = load(&path).expect("loads");
         assert_eq!(settings.font_size, 16.0);
         assert_eq!(settings.theme, Settings::default().theme);
         fs::remove_dir_all(folder).expect("cleanup");
@@ -263,12 +254,12 @@ mod tests {
         let path = folder.join("settings.json");
         fs::create_dir_all(&folder).expect("folder");
         fs::write(&path, "{ font_size: ").expect("write");
-        let error = load(&path, &DummyKeyboardMapper).expect_err("does not parse");
+        let error = load(&path).expect_err("does not parse");
         assert!(format!("{error:#}").contains("does not parse"));
         assert!(error.to_string().contains("settings.json"));
         let named = |json: &str, field: &str| {
             fs::write(&path, json).expect("write");
-            let error = format!("{:#}", load(&path, &DummyKeyboardMapper).expect_err(json));
+            let error = format!("{:#}", load(&path).expect_err(json));
             assert!(error.contains("settings.json"), "{error}");
             assert!(error.contains(field), "{error}");
         };
@@ -286,7 +277,7 @@ mod tests {
         let path = folder.join("settings.json");
         fs::create_dir_all(&folder).expect("folder");
         fs::write(&path, r#"{ "background_opacity": -0.1 }"#).expect("write");
-        let error = load(&path, &DummyKeyboardMapper).expect_err("past clear");
+        let error = load(&path).expect_err("past clear");
         assert!(format!("{error:#}").contains("background_opacity is -0.1"));
         fs::remove_dir_all(folder).expect("cleanup");
     }
