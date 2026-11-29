@@ -2,7 +2,7 @@
 
 English / [中文](../zh_cn/keys.md)
 
-Settings › Terminal › Shortcuts lists them all, as this platform binds them, and changes any: Change takes the next key you press for that command, Escape keeps its keys, Backspace leaves it without one, and the arrow beside a changed one brings its own keys back. `shortcuts` in `settings.json` holds the same, a list of keys by command, such as `"shortcuts": {"clear": ["ctrl-alt-l"]}`. A key you give one command takes it from another command's own keys. Tab, Shift-Tab, F6 and Shift-F6 cannot be taken: they move the focus, and in the terminal they go to the program. The Commands button in the sessions column's header opens a palette of every command with all its keys; type to search, then press Enter or click to run one.
+Settings › Terminal › Shortcuts lists them all, as this platform binds them, and changes any: Change takes the next key you press for that command, Escape keeps its keys, Backspace leaves it without one, and the arrow beside a changed one brings its own keys back. `shortcuts` in `settings.json` holds the same, a list of keys by command, such as `"shortcuts": {"clear": ["ctrl-alt-l"]}`. A key you give one command takes it from another command's own keys. Tab, Shift-Tab, F6 and Shift-F6 cannot be taken: they move the focus, and in the terminal they go to the program. The Commands button in the sessions column's header opens a palette of every command with its keys (Find's only while the find box is open, Settings' while Settings is open); type to search, then press Enter or click to run.
 
 | | macOS | Windows and Linux |
 |---|---|---|
@@ -20,7 +20,7 @@ Settings › Terminal › Shortcuts lists them all, as this platform binds them,
 | Select all | Cmd-A | Ctrl-Shift-A |
 | Find | Cmd-F | Ctrl-Shift-F |
 | Clear the history and the screen above the prompt | Cmd-K | Ctrl-Shift-K; on Windows the history alone |
-| Reset input modes, keeping screen text and history | Cmd-R | Ctrl-Shift-R; no longer reaches the shell as Ctrl-R |
+| Reset input modes | Cmd-R | Ctrl-Shift-R; no longer reaches the shell as Ctrl-R |
 | Bigger, smaller, reset size | Cmd-=, Cmd-minus, Cmd-0; Ctrl with the wheel | Ctrl-=, Ctrl-minus, Ctrl-0; Ctrl with the wheel |
 | Open a link, underlined while the pointer is over it | Cmd-press | Ctrl-press |
 | Full screen | Ctrl-Cmd-F | F11 |
