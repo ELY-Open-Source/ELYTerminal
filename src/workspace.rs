@@ -10,8 +10,8 @@ use ely_gpui_component::{
 };
 use gpui::{
     Action, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task,
-    Window, actions, div, prelude::FluentBuilder,
+    ParentElement, Render, StyleRefinement, Styled, Subscription, Task, Window, actions, div,
+    prelude::FluentBuilder,
 };
 
 use crate::{
@@ -384,16 +384,7 @@ impl Render for Workspace {
                 .action(self.commands_button(cx))
                 .action(new)
                 .action(crate::profiles::button(&cx.entity(), &self.found, cx));
-            shell = shell.column(
-                column.child(
-                    div()
-                        .id("sessions")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .p_2()
-                        .child(list),
-                ),
-            );
+            shell = shell.column(column.child(self.with_pinned(list, cx)));
         } else {
             terminal = terminal.leading(left);
         }

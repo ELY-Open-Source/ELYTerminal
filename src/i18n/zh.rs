@@ -304,9 +304,11 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.press", "请按键…"),
     ("et.keys.none", "无按键"),
     ("et.keys.own", "恢复原有按键"),
+    ("et.keys.pin", "固定到会话栏"),
+    ("et.keys.unpin", "从会话栏取消固定"),
     (
         "et.keys.hint",
-        "点更改后按下的第一个键即为新快捷键。Esc 保留原键；退格键让该命令不带快捷键。",
+        "点更改后按下的第一个键即为新快捷键。Esc 保留原键；退格键让该命令不带快捷键。固定命令后，其按钮会显示在会话栏底部。",
     ),
     ("et.keys.view", "显示"),
     ("et.keys.previous_prompt", "上一个提示符"),

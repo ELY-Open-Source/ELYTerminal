@@ -56,6 +56,12 @@ impl Command {
         self.context
     }
 
+    /// Whether a button may run it: the find box's and Settings' own run only where their keys' focus is.
+    pub fn pinnable(&self) -> bool {
+        self.context
+            .is_none_or(|context| context != input::FIND_INPUT && context != window::CONTEXT)
+    }
+
     /// What it runs.
     pub fn action(&self) -> Box<dyn Action> {
         self.action.boxed_clone()
@@ -146,6 +152,23 @@ pub fn check(shortcuts: &Shortcuts) -> anyhow::Result<()> {
             }
             held.push((stroke, command));
         }
+    }
+    Ok(())
+}
+
+/// Refuses a pinned name no table names, one no button may run, and one pinned twice.
+pub fn check_pinned(pinned: &[String]) -> anyhow::Result<()> {
+    let commands = commands();
+    for (at, name) in pinned.iter().enumerate() {
+        let command = commands
+            .iter()
+            .find(|command| command.name == *name)
+            .with_context(|| format!("pinned names {name}, which is no command"))?;
+        ensure!(
+            command.pinnable(),
+            "pinned names {name}, which runs only where its keys' focus is"
+        );
+        ensure!(!pinned[..at].contains(name), "pinned names {name} twice");
     }
     Ok(())
 }

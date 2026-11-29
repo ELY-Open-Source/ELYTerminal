@@ -331,9 +331,11 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.press", "Press a key…"),
     ("et.keys.none", "No key"),
     ("et.keys.own", "Its own keys again"),
+    ("et.keys.pin", "Pin to sessions column"),
+    ("et.keys.unpin", "Unpin from sessions column"),
     (
         "et.keys.hint",
-        "Change takes the next key you press. Escape keeps the keys; Backspace leaves the command without one.",
+        "Change takes the next key you press. Escape keeps the keys; Backspace leaves the command without one. Pin a command to keep its button at the bottom of the sessions column.",
     ),
     ("et.keys.view", "View"),
     ("et.keys.previous_prompt", "Previous prompt"),

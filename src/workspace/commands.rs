@@ -1,13 +1,16 @@
 //! The Commands palette: every command of the keymap, found by its words, run where its keys would run it.
 
 use ely_gpui_component::{
-    buttons::{ButtonVariant, IconButton},
+    buttons::{Button, ButtonVariant, IconButton},
     i18n::text,
     navigation::{Command as Row, CommandPalette},
     primitives::IconName,
-    theme::ControlSize,
+    theme::{ActiveTheme, ControlSize},
 };
-use gpui::{App, Context, Div, FocusHandle, ParentElement, Styled, Window, WindowHandle, div};
+use gpui::{
+    AnyElement, App, Context, Div, FocusHandle, InteractiveElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, WindowHandle, div,
+};
 
 use super::Workspace;
 use crate::{
@@ -31,6 +34,60 @@ impl Workspace {
                     cx.notify();
                 })
             })
+    }
+
+    /// The sessions' rows over the pinned commands' buttons.
+    pub(super) fn with_pinned(&self, list: AnyElement, cx: &mut Context<Self>) -> Div {
+        let rows = div()
+            .id("sessions")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_2()
+            .child(list);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(rows)
+            .children(self.pinned(cx))
+    }
+
+    /// A button for each pinned command, in the table's order, run in the shown session's focused pane.
+    fn pinned(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let pinned = &SettingsStore::get(cx).pinned;
+        let this = cx.entity();
+        let buttons: Vec<_> = keymap::commands()
+            .into_iter()
+            .filter(|command| pinned.contains(&command.name))
+            .map(|command| {
+                let this = this.clone();
+                let id = SharedString::from(format!("pinned-{}", command.name));
+                Button::new(id, command.title(cx))
+                    .size(ControlSize::Sm)
+                    .variant(ButtonVariant::Ghost)
+                    .on_click(move |_, window, cx| {
+                        let workspace = this.read(cx);
+                        let Some(session) = workspace.sessions.get(workspace.active) else {
+                            return log::warn!("app: {} has no session to run in", command.name);
+                        };
+                        let terminal = session.terminal().clone();
+                        log::info!("app: {} from its pinned button", command.name);
+                        let focus = gpui::Focusable::focus_handle(&terminal, cx);
+                        run(&command, &focus, window, cx)
+                    })
+            })
+            .collect();
+        (!buttons.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .p_2()
+                .border_t_1()
+                .border_color(cx.theme().colors.border)
+                .children(buttons)
+        })
     }
 
     /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.

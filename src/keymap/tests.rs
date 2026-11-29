@@ -117,3 +117,18 @@ fn what_is_no_command_or_no_key_is_refused() {
         assert!(check(&chosen(&[("copy", &[key])])).is_err(), "{key:?}");
     }
 }
+
+#[test]
+fn a_button_pins_a_command_the_terminal_runs_once() {
+    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    assert!(check_pinned(&names(&["split_right", "copy", "quit"])).is_ok());
+    for (pinned, why) in [
+        (&["nothing"][..], "no command"),
+        (&["find_newer"][..], "focus"),
+        (&["close_settings"][..], "focus"),
+        (&["copy", "copy"][..], "twice"),
+    ] {
+        let error = check_pinned(&names(pinned)).expect_err(why);
+        assert!(error.to_string().contains(why), "{error}");
+    }
+}

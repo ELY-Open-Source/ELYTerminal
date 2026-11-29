@@ -118,6 +118,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - Restore: the next start opens the sessions left, their panes and split sizes, programs, folders, names and groups, not their scrollback, nor a pane `-e` started, nor a session Windows handed over, from `sessions.json` beside the settings, saved as they change; a pane whose folder is gone is left out; a start given a folder, a program or a title with `-T` opens only that, and keeps nothing. Settings › Terminal › Restore sessions, on by default.
 - The menu beside + ends with Choose folder for a new session…, which opens the system's folder chooser and starts the shown session's shell there.
 - Commands: a keyboard button in the sessions column's header opens a palette of every command with all its keys, in groups, searched by its words; Enter or a press runs the one picked where its keys would run it, the find box's own while it is open, Settings' own while Settings is open.
+- Pinned commands: Settings › Terminal › Shortcuts pins a command, all but the find box's and Settings' own; each pinned one stands as a button of its words at the sessions column's foot, in the table's order, and a press runs it in the shown session's focused pane. `pinned` in the settings lists them by name.
 
 
 ## 8. Right panel: Files

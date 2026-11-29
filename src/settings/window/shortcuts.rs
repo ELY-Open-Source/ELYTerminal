@@ -116,13 +116,37 @@ impl SettingsWindow {
                 });
             })
         });
+        let pin = command.pinnable().then(|| {
+            let pinned = SettingsStore::get(cx).pinned.contains(&command.name);
+            let (icon, tip) = match pinned {
+                true => (IconName::PinOff, "et.keys.unpin"),
+                false => (IconName::Pin, "et.keys.pin"),
+            };
+            let (this, name) = (cx.entity(), command.name.clone());
+            IconButton::new(SharedString::from(format!("pin-{name}")), icon)
+                .size(ControlSize::Sm)
+                .variant(ButtonVariant::Ghost)
+                .tooltip(text(cx, tip, &[]))
+                .on_click(move |_, _, cx| {
+                    let change = match pinned {
+                        true => format!("{name} leaves the sessions column"),
+                        false => format!("{name} is pinned to the sessions column"),
+                    };
+                    let name = name.clone();
+                    set(&this, change, cx, move |settings| match pinned {
+                        true => settings.pinned.retain(|kept| *kept != name),
+                        false => settings.pinned.push(name),
+                    });
+                })
+        });
         let control = div()
             .flex()
             .items_center()
             .gap_2()
             .child(shown)
             .child(change)
-            .children(own);
+            .children(own)
+            .children(pin);
         let row = SettingsRow::new(command.title(cx)).control(control);
         match &self.key_refused {
             Some((refused, why)) if *refused == command.name => row.description(why.clone()),
