@@ -9,9 +9,9 @@ use alacritty_terminal::{
 use ely_gpui_component::theme::ActiveTheme;
 use gpui::{
     AnyElement, App, AppContext as _, Context, DispatchPhase, DragMoveEvent, ElementId, EmptyView,
-    Entity, EntityId, HitboxBehavior, InteractiveElement, IntoElement, MouseButton, MouseExitEvent,
-    MouseMoveEvent, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, canvas, div,
-    relative,
+    Entity, EntityId, FileDropEvent, HitboxBehavior, InteractiveElement, IntoElement, MouseButton,
+    MouseExitEvent, MouseMoveEvent, ParentElement, Pixels, StatefulInteractiveElement, Styled,
+    Window, canvas, div, relative,
 };
 
 use super::view::TerminalView;
@@ -148,7 +148,7 @@ pub(super) fn bar(
     Some(bar.into_any_element())
 }
 
-/// Follows the pointer over the bar from each move, a held button's too, and its exit, ahead of whatever is drawn in front.
+/// Follows the pointer over the bar from each move, a held button's and a file drag's too, and its exits, ahead of whatever is drawn in front.
 fn watch(over: Entity<bool>) -> impl IntoElement {
     let set = |over: &Entity<bool>, now: bool, cx: &mut App| {
         over.update(cx, |was, cx| {
@@ -160,15 +160,29 @@ fn watch(over: Entity<bool>) -> impl IntoElement {
     };
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-        move |_, hitbox, window, _| {
+        move |_, hitbox, window, cx| {
+            // A bar the layout moved from under a still pointer goes thin; only moves widen it.
+            if *over.read(cx) && !hitbox.bounds.contains(&window.mouse_position()) {
+                let gone = over.clone();
+                window.defer(cx, move |_, cx| set(&gone, false, cx));
+            }
             let moved = over.clone();
-            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
-                    set(&moved, hitbox.is_hovered(window), cx);
+                    // A file drag's moves keep the keyboard's modality, which hides hover.
+                    let at = hitbox.bounds.contains(&event.position);
+                    let keyed = window.last_input_was_keyboard();
+                    set(&moved, hitbox.is_hovered(window) || (keyed && at), cx);
                 }
             });
+            let exited = over.clone();
             window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
                 if phase == DispatchPhase::Capture {
+                    set(&exited, false, cx);
+                }
+            });
+            window.on_mouse_event(move |event: &FileDropEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && matches!(event, FileDropEvent::Exited) {
                     set(&over, false, cx);
                 }
             });
