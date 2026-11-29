@@ -186,8 +186,8 @@ pub fn spawn(
         launch.program,
         launch.cwd.display()
     );
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let login = cfg!(target_os = "macos") && launch.program.is_none();
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let (mut pty, events) = run(raw, pid, (launch.quote, login), size, cell, config)?;
     #[cfg(target_os = "macos")]
     {
