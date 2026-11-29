@@ -321,10 +321,10 @@ pub const PLACE: RangeInclusive<f32> = -32768.0..=32768.0;
 pub const GRADIENT_ANGLE: RangeInclusive<f32> = 0.0..=360.0;
 
 impl Settings {
-    /// Every value inside its range, every theme built in; the error names the field.
-    pub fn validate(&self) -> anyhow::Result<()> {
+    /// Every value inside its range, every theme built in, keys as `keys` maps them; the error names the field.
+    pub fn validate(&self, keys: crate::menus::Mapper) -> anyhow::Result<()> {
         within("interface_size", self.interface_size, &INTERFACE_SIZE)?;
-        crate::keymap::check(&self.shortcuts)?;
+        crate::keymap::check(&self.shortcuts, keys)?;
         within("font_size", self.font_size, &FONT_SIZE)?;
         within("font_weight", self.font_weight, &FONT_WEIGHT)?;
         within("line_height", self.line_height, &LINE_HEIGHT)?;

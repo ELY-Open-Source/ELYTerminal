@@ -9,7 +9,9 @@ use gpui::{
 };
 
 use crate::{
-    menus::{self, Bigger, Minimize, OS, Quit, ResetSize, Smaller, ToggleFullScreen},
+    menus::{
+        self, Bigger, Mapper, Minimize, OS, Quit, ResetSize, Smaller, ToggleFullScreen, chord,
+    },
     sessions::Toward,
     settings::{
         SettingsStore,
@@ -50,13 +52,13 @@ pub struct Command {
 
 impl Command {
     /// Its keys: the settings', else its own.
-    pub fn keys(&self, shortcuts: &Shortcuts, commands: &[Command]) -> Vec<String> {
+    pub fn keys(&self, shortcuts: &Shortcuts, commands: &[Command], map: Mapper) -> Vec<String> {
         match shortcuts.get(&self.name) {
             Some(keys) => keys.clone(),
             None => self
                 .own
                 .iter()
-                .filter(|key| self.taker(key, shortcuts, commands).is_none())
+                .filter(|key| self.taker(key, shortcuts, commands, map).is_none())
                 .map(|key| key.to_string())
                 .collect(),
         }
@@ -68,8 +70,9 @@ impl Command {
         key: &str,
         shortcuts: &Shortcuts,
         commands: &'a [Command],
+        map: Mapper,
     ) -> Option<&'a Command> {
-        let stroke = |key: &str| Some(Keystroke::parse_with_os(key, OS).ok()?.unparse(OS));
+        let stroke = |key: &str| chord(key, map).ok();
         let own = stroke(key)?;
         commands.iter().find(|other| {
             other.name != self.name
@@ -375,7 +378,7 @@ pub fn commands() -> Vec<Command> {
 }
 
 /// Refuses a command no table names, a key that does not read, and a key two commands of one window hold.
-pub fn check(shortcuts: &Shortcuts) -> anyhow::Result<()> {
+pub fn check(shortcuts: &Shortcuts, map: Mapper) -> anyhow::Result<()> {
     let commands = commands();
     for name in shortcuts.keys() {
         ensure!(
@@ -383,9 +386,9 @@ pub fn check(shortcuts: &Shortcuts) -> anyhow::Result<()> {
             "shortcuts names {name}, which is no command"
         );
     }
-    let mut held: Vec<(String, &Command)> = Vec::new();
+    let mut held: Vec<(String, String, &Command)> = Vec::new();
     for command in &commands {
-        for key in command.keys(shortcuts, &commands) {
+        for key in command.keys(shortcuts, &commands, map) {
             let stroke = Keystroke::parse_with_os(&key, OS)
                 .with_context(|| format!("shortcuts: {}'s {key:?} is no key", command.name))?;
             // gpui reads any word as a key's name.
@@ -393,14 +396,7 @@ pub fn check(shortcuts: &Shortcuts) -> anyhow::Result<()> {
                 && !stroke.key.contains(char::is_whitespace)
                 && !MODIFIERS.contains(&stroke.key.as_str());
             ensure!(named, "shortcuts: {}'s {key:?} names no key", command.name);
-            let symbol =
-                stroke.key.chars().count() == 1 && !stroke.key.chars().all(char::is_alphanumeric);
-            ensure!(
-                !(stroke.modifiers.shift && symbol),
-                "shortcuts: {key} pairs Shift with a symbol, so {} cannot take it; write the shifted symbol instead",
-                command.name
-            );
-            let stroke = stroke.unparse(OS);
+            let stroke = chord(&key, map)?;
             ensure!(
                 !FOCUS_KEYS.contains(&stroke.as_str()),
                 "shortcuts: {key} moves the focus and goes to the terminal's program, so {} cannot take it",
@@ -408,15 +404,17 @@ pub fn check(shortcuts: &Shortcuts) -> anyhow::Result<()> {
             );
             let taken = held
                 .iter()
-                .find(|(other, holder)| *other == stroke && holder.meets(command));
-            if let Some((_, holder)) = taken {
+                .find(|(_, other, holder)| *other == stroke && holder.meets(command));
+            if let Some((other, _, holder)) = taken {
+                let (holder, command) = (&holder.name, &command.name);
+                if *other == key {
+                    bail!("shortcuts: {key} runs {holder} already, so {command} cannot take it");
+                }
                 bail!(
-                    "shortcuts: {key} runs {} already, so {} cannot take it",
-                    holder.name,
-                    command.name
+                    "shortcuts: {key} and {other} both press {stroke}, which runs {holder} already, so {command} cannot take it"
                 );
             }
-            held.push((stroke, command));
+            held.push((key, stroke, command));
         }
     }
     Ok(())
@@ -461,7 +459,9 @@ pub fn apply(cx: &mut App) {
     let commands = commands();
     for command in &commands {
         for key in &command.own {
-            if let Some(taker) = command.taker(key, &shortcuts, &commands) {
+            if let Some(taker) =
+                command.taker(key, &shortcuts, &commands, cx.keyboard_mapper().as_ref())
+            {
                 log::info!(
                     "keymap: {}'s own {key} yields to {}, which the settings give it",
                     command.name,
@@ -474,7 +474,7 @@ pub fn apply(cx: &mut App) {
                 .expect("a command's context parses")
                 .into()
         });
-        for key in command.keys(&shortcuts, &commands) {
+        for key in command.keys(&shortcuts, &commands, cx.keyboard_mapper().as_ref()) {
             let action = command.action.boxed_clone();
             let binding = KeyBinding::load(&key, action, context.clone(), false, None, cx)
                 .expect("the settings checked the key");
