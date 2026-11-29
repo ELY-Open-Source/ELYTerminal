@@ -285,6 +285,11 @@ impl TerminalView {
         cx.notify();
     }
 
+    /// The open find box's input, where its own keys run.
+    pub fn find_focus(&self, cx: &gpui::App) -> Option<gpui::FocusHandle> {
+        Some(self.finder.as_ref()?.query.focus_handle(cx))
+    }
+
     fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.finder.take().is_some() {
             log::debug!("terminal {}: find closes", self.pty.pid);

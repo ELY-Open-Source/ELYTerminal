@@ -4,8 +4,10 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context as _, bail, ensure};
 use ely_gpui_component::forms::{Copy, Paste, SelectAll};
+use ely_gpui_component::i18n::text;
 use gpui::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, Modifiers, NoAction,
+    SharedString,
 };
 
 use crate::{
@@ -49,6 +51,25 @@ pub struct Command {
 }
 
 impl Command {
+    /// The context its keys run in, none for every window.
+    pub fn context(&self) -> Option<&'static str> {
+        self.context
+    }
+
+    /// What it runs.
+    pub fn action(&self) -> Box<dyn Action> {
+        self.action.boxed_clone()
+    }
+
+    /// Its words, a session's number among them.
+    pub fn title(&self, cx: &App) -> SharedString {
+        let number = self.number.map(|number| number.to_string());
+        match &number {
+            Some(number) => text(cx, self.label, &[("number", number)]),
+            None => text(cx, self.label, &[]),
+        }
+    }
+
     /// Its keys: the settings', else its own.
     pub fn keys(&self, shortcuts: &Shortcuts, commands: &[Command]) -> Vec<String> {
         match shortcuts.get(&self.name) {
@@ -198,10 +219,8 @@ pub fn apply(cx: &mut App) {
     );
 }
 
-mod menu;
 mod table;
 #[cfg(test)]
 mod tests;
 
-pub use menu::{menu, title};
 pub use table::commands;

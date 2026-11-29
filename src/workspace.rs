@@ -24,6 +24,7 @@ use crate::{
     term::{Events, Launch, Pty},
 };
 
+mod commands;
 mod control;
 mod events;
 mod folder;
@@ -95,6 +96,8 @@ pub struct Workspace {
     found: Vec<crate::profiles::Found>,
     choosing_folder: bool,
     folder_actions: bool,
+    /// The Commands palette is open.
+    commands: bool,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,
     /// The sessions' groups, in the order their rows show.
@@ -146,6 +149,7 @@ impl Workspace {
             found: crate::profiles::detected(),
             choosing_folder: false,
             folder_actions: false,
+            commands: false,
             leaving: None,
             groups: Vec::new(),
             kept: restore::Kept::at_quit(cx),
@@ -297,13 +301,6 @@ impl Workspace {
             window.set_window_title(title);
         }
     }
-
-    /// Shows the next session, or the one before, round the ends.
-    fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.sessions.len();
-        let by = if forward { 1 } else { count - 1 };
-        self.select((self.active + by) % count, window, cx);
-    }
 }
 
 impl Render for Workspace {
@@ -385,7 +382,7 @@ impl Render for Workspace {
                 .leading(left)
                 .action(new)
                 .action(crate::profiles::button(&cx.entity(), &self.found, cx))
-                .action(crate::keymap::menu(&cx.entity(), cx));
+                .action(self.commands_button(cx));
             shell = shell.column(
                 column.child(
                     div()
@@ -492,7 +489,8 @@ impl Render for Workspace {
                                 .size_full()
                                 .children(wallpaper::paint(&settings, base, window, cx))
                                 .child(shell)
-                                .children(self.leave_prompt(cx)),
+                                .children(self.leave_prompt(cx))
+                                .children(self.commands_palette(cx)),
                         ),
                     ),
             )

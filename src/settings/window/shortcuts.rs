@@ -15,7 +15,7 @@ use gpui::{
 
 use super::{SettingsWindow, set};
 use crate::{
-    keymap::{self, Command, Shortcuts, title},
+    keymap::{self, Command, Shortcuts},
     settings::SettingsStore,
 };
 
@@ -49,7 +49,7 @@ impl SettingsWindow {
                 .iter()
                 .filter(|command| {
                     kept(
-                        &title(command, cx),
+                        &command.title(cx),
                         &command.keys(shortcuts, &commands),
                         &query,
                     )
@@ -123,7 +123,7 @@ impl SettingsWindow {
             .child(shown)
             .child(change)
             .children(own);
-        let row = SettingsRow::new(title(command, cx)).control(control);
+        let row = SettingsRow::new(command.title(cx)).control(control);
         match &self.key_refused {
             Some((refused, why)) if *refused == command.name => row.description(why.clone()),
             _ => row,
