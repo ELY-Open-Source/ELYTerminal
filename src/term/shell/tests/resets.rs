@@ -7,8 +7,9 @@ fn a_command_s_modes_go_at_its_end(shell: &str, marks: &[Mark], resets: bool) {
     let mut run = Run::start(&installed(shell), &[]);
     run.ends("printf '\\033[?1003h\\033[?1004h\\033[?25l'", marks);
     let mode = *run.pty.term.lock().mode();
-    let left = TermMode::MOUSE_MOTION | TermMode::FOCUS_IN_OUT;
-    assert_eq!(mode.contains(left), !resets, "{mode:?}");
+    for left in [TermMode::MOUSE_MOTION, TermMode::FOCUS_IN_OUT] {
+        assert_eq!(mode.contains(left), !resets, "{left:?} in {mode:?}");
+    }
     assert_eq!(mode.contains(TermMode::SHOW_CURSOR), resets, "{mode:?}");
     if shell == "fish" {
         run.until("fish's own kitty flags", |run| {
