@@ -1,4 +1,4 @@
-//! The sessions column's Commands menu: the commands the main window takes, a submenu a group, each with its keys.
+//! The sessions column's Commands menu: every command of the keymap, a submenu a group, each with its first key.
 
 use ely_gpui_component::{
     i18n::text,
@@ -19,11 +19,10 @@ pub fn title(command: &Command, cx: &App) -> SharedString {
     }
 }
 
-/// Whether the menu lists it: the find box's and Settings' own run nowhere a menu reaches, and the column's rows pick a session by its place.
-fn listed(command: &Command) -> bool {
-    let place = command.number.is_some() || command.name == "last_session";
+/// Whether a press runs it: the find box's and Settings' own run where no menu reaches, so their rows show disabled.
+fn runs(command: &Command) -> bool {
     let main = |context| context == workspace::CONTEXT || context == input::CONTEXT;
-    !place && command.context.is_none_or(main)
+    command.context.is_none_or(main)
 }
 
 /// The menu, each row run in the shown terminal as its keys would run it there.
@@ -34,7 +33,6 @@ pub fn menu(workspace: &Entity<Workspace>, cx: &App) -> OverflowMenu {
     for group in commands.chunk_by(|a, b| a.group == b.group) {
         let rows: Vec<MenuItem> = group
             .iter()
-            .filter(|command| listed(command))
             .map(|command| {
                 let keys = command.keys(shortcuts, &commands);
                 let row = MenuItem::new(title(command, cx));
@@ -42,6 +40,9 @@ pub fn menu(workspace: &Entity<Workspace>, cx: &App) -> OverflowMenu {
                     Some(key) => row.keys(key.clone()),
                     None => row,
                 };
+                if !runs(command) {
+                    return row.disabled(true);
+                }
                 let (workspace, action, name) = (
                     workspace.clone(),
                     command.action.boxed_clone(),
@@ -57,11 +58,9 @@ pub fn menu(workspace: &Entity<Workspace>, cx: &App) -> OverflowMenu {
                 })
             })
             .collect();
-        // A group a submenu, so the menu stays short of a window's height, since Ely's does not scroll.
-        if !rows.is_empty() {
-            let rows = rows.into_iter().fold(Menu::new(), Menu::item);
-            menu = menu.item(MenuItem::submenu(text(cx, group[0].group, &[]), rows));
-        }
+        // A group a submenu, so the menu stays shorter, since Ely's does not scroll.
+        let rows = rows.into_iter().fold(Menu::new(), Menu::item);
+        menu = menu.item(MenuItem::submenu(text(cx, group[0].group, &[]), rows));
     }
     OverflowMenu::new("commands", menu)
         .icon(IconName::Keyboard)
@@ -73,29 +72,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_menu_lists_what_the_main_window_runs_but_a_session_s_place() {
-        let names: Vec<String> = commands()
-            .into_iter()
-            .filter(listed)
-            .map(|command| command.name)
-            .collect();
+    fn a_press_runs_what_the_main_window_takes() {
+        let commands = commands();
+        let runs = |name: &str| runs(commands.iter().find(|c| c.name == name).expect(name));
         for name in [
             "new_session",
-            "split_right",
+            "session_8",
+            "last_session",
             "copy",
-            "find",
             "next_prompt",
             "quit",
         ] {
-            assert!(names.iter().any(|listed| listed == name), "{name}");
+            assert!(runs(name), "{name}");
         }
-        for name in [
-            "select_session",
-            "last_session",
-            "find_newer",
-            "close_settings",
-        ] {
-            assert!(!names.iter().any(|listed| listed == name), "{name}");
+        for name in ["find_newer", "close_settings"] {
+            assert!(!runs(name), "{name}");
         }
     }
 }
