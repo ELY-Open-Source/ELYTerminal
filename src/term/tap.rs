@@ -44,8 +44,8 @@ pub(crate) struct Tapped<P> {
     /// A reset went to the parser, which the next read reports.
     landed: bool,
     last: Option<PathBuf>,
-    /// The session's own shell names its prompts.
-    named: bool,
+    /// The session's own shell names its prompts, and the session runs a shell.
+    shell: (bool, bool),
     /// Bytes since the pty ran dry or the loop woke.
     #[cfg(windows)]
     unwoken: usize,
@@ -66,7 +66,7 @@ impl<P> Tapped<P> {
             edge: Edge::default(),
             landed: false,
             last: None,
-            named: false,
+            shell: (false, true),
             #[cfg(windows)]
             unwoken: 0,
             #[cfg(unix)]
@@ -76,8 +76,9 @@ impl<P> Tapped<P> {
 
     /// Names, by `master`, the process group each report comes from.
     #[cfg(unix)]
-    pub fn holding(mut self, master: std::fs::File, login: bool) -> Self {
+    pub fn holding(mut self, master: std::fs::File, (login, shell): (bool, bool)) -> Self {
         self.master = Some((master, login));
+        self.shell.1 = shell;
         self
     }
 }
@@ -126,7 +127,7 @@ impl<P: EventedReadWrite> Tapped<P> {
     fn pass(&mut self, buf: &mut [u8], count: usize) -> usize {
         let read = &buf[..count];
         let (events, pid, last) = (&self.events, self.pid, &mut self.last);
-        let (kitty, titles, named) = (&mut self.kitty, &mut self.titles, &mut self.named);
+        let (kitty, titles, shell) = (&mut self.kitty, &mut self.titles, &mut self.shell);
         let rewriter = &mut self.prompts;
         #[cfg(unix)]
         let (holder, prompts) = (
@@ -144,7 +145,7 @@ impl<P: EventedReadWrite> Tapped<P> {
                 events,
                 pid,
                 last,
-                (kitty, titles, named, rewriter),
+                (kitty, titles, shell, rewriter),
                 &holder,
                 &prompts,
             )
@@ -186,7 +187,7 @@ fn report(
     events: &UnboundedSender<PtyEvent>,
     pid: u32,
     last: &mut Option<PathBuf>,
-    (kitty, titles, named, rewriter): (&mut Kitty, &mut Titles, &mut bool, &mut Prompts),
+    (kitty, titles, (named, shell), rewriter): (&mut Kitty, &mut Titles, &mut Shell, &mut Prompts),
     holder: &dyn Fn() -> Option<i32>,
     prompts: &dyn Fn(Option<i32>, marks::Click) -> bool,
 ) {
@@ -217,14 +218,10 @@ fn report(
                         Holder::Shell
                     }
                     Mark::Prompt(click) => prompter(click, holder(), pid, *named, prompts),
-                    // Our integration's own, unless another group holds the terminal, as over ssh.
-                    Mark::Done(_) if body.strip_prefix(b"133;").is_some_and(marks::ours) => {
-                        match holder() {
-                            Some(group) if u32::try_from(group) != Ok(pid) => Holder::Group(group),
-                            _ => Holder::Shell,
-                        }
+                    Mark::Done(_) => {
+                        let ours = body.strip_prefix(b"133;").is_some_and(marks::ours);
+                        ender((ours, *shell), holder(), pid, *named, prompts)
                     }
-                    Mark::Done(_) => prompter(marks::Click::Arrows, holder(), pid, *named, prompts),
                     _ => Holder::Unknown,
                 };
                 log::debug!("pty {pid}: {mark:?} held by {holder:?}");
@@ -491,7 +488,10 @@ mod wake;
 
 #[cfg(windows)]
 use holder::nested;
-use holder::prompter;
+use holder::{ender, prompter};
+
+/// Whether the session's shell names its prompts, and whether it runs one.
+type Shell = (bool, bool);
 #[cfg(unix)]
 use holder::{holder, prompts};
 pub(crate) use modes::Modes;

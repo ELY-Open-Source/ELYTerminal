@@ -45,16 +45,19 @@ fn a_reset_reaches_a_silent_program_s_terminal() {
 
 #[test]
 fn the_shell_s_prompt_after_a_command_turns_off_what_it_left() {
-    let script = "printf '\\033]133;C\\007\\033[?1003h'; sleep 0.3; printf '\\033]133;D;0\\007\\033]133;A;aid=elyterminal\\007'; exec sleep 30";
+    let script = "printf '\\033]133;C\\007\\033[?1003h'; sleep 0.3; printf '\\033]133;D;0\\007\\033]133;A;aid=elyterminal\\007'\r";
+    let args = ["--norc", "--noprofile", "-i"].map(String::from).to_vec();
     let launch = Launch {
-        program: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+        program: Some(("/bin/bash".into(), args)),
         cwd: std::env::temp_dir(),
-        env: Vec::new(),
+        env: vec![("HISTFILE".into(), String::new())],
         reports: false,
         quote: Quote::Posix,
     };
     let (pty, mut events) =
-        spawn(&launch, (20, 4), (8, 16), config(&Settings::default())).expect("sh starts");
+        spawn(&launch, (20, 4), (8, 16), config(&Settings::default())).expect("bash starts");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    pty.write(script.as_bytes().to_vec());
     let mut modes = Vec::new();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while modes.len() < 2 && std::time::Instant::now() < deadline {
@@ -76,10 +79,16 @@ fn the_shell_s_prompt_after_a_command_turns_off_what_it_left() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_login_shell_s_named_command_end_is_its_own() {
+    // No user's zsh setup or history.
+    let dotdir = std::env::temp_dir().join(format!("ely-reset-login-{}", std::process::id()));
+    std::fs::create_dir_all(&dotdir).expect("an empty ZDOTDIR");
     let launch = Launch {
         program: None,
         cwd: std::env::temp_dir(),
-        env: Vec::new(),
+        env: vec![
+            ("ZDOTDIR".into(), dotdir.display().to_string()),
+            ("HISTFILE".into(), String::new()),
+        ],
         reports: false,
         quote: Quote::Posix,
     };
@@ -99,4 +108,5 @@ fn the_login_shell_s_named_command_end_is_its_own() {
     };
     until(true);
     until(false);
+    std::fs::remove_dir_all(&dotdir).expect("the ZDOTDIR goes");
 }
