@@ -129,6 +129,8 @@ case $package in
         [ -s /var/lib/dpkg/info/elyterminal.md5sums ] || fail "missing DEB file checksums"
         dpkg --verify elyterminal > "$work/verify"
         [ ! -s "$work/verify" ] || fail "DEB file verification failed"
+        update-alternatives --list x-terminal-emulator | grep -qx /usr/bin/elyterminal \
+            || fail "no x-terminal-emulator alternative"
         ;;
     *.rpm) rpm -V elyterminal ;;
 esac
@@ -147,6 +149,12 @@ esac
 [ ! -e /usr/bin/elyterminal ] || fail "executable remains after removal"
 [ ! -e "/usr/share/applications/$app_id.desktop" ] || fail "desktop entry remains after removal"
 [ ! -e "/usr/share/icons/hicolor/scalable/apps/$app_id.svg" ] || fail "icon remains after removal"
+case $package in
+    *.deb)
+        ! update-alternatives --list x-terminal-emulator 2>/dev/null | grep -qx /usr/bin/elyterminal \
+            || fail "x-terminal-emulator alternative remains after removal"
+        ;;
+esac
 sha256sum -c "$work/settings.sha256"
 echo "PASSED: metadata, payload, dependencies, install, same-version reinstall, removal and settings preservation"
 case $package in

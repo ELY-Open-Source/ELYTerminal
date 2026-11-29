@@ -50,4 +50,20 @@ Description: Terminal on GPUI and Ely
  and configurable appearance.
 EOF
 (cd "$package" && find usr -type f -exec md5sum {} +) > "$package/DEBIAN/md5sums"
+# The desktop's default terminal: an x-terminal-emulator alternative, as Debian's terminals register.
+cat > "$package/DEBIAN/postinst" <<'SCRIPT'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/elyterminal 20
+fi
+SCRIPT
+cat > "$package/DEBIAN/prerm" <<'SCRIPT'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+    update-alternatives --remove x-terminal-emulator /usr/bin/elyterminal
+fi
+SCRIPT
+chmod 755 "$package/DEBIAN/postinst" "$package/DEBIAN/prerm"
 dpkg-deb --root-owner-group --build "$package" "$out/elyterminal_${version}_amd64.deb"

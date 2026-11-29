@@ -4,7 +4,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::Context as _;
 
-const USAGE: &str = "usage: elyterminal [FOLDER | --working-directory FOLDER | --startingDirectory FOLDER | -d FOLDER] [-e PROGRAM [ARG...]]";
+const USAGE: &str = "usage: elyterminal [FOLDER | --working-directory[=]FOLDER | --startingDirectory[=]FOLDER | -d FOLDER] [-e PROGRAM [ARG...]]";
 
 /// xdg-terminal-exec's, Windows Terminal's and the short form.
 const FOLDER_OPTIONS: [&str; 3] = ["--working-directory", "--startingDirectory", "-d"];
@@ -47,7 +47,13 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Args> {
             break;
         }
         anyhow::ensure!(folder.is_none(), "app: more than one folder; {USAGE}");
-        let arg = if FOLDER_OPTIONS.iter().any(|option| arg == *option) {
+        let arg = if let Some(value) = joined(&arg) {
+            anyhow::ensure!(
+                !value.is_empty(),
+                "app: the folder option has no value; {USAGE}"
+            );
+            value
+        } else if FOLDER_OPTIONS.iter().any(|option| arg == *option) {
             args.next()
                 .with_context(|| format!("app: the folder option has no value; {USAGE}"))?
         } else {
@@ -56,6 +62,17 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Args> {
         folder = Some(named(arg)?);
     }
     Ok(Args { folder, command })
+}
+
+/// The folder of a long option and its value in one word, `--working-directory=FOLDER`, as a desktop's Open in Terminal passes it.
+fn joined(arg: &OsString) -> Option<OsString> {
+    let bytes = arg.as_encoded_bytes();
+    FOLDER_OPTIONS
+        .iter()
+        .filter(|option| option.starts_with("--"))
+        .find_map(|option| bytes.strip_prefix(option.as_bytes())?.strip_prefix(b"="))
+        // SAFETY: split right after the ASCII `=`, so the rest is still a valid encoding.
+        .map(|rest| unsafe { OsString::from_encoded_bytes_unchecked(rest.to_vec()) })
 }
 
 /// The folder `arg` names, as a full path.
@@ -128,6 +145,20 @@ mod tests {
                 "{option}"
             );
         }
+    }
+
+    #[test]
+    fn a_long_option_and_its_folder_in_one_word_name_the_folder() {
+        let here = std::env::temp_dir();
+        let here = here.to_str().expect("text");
+        for option in ["--working-directory", "--startingDirectory"] {
+            let named = folder(&[&format!("{option}={here}")]).expect(option);
+            assert_eq!(named, Some(std::path::absolute(here).expect("a full path")));
+            let error = folder(&[&format!("{option}=")]).expect_err("no value");
+            assert!(error.to_string().contains("no value"), "{error}");
+        }
+        // A folder named like an option alone, as `-d=x`, stays a folder.
+        assert!(folder(&["-d=nowhere"]).is_err());
     }
 
     #[test]

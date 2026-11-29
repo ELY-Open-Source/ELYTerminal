@@ -24,6 +24,17 @@ sudo dnf install ./elyterminal-VERSION-1.x86_64.rpm
 `sudo apt remove elyterminal` 或 `sudo dnf remove elyterminal`。
 软件包操作不会动 `~/.config/ELYTerminal`。
 
+DEB 注册 `x-terminal-emulator`，用 `sudo update-alternatives --config x-terminal-emulator` 选择（RPM、压缩包、AppImage 不注册）。
+
+GNOME 及读其设置的桌面：
+
+```sh
+gsettings set org.gnome.desktop.default-applications.terminal exec elyterminal
+gsettings set org.gnome.desktop.default-applications.terminal exec-arg '-e'
+```
+
+它支持 `--working-directory=FOLDER`，桌面「在终端中打开」会在该目录启动它。Nautilus 自带项属 GNOME Terminal，可用 nautilus-open-any-terminal 等扩展打开。
+
 AppImage 无需系统安装即可运行：
 
 ```sh
