@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::{event::Event, grid::Dimensions};
 use futures::channel::mpsc::TryRecvError;
 
-use super::{SCRIPTS, Start, first_shell, git_bash, install, launch};
+use super::{SCRIPTS, Start, found, git_bash, install, launch};
 use crate::{
     settings::Settings,
     term::{Events, PtyEvent, config, marks::Mark, spawn},
@@ -145,46 +145,57 @@ fn cd_takes_git_bash_s_drive_paths() {
 }
 
 #[test]
-fn an_alias_hides_no_pwsh_later_on_path() {
-    let root = std::env::temp_dir().join(format!("elyterminal-shells-{}", std::process::id()));
-    let folders = ["WindowsApps", "Tools;PS7", "System32"].map(|name| root.join(name));
-    for (folder, file) in folders
-        .iter()
-        .zip(["pwsh.exe", "pwsh.exe", "powershell.exe"])
-    {
-        std::fs::create_dir_all(folder).expect("a folder");
-        std::fs::write(folder.join(file), "").expect("a program");
-    }
-    let path = std::env::join_paths(&folders).expect("a PATH");
-    let found = first_shell(path.to_str().expect("text"));
-    // A Store install leaves pwsh's alias alone, which then comes before powershell.
-    let store = std::env::join_paths([&folders[0], &folders[2]]).expect("a PATH");
-    let alone = first_shell(store.to_str().expect("text"));
+fn an_alias_is_known_by_its_reparse_tag_and_yields_to_a_program() {
+    use crate::settings::{alias, console};
+    let root = std::env::temp_dir().join(format!("elyterminal-alias-{}", std::process::id()));
+    let named = root.join("WindowsApps");
+    std::fs::create_dir_all(&named).expect("a folder");
+    std::fs::write(named.join("pwsh.exe"), "").expect("a program");
+    assert!(
+        !alias(&named.join("pwsh.exe")).expect("reads"),
+        "a folder's name makes no alias"
+    );
+    let store = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA"))
+        .join("Microsoft")
+        .join("WindowsApps");
+    let real = std::fs::read_dir(&store)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.extension().is_some_and(|ext| ext == "exe") && alias(path).expect("reads")
+        });
+    let Some(real) = real else {
+        std::fs::remove_dir_all(&root).expect("cleanup");
+        return eprintln!(
+            "no App Execution Alias in {}, so none is tried",
+            store.display()
+        );
+    };
+    console(real.to_str().expect("text")).expect("an alias passes unread");
+    let name = real
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .expect("a name");
+    let tools = root.join("Tools;PS7");
+    std::fs::create_dir_all(&tools).expect("a folder");
+    std::fs::write(tools.join(real.file_name().expect("a name")), "").expect("a program");
+    let both = std::env::join_paths([&store, &tools]).expect("a PATH");
+    let after = found(name, both.to_str().expect("text"));
+    let alone = found(name, store.to_str().expect("text"));
     std::fs::remove_dir_all(&root).expect("cleanup");
+    let program = tools.join(real.file_name().expect("a name"));
     assert_eq!(
-        found.expect("a shell"),
-        folders[1].join("pwsh.exe").display().to_string()
+        after,
+        Some(program.display().to_string()),
+        "a program comes first"
     );
     assert_eq!(
-        alone.expect("a shell"),
-        folders[0].join("pwsh.exe").display().to_string()
+        alone,
+        Some(real.display().to_string()),
+        "else the alias stands"
     );
-}
-
-#[test]
-fn an_app_execution_alias_is_recognised_by_its_folder() {
-    let alias = |path: &str| crate::settings::alias(std::path::Path::new(path));
-    assert!(alias(
-        "C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe"
-    ));
-    assert!(alias(
-        "C:\\Users\\x\\AppData\\Local\\Microsoft\\WINDOWSAPPS\\pwsh.exe"
-    ));
-    assert!(!alias("C:\\Program Files\\PowerShell\\7\\pwsh.exe"));
-    assert!(!alias(
-        "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
-    ));
-    assert!(!alias("pwsh.exe"));
 }
 
 #[test]

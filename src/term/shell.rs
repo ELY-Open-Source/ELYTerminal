@@ -361,7 +361,7 @@ fn first_shell(folders: &str) -> anyhow::Result<String> {
         .context("shell integration: neither pwsh, powershell nor cmd lies on PATH")
 }
 
-/// Program `name` in the first of `folders` that holds it outside `WindowsApps`, else its alias there.
+/// Program `name` in the first of `folders` that holds it as a program, else as an App Execution Alias.
 #[cfg(windows)]
 pub fn found(name: &str, folders: &str) -> Option<String> {
     let mut stub = None;
@@ -371,11 +371,14 @@ pub fn found(name: &str, folders: &str) -> Option<String> {
             continue;
         };
         match crate::settings::program_path_in(name, &one) {
-            Ok(found) if crate::settings::alias(Path::new(&found)) => {
-                log::info!("shell integration: {found} is an alias, taken if nothing else is");
-                stub.get_or_insert(found);
-            }
-            Ok(found) => return Some(found),
+            Ok(found) => match crate::settings::alias(Path::new(&found)) {
+                Ok(true) => {
+                    log::info!("shell integration: {found} is an alias, taken if nothing else is");
+                    stub.get_or_insert(found);
+                }
+                Ok(false) => return Some(found),
+                Err(error) => log::error!("shell integration: {error:#}"),
+            },
             Err(_) => {}
         }
     }

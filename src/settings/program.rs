@@ -55,8 +55,8 @@ pub fn console(program: &str) -> anyhow::Result<()> {
         return Ok(());
     }
     let path = Path::new(program);
-    // No program opens an alias's reparse point, but `CreateProcess` starts it.
-    if alias(path) {
+    #[cfg(windows)]
+    if alias(path)? {
         log::info!("settings: {program} is an App Execution Alias, so its header goes unread");
         return Ok(());
     }
@@ -74,11 +74,39 @@ pub fn console(program: &str) -> anyhow::Result<()> {
     anyhow::bail!("{program} opens a window of its own, not a console")
 }
 
-/// Whether `path` lies in the folder Windows puts its App Execution Aliases in.
-pub fn alias(path: &Path) -> bool {
-    path.parent()
-        .and_then(Path::file_name)
-        .is_some_and(|name| name.eq_ignore_ascii_case("WindowsApps"))
+/// Whether `path` is an App Execution Alias, a reparse point `CreateProcess` starts and no program opens.
+#[cfg(windows)]
+pub fn alias(path: &Path) -> anyhow::Result<bool> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FileAttributeTagInfo, GetFileInformationByHandleEx,
+    };
+    /// `IO_REPARSE_TAG_APPEXECLINK`.
+    const APPEXECLINK: u32 = 0x8000_001B;
+    let file = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .with_context(|| format!("{} does not open as a reparse point", path.display()))?;
+    let mut info = FILE_ATTRIBUTE_TAG_INFO {
+        FileAttributes: 0,
+        ReparseTag: 0,
+    };
+    // SAFETY: `info` is the struct `FileAttributeTagInfo` names, sized as passed.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileAttributeTagInfo,
+            (&raw mut info).cast(),
+            size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+        )
+    };
+    if read == 0 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("{} gives no reparse tag", path.display()));
+    }
+    Ok(info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && info.ReparseTag == APPEXECLINK)
 }
 
 /// PE's subsystem of a program with a window of its own.
@@ -150,11 +178,12 @@ mod tests {
         console(script.to_str().expect("UTF-8")).expect("a script passes");
         std::fs::write(&script, "MZ").expect("written");
         assert!(subsystem(&script).is_err(), "a PE file cut short");
-        // An alias's reparse point opens for no program, so its header goes unread.
-        let stub = folder.join("WindowsApps").join("pwsh.exe");
+        // A folder's name makes no alias, so its window is still refused.
+        let named = folder.join("WindowsApps").join("pwsh.exe");
         std::fs::create_dir_all(folder.join("WindowsApps")).expect("a folder");
-        pe(&stub, WINDOWS_GUI);
-        console(stub.to_str().expect("UTF-8")).expect("an alias passes");
+        pe(&named, WINDOWS_GUI);
+        let named = console(named.to_str().expect("UTF-8"));
+        assert_eq!(named.is_err(), cfg!(windows), "{named:?}");
         let refused = console(gui.to_str().expect("UTF-8"));
         if cfg!(windows) {
             let error = refused.expect_err("a window of its own").to_string();
