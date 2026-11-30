@@ -465,3 +465,11 @@ Assumptions, each the recommended option, where neither the code nor the docs de
 - [ ] T247 0.2.8's draft release: the version raised, every build on the draft, winget's 0.2.7 pull request checked first.
 - [ ] T248 The 0.2.8 update film, about a minute, in `promo/0.2.8`, in the style of `promo/0.2.7` and its `BRIEF.md`, its captions from the writer, on the draft.
 - [ ] T249 0.2.8 published: the notes in English and Chinese, the cask and winget following, the website deployed; each issue answered and closed.
+
+## 51. After 0.2.8
+
+Opened by the scan of 2026-11-30 01:00Z. Section 50's upstream target froze when T238 started, so a later upstream move comes here.
+
+Assumptions, each the recommended option:
+- crates.io published gpui-pre 0.3.15 at 2026-11-30 00:28Z. Ely's `main`, `b1c6420`, still pins =0.3.14, and upstream means the version Ely's `main` pins, so ELYTerminal stays on 0.3.14 until Ely moves; gpui and Ely together need one gpui-pre in the tree.
+- [ ] T254 Upstream gpui-pre 0.3.15: once Ely's `main` pins it, the three platform forks carry their changes onto 0.3.15 on branches `0.3.15`, a change upstream now holds dropped, and ELYTerminal's pins and AGENTS.md's stack follow in one commit; tests on macOS, Omarchy and Windows.
