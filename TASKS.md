@@ -472,4 +472,5 @@ Opened by the scan of 2026-11-30 01:00Z. Section 50's upstream target froze when
 
 Assumptions, each the recommended option:
 - crates.io published gpui-pre 0.3.15 at 2026-11-30 00:28Z. Ely's `main`, `b1c6420`, still pins =0.3.14, and upstream means the version Ely's `main` pins, so ELYTerminal stays on 0.3.14 until Ely moves; gpui and Ely together need one gpui-pre in the tree.
+- The scan of 2026-12-02 00:40Z found Ely's `main` at `c18b716`: `e9049d4`, 2026-12-01 06:05Z, pins gpui-pre 0.3.15 on Rust 1.100 and vendors gpui-pre, gpui-pre-macos and gpui-pre-windows with its own patches (`30ba156`, Ely's ADR 0065). Section 50's target froze at T238, so this waits for T254, which now also moves Rust to 1.100 and weighs Ely's vendored copies against the org's forks.
 - [ ] T254 Upstream gpui-pre 0.3.15: once Ely's `main` pins it, the three platform forks carry their changes onto 0.3.15 on branches `0.3.15`, a change upstream now holds dropped, and ELYTerminal's pins and AGENTS.md's stack follow in one commit; tests on macOS, Omarchy and Windows.
