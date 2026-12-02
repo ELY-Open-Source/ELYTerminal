@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_made_key_carries_its_own_modifiers_not_the_keyboard_s() {
-        let fields = |name: &str| {
+        let fields = |name: &'static str| {
             let key = Keystroke::parse(name).expect("a keystroke");
             let record = record(&key, Action::Press, Some(key.modifiers)).expect("a record");
             String::from_utf8(record)
