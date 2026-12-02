@@ -32,7 +32,7 @@ use self::x11 as platform;
 use self::{
     look::{Act, EASE, LOW, Mood, Pose, blend, mood, pose},
     rig::Rig,
-    stand::{edge, left, shown},
+    stand::{edge, left},
 };
 use crate::{sessions::orb::Look, settings::SettingsStore, workspace::Workspace};
 
@@ -66,8 +66,9 @@ pub struct Pet {
     edge: Edge,
     rise: f32,
     anchor: Option<Point<Pixels>>,
-    /// How far in from the pane's left edge she stands, and a drag under way: the pointer's x where it began and where she stood then.
+    /// How far in from the pane's left edge she stands, where her glue last put her, and a drag under way: the pointer's x where it began and where she stood then.
     at: f32,
+    placed: f32,
     drag: Option<(f32, f32)>,
     /// The terminal's column she last stood clear of.
     body: Option<Bounds<Pixels>>,
@@ -218,6 +219,7 @@ fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHan
                 rise,
                 anchor: wayland.then_some(spot),
                 at: kept,
+                placed: kept,
                 body: None,
                 drag: None,
                 hovered: false,
@@ -265,6 +267,7 @@ fn glue(
         pet.update(cx, |pet, window, cx| {
             let glue = platform::Glue::new(window, main)?;
             pet.edge = glue.place(main, pet.at)?;
+            pet.placed = left(pane(main), pet.edge, pet.at);
             pet.glue = Some(glue);
             pet._watch
                 .push(cx.observe_window_bounds(main, |pet, main, _| pet.place(main)));
@@ -357,28 +360,25 @@ impl Pet {
             return;
         };
         match glue.place(main, self.at) {
-            Ok(edge) if edge != self.edge => {
-                let name = format!("{edge:?}").to_lowercase();
-                log::info!("pet: Ely moves to the pane's {name} edge");
-                self.edge = edge;
+            Ok(edge) => {
+                self.placed = left(pane(main), edge, self.at);
+                if edge != self.edge {
+                    let name = format!("{edge:?}").to_lowercase();
+                    log::info!("pet: Ely moves to the pane's {name} edge");
+                    self.edge = edge;
+                }
             }
-            Ok(_) => {}
             Err(error) => log::error!("{error:#}"),
         }
     }
 
     /// Takes hold of her for a drag along her edge, the pointer `local` in her window.
-    fn grab(&mut self, local: Pixels, scale: f32, cx: &mut App) {
-        let (main, edge, at) = (self.main, self.edge, self.at);
-        // From where she shows: a popup's anchor holds until it reopens.
-        let from = match self.anchor {
-            Some(anchor) => Ok(anchor.x.into()),
-            None => main.update(cx, |_, main, _| shown(main, edge, at)),
-        };
-        match (self.pointer(local, scale), from) {
-            (Ok(x), Ok(from)) => self.drag = Some((x, from)),
-            (Err(error), _) => log::error!("{error:#}"),
-            (_, Err(error)) => log::debug!("pet: the main window does not read: {error:#}"),
+    fn grab(&mut self, local: Pixels, scale: f32) {
+        // From where she shows: a popup's anchor holds until it reopens, a window where her glue last put it.
+        let from = self.anchor.map_or(self.placed, |anchor| anchor.x.into());
+        match self.pointer(local, scale) {
+            Ok(x) => self.drag = Some((x, from)),
+            Err(error) => log::error!("{error:#}"),
         }
     }
 
@@ -489,7 +489,7 @@ impl Render for Pet {
                 MouseButton::Left,
                 cx.listener(|pet, event: &MouseDownEvent, window, cx| {
                     pet.press(Instant::now());
-                    pet.grab(event.position.x, window.scale_factor(), cx);
+                    pet.grab(event.position.x, window.scale_factor());
                     cx.notify();
                 }),
             )

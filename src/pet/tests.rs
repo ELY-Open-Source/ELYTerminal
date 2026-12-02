@@ -24,6 +24,7 @@ fn ely(mood: Mood, since: Instant) -> Pet {
         rise: HEAD + ROOM,
         anchor: None,
         at: 140.0,
+        placed: 140.0,
         drag: None,
         body: None,
         hovered: false,
