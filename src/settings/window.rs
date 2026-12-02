@@ -109,6 +109,7 @@ pub struct SettingsWindow {
     /// The empty picker that adds a fallback shows.
     adding: bool,
     profiles: Vec<terminal::profiles::Fields>,
+    snippets: Vec<terminal::snippets::Fields>,
     /// Whether the cursor preview shows, as it blinks.
     lit: bool,
     /// The worn custom theme the editor shows, its name and its chosen color.
@@ -162,6 +163,7 @@ impl SettingsWindow {
         ];
         let picture = picture::Fields::new(window, cx);
         let profiles = terminal::profiles::fields(window, cx);
+        let snippets = terminal::snippets::fields(window, cx);
         // Focus inside, so the window's keys find its context.
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -184,6 +186,7 @@ impl SettingsWindow {
             fallbacks: Vec::new(),
             adding: false,
             profiles,
+            snippets,
             lit: true,
             editing: None,
             theme_name,
@@ -208,6 +211,7 @@ impl SettingsWindow {
             input.set_placeholder(text(cx, "et.settings.search_shortcuts", &[]), cx)
         });
         self.profiles = terminal::profiles::fields(window, cx);
+        self.snippets = terminal::snippets::fields(window, cx);
     }
 
     /// Blinks the cursor preview as a terminal blinks its cursor, while it shows.

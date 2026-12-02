@@ -92,6 +92,34 @@ impl Workspace {
             .border_color(cx.theme().colors.border)
             .child(self.commands_button(cx))
             .children(buttons)
+            .children(self.snippet_buttons(cx))
+    }
+
+    /// A button for each snippet, typing its text and Enter into the shown session's focused pane.
+    fn snippet_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
+        let snippets = SettingsStore::get(cx).snippets.clone();
+        let this = cx.entity();
+        let button = |(at, snippet): (usize, crate::settings::Snippet)| {
+            let this = this.clone();
+            Button::new(("snippet", at), snippet.name.clone())
+                .size(ControlSize::Sm)
+                .variant(ButtonVariant::Ghost)
+                .on_click(move |_, window, cx| {
+                    let workspace = this.read(cx);
+                    let Some(session) = workspace.sessions.get(workspace.active) else {
+                        return log::warn!(
+                            "app: snippet {} has no session to type in",
+                            snippet.name
+                        );
+                    };
+                    let terminal = session.terminal().clone();
+                    log::info!("app: snippet {} from its button", snippet.name);
+                    let focus = gpui::Focusable::focus_handle(&terminal, cx);
+                    window.focus(&focus, cx);
+                    terminal.update(cx, |terminal, cx| terminal.typed(&snippet.text, cx));
+                })
+        };
+        snippets.into_iter().enumerate().map(button).collect()
     }
 
     /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.
