@@ -66,7 +66,7 @@ pub struct Pet {
     edge: Edge,
     rise: f32,
     anchor: Option<Point<Pixels>>,
-    /// How far in from the pane's left edge she stands, where her glue last put her, and a drag under way: the pointer's last x and her place then.
+    /// Her place in from the pane's left, her last, and a drag's pointer and place.
     at: f32,
     placed: f32,
     drag: Option<(f32, f32)>,
@@ -374,11 +374,11 @@ impl Pet {
 
     /// Takes hold of her for a drag along her edge, the pointer `local` in her window.
     fn grab(&mut self, local: Pixels, scale: f32) -> anyhow::Result<()> {
+        // On Windows a place still queued lands first.
+        #[cfg(windows)]
+        self.glue.as_ref().inspect(|glue| glue.settle());
         // From where she shows: her anchor, else her last place.
         let from = self.anchor.map_or(self.placed, |anchor| anchor.x.into());
-        // On Windows a posted place may still wait.
-        #[cfg(windows)]
-        let from = from + self.glue.as_ref().map_or(Ok(0.0), |glue| glue.lag())?;
         self.drag = Some((self.pointer(local, scale)?.0, from));
         Ok(())
     }

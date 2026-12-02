@@ -225,7 +225,7 @@ fn on_wayland_she_shows_on_a_whole_pixel_step_inside_her_span() {
 
 #[test]
 fn a_drag_counts_each_move_at_the_scale_it_reads() {
-    // From 140 at 100%, 60 pixels right, then 150% with the pointer still.
+    // 60 pixels right at 100%, then 150% standing still.
     let drag = moved((1000.0, 140.0), (1060.0, 1.0));
     assert_eq!(drag, (1060.0, 200.0));
     let drag = moved(drag, (1060.0, 1.5));

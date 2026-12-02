@@ -94,7 +94,7 @@ impl Pet {
     }
 }
 
-/// A drag's last pointer and place, moved by the pointer at its scale.
+/// A drag's pointer and place, moved at the pointer's scale.
 pub(super) fn moved((last, at): (f32, f32), (x, unit): (f32, f32)) -> (f32, f32) {
     (x, at + (x - last) / unit)
 }

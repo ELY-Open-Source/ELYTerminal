@@ -350,7 +350,7 @@ fn the_large_framed_popup_gpui_makes_stands_bare_in_her_box_on_an_edge_of_the_pa
 }
 
 #[test]
-fn a_place_still_queued_shows_as_her_lag() {
+fn a_press_lands_a_place_still_queued() {
     let main = window(WS_OVERLAPPEDWINDOW, 0);
     let pet = window(0, WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
     unsafe { SetWindowLongPtrW(pet, GWLP_WNDPROC, standin as *const () as isize) };
@@ -358,22 +358,22 @@ fn a_place_still_queued_shows_as_her_lag() {
     let work = work_area(main);
     move_main(main, (work.left + 200, work.top + 400));
     let pane = Bounds::new(point(px(0.), px(0.)), size(px(600.), px(280.)));
-    let unplaced = glue.lag().expect("no place yet");
     glue.put(1.0, pane, 140.0).expect("placed");
     deliver(pet);
-    let landed = glue.lag().expect("landed");
+    let landed = info(pet).rcWindow.left;
     glue.put(1.0, pane, 200.0).expect("placed again");
-    let queued = glue.lag().expect("queued");
+    let queued = info(pet).rcWindow.left;
+    glue.settle();
+    let settled = info(pet).rcWindow.left;
     deliver(pet);
-    let caught = glue.lag().expect("caught up");
-    let main_scale = unsafe { GetDpiForWindow(main) } as f32 / 96.0;
+    let after = info(pet).rcWindow.left;
     unsafe {
         DestroyWindow(pet);
         DestroyWindow(main);
     }
     assert_eq!(
-        (unplaced, landed, queued, caught),
-        (0.0, 0.0, -60.0 / main_scale, 0.0),
-        "60 pixels short of a place still queued, in the main window's points, and on it once it lands"
+        (queued - landed, settled - landed, after),
+        (0, 60, settled),
+        "the queued place lands at the press, and nothing lands after"
     );
 }
