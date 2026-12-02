@@ -1,7 +1,10 @@
 //! Switch session: a palette that shows the session picked.
 
 use ely_gpui_component::{forms::Choice, navigation::QuickSwitcher};
-use gpui::{Context, SharedString};
+use gpui::{
+    Context, Div, FocusHandle, InteractiveElement, IntoElement, ParentElement, SharedString,
+    Styled, Subscription, Window, div,
+};
 
 use super::Workspace;
 
@@ -14,27 +17,49 @@ pub(super) enum Palette {
     Sessions,
 }
 
-impl Workspace {
-    /// Closes `palette` if it is the open one.
-    pub(super) fn close_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
-        if self.palette == Some(palette) {
-            log::info!("app: a palette closes");
-            self.palette = None;
-            cx.notify();
+/// The open palette, and a focus that closes it once left.
+pub(super) struct Palettes {
+    pub(super) open: Option<Palette>,
+    focus: [FocusHandle; 2],
+    _left: [Subscription; 2],
+}
+
+impl Palettes {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let focus = [cx.focus_handle(), cx.focus_handle()];
+        // A window turning inactive counts as a focus out too.
+        let left = [Palette::Commands, Palette::Sessions].map(|palette| {
+            cx.on_focus_out(&focus[palette as usize], window, move |this, _, _, cx| {
+                this.close_palette(palette, cx)
+            })
+        });
+        Self {
+            open: None,
+            focus,
+            _left: left,
         }
     }
 
-    /// Logs session `index` shown and closes an open palette.
-    pub(super) fn settle(&mut self, index: usize) {
-        log::debug!("app: session {} shown", index + 1);
-        if self.palette.take().is_some() {
-            log::info!("app: a palette closes as session {} shows", index + 1);
+    /// `element` in `palette`'s focus, so a focus moved elsewhere closes it.
+    pub(super) fn hold(&self, palette: Palette, element: impl IntoElement) -> Div {
+        let focus = &self.focus[palette as usize];
+        div().absolute().inset_0().track_focus(focus).child(element)
+    }
+}
+
+impl Workspace {
+    /// Closes `palette` if it is the open one.
+    pub(super) fn close_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
+        if self.palette.open == Some(palette) {
+            log::info!("app: a palette closes");
+            self.palette.open = None;
+            cx.notify();
         }
     }
 
     /// The switcher: the shown session first, then row order.
     pub(super) fn switcher(&self, cx: &mut Context<Self>) -> Option<QuickSwitcher> {
-        if self.palette != Some(Palette::Sessions) {
+        if self.palette.open != Some(Palette::Sessions) {
             return None;
         }
         let count = self.sessions.len();

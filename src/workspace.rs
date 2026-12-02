@@ -97,7 +97,7 @@ pub struct Workspace {
     found: Vec<crate::profiles::Found>,
     choosing_folder: bool,
     folder_actions: bool,
-    palette: Option<switch::Palette>,
+    palette: switch::Palettes,
     /// The snippet buttons' focus, never held nor a Tab stop.
     foot_focus: FocusHandle,
     /// A close that waits for the user's word, and the programs it would end.
@@ -159,7 +159,7 @@ impl Workspace {
             found: crate::profiles::detected(),
             choosing_folder: false,
             folder_actions: false,
-            palette: None,
+            palette: switch::Palettes::new(window, cx),
             foot_focus,
             leaving: None,
             groups: Vec::new(),
@@ -258,7 +258,7 @@ impl Workspace {
         window.focus(&session.terminal().focus_handle(cx), cx);
         self.active = index;
         self.show_folder(cx);
-        self.settle(index);
+        log::debug!("app: session {} shown", index + 1);
         self.retitle(window);
         cx.notify();
     }
