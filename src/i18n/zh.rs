@@ -222,6 +222,8 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.terminal.session_menu_hint",
         "右键点按可复制或关闭这一行",
     ),
+    ("et.terminal.middle_close", "中键关闭会话"),
+    ("et.terminal.middle_close_hint", "中键点按一行可关闭它"),
     ("et.terminal.files_menu", "文件菜单"),
     (
         "et.terminal.files_menu_hint",

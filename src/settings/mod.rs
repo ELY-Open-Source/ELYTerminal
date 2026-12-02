@@ -215,6 +215,8 @@ pub struct Settings {
     pub drag_sessions: bool,
     /// A right press on a session's row opens its menu.
     pub session_menu: bool,
+    /// A middle press on a session's row closes it.
+    pub middle_close: bool,
     /// A right press on a Files name opens its menu.
     pub files_menu: bool,
     pub show_panel: bool,
@@ -301,6 +303,7 @@ impl Default for Settings {
             show_sessions: true,
             drag_sessions: true,
             session_menu: true,
+            middle_close: true,
             files_menu: false,
             show_panel: true,
             panel: PanelTab::Git,

@@ -234,6 +234,11 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.terminal.session_menu_hint",
         "A right press duplicates the row or closes it",
     ),
+    ("et.terminal.middle_close", "Close session on middle press"),
+    (
+        "et.terminal.middle_close_hint",
+        "A middle press on a row closes it",
+    ),
     ("et.terminal.files_menu", "Files menu"),
     (
         "et.terminal.files_menu_hint",
