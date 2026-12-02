@@ -36,6 +36,7 @@ mod rename;
 mod reorder;
 mod restore;
 mod session;
+pub(crate) mod switch;
 mod toggles;
 mod wallpaper;
 mod widths;
@@ -96,8 +97,7 @@ pub struct Workspace {
     found: Vec<crate::profiles::Found>,
     choosing_folder: bool,
     folder_actions: bool,
-    /// The Commands palette is open.
-    commands: bool,
+    palette: Option<switch::Palette>,
     /// The snippet buttons' focus, never held nor a Tab stop.
     foot_focus: FocusHandle,
     /// A close that waits for the user's word, and the programs it would end.
@@ -159,7 +159,7 @@ impl Workspace {
             found: crate::profiles::detected(),
             choosing_folder: false,
             folder_actions: false,
-            commands: false,
+            palette: None,
             foot_focus,
             leaving: None,
             groups: Vec::new(),
