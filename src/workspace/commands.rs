@@ -67,7 +67,10 @@ impl Workspace {
                     .focus_handle(&self.foot_focus)
                     .size(ControlSize::Sm)
                     .variant(ButtonVariant::Ghost)
-                    .on_click(move |_, window, cx| {
+                    .on_click(move |event, window, cx| {
+                        if event.is_keyboard() {
+                            return log::debug!("app: {} takes presses alone", command.name);
+                        }
                         let workspace = this.read(cx);
                         let Some(session) = workspace.sessions.get(workspace.active) else {
                             return log::warn!("app: {} has no session to run in", command.name);
@@ -107,7 +110,10 @@ impl Workspace {
                 .focus_handle(&self.foot_focus)
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
-                .on_click(move |_, window, cx| {
+                .on_click(move |event, window, cx| {
+                    if event.is_keyboard() {
+                        return log::debug!("app: snippet {} takes presses alone", snippet.name);
+                    }
                     let workspace = this.read(cx);
                     let Some(session) = workspace.sessions.get(workspace.active) else {
                         return log::warn!(

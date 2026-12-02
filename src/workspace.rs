@@ -98,7 +98,7 @@ pub struct Workspace {
     folder_actions: bool,
     /// The Commands palette is open.
     commands: bool,
-    /// The foot's buttons' focus, no Tab stop, so a key never runs a button scrolled out of view.
+    /// The foot's buttons' focus, never held, so no key runs a button out of view.
     foot_focus: FocusHandle,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,
@@ -108,6 +108,8 @@ pub struct Workspace {
     _settings: Subscription,
     _acted: Subscription,
     _here: Subscription,
+    /// Hands a focus the foot's buttons took, a right press's, to the shown terminal.
+    _foot: Subscription,
 }
 
 impl Workspace {
@@ -139,6 +141,12 @@ impl Workspace {
                 folder::failed(error, window, cx);
             }
         });
+        let foot_focus = cx.focus_handle();
+        let foot = cx.on_focus(&foot_focus, window, |this, window, cx| {
+            if let Some(session) = this.sessions.get(this.active) {
+                window.focus(&session.terminal().focus_handle(cx), cx);
+            }
+        });
         let mut workspace = Self {
             focus: cx.focus_handle(),
             sessions: Vec::new(),
@@ -152,7 +160,7 @@ impl Workspace {
             choosing_folder: false,
             folder_actions: false,
             commands: false,
-            foot_focus: cx.focus_handle(),
+            foot_focus,
             leaving: None,
             groups: Vec::new(),
             kept: restore::Kept::at_quit(cx),
@@ -167,6 +175,7 @@ impl Workspace {
             }),
             _acted: acted,
             _here: here,
+            _foot: foot,
         };
         workspace.add((pty, events, launch), program, window, cx);
         workspace.select(0, window, cx);

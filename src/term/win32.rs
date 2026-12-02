@@ -20,7 +20,7 @@ use super::keys::Action;
 /// The mode ConPTY sets, `CSI ? 9001 h`.
 pub const MODE: u32 = 9001;
 
-/// `keystroke` as ConPTY reads it, `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`, `asked` a made key's modifiers in the keyboard's place; none for a key no virtual key names.
+/// `keystroke` as ConPTY reads it; `asked` stands for a made key's held modifiers.
 pub fn record(keystroke: &Keystroke, action: Action, asked: Option<Modifiers>) -> Option<Vec<u8>> {
     let (key, enhanced) = virtual_key(&keystroke.key)?;
     let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC) };
