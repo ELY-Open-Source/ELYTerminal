@@ -1,8 +1,12 @@
 use std::time::Duration;
 
-use gpui::WindowId;
+use gpui::{Bounds, WindowId, point, size};
 
-use super::{look::Mark, *};
+use super::{
+    look::Mark,
+    stand::{span, step, within},
+    *,
+};
 use crate::sessions::orb::Look;
 
 /// Her, `mood` since `since`, come long before.
@@ -20,7 +24,9 @@ fn ely(mood: Mood, since: Instant) -> Pet {
         rise: HEAD + ROOM,
         anchor: None,
         at: 140.0,
+        placed: 140.0,
         drag: None,
+        body: None,
         hovered: false,
         low: false,
         main: WindowHandle::new(WindowId::from(1)),
@@ -148,14 +154,71 @@ fn she_stands_on_the_top_edge_while_her_box_fits_above_it() {
 
 #[test]
 fn she_holds_the_edge_of_any_pane_where_a_drag_left_her() {
-    assert_eq!(left(px(1200.), 140.0), 140.0);
-    assert_eq!(left(px(1200.), 900.0), 900.0, "dragged right");
-    assert_eq!(left(px(1200.), 0.0), 0.0, "dragged to its left end");
-    assert_eq!(left(px(600.), 900.0), 600.0 - WIDTH, "a narrower pane");
-    assert_eq!(left(px(200.), 140.0), 200.0 - WIDTH);
+    assert_eq!(within((0.0, 1200.0), 140.0), 140.0);
+    assert_eq!(within((0.0, 1200.0), 900.0), 900.0, "dragged right");
+    assert_eq!(within((0.0, 1200.0), 0.0), 0.0, "dragged to its left end");
     assert_eq!(
-        left(px(100.), 140.0),
+        within((0.0, 600.0), 900.0),
+        600.0 - WIDTH,
+        "a narrower pane"
+    );
+    assert_eq!(within((0.0, 200.0), 140.0), 200.0 - WIDTH);
+    assert_eq!(
+        within((0.0, 100.0), 140.0),
         0.0,
         "narrower than she is, she stands at its left"
     );
+}
+
+#[test]
+fn on_the_bottom_edge_she_stands_clear_of_the_side_columns() {
+    let pane = Bounds::new(point(px(0.), px(0.)), size(px(1200.), px(700.)));
+    let body = Bounds::new(point(px(220.), px(38.)), size(px(700.), px(662.)));
+    let bottom = span(pane, Edge::Bottom, Some(body));
+    assert_eq!(bottom, (220.0, 920.0));
+    assert_eq!(within(bottom, 140.0), 220.0, "not over the sessions' foot");
+    assert_eq!(within(bottom, 900.0), 920.0 - WIDTH, "nor the right column");
+    assert_eq!(
+        span(pane, Edge::Top, Some(body)),
+        (0.0, 1200.0),
+        "above the window"
+    );
+    assert_eq!(
+        span(pane, Edge::Bottom, None),
+        (0.0, 1200.0),
+        "no column laid yet"
+    );
+}
+
+#[test]
+fn on_wayland_she_shows_on_a_whole_pixel_step_inside_her_span() {
+    let odd = 121.0 / 120.0;
+    // No step of 120 points fits 241 to 329: she stays unsnapped, inside.
+    assert_eq!(step((241.0, 441.0), 241.0, odd), 241.0);
+    // gpui truncates an anchor, so a fallback lands on a whole point inside.
+    assert_eq!(step((241.5, 442.0), 241.5, odd), 242.0);
+    // Shown at 360, a drag of 120 lands on 480.
+    assert_eq!(
+        step((241.0, 841.0), within((241.0, 841.0), 241.0), odd),
+        360.0
+    );
+    assert_eq!(step((241.0, 841.0), 360.0 + 120.0, odd), 480.0);
+    for scale in [1.0, 1.1, 1.25, 1.5, odd, 2.0] {
+        for from in [0.0, 97.0, 241.0, 241.5] {
+            for wide in [112.0, 150.0, 400.0] {
+                let span = (from, from + wide);
+                for at in [-50.0, from, from + 13.3, from + 77.0, 2000.0] {
+                    let x = step(span, within(span, at), scale);
+                    // A span her width exactly, from half a point, holds no whole point: she keeps clear of its left.
+                    let room = from.ceil() + WIDTH <= from + wide;
+                    assert!(
+                        x >= from && (x + WIDTH <= from + wide || !room),
+                        "{x} at {scale}"
+                    );
+                    assert_eq!(x, x.trunc(), "{x} at {scale}");
+                    assert_eq!(step(span, x, scale), x, "{x} at {scale}");
+                }
+            }
+        }
+    }
 }

@@ -308,6 +308,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.next_session", "下一个会话"),
     ("et.keys.previous_session", "上一个会话"),
     ("et.keys.switch_session", "切换会话"),
+    ("et.keys.open_commands", "打开命令面板"),
     ("et.keys.split_right", "向右分屏"),
     ("et.keys.split_down", "向下分屏"),
     ("et.keys.next_pane", "下一个窗格"),

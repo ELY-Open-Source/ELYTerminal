@@ -38,7 +38,7 @@ mod restore;
 mod session;
 pub(crate) mod switch;
 mod toggles;
-mod wallpaper;
+pub(crate) mod wallpaper;
 mod widths;
 
 pub use leave::Leave;

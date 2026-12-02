@@ -262,6 +262,14 @@ pub fn commands() -> Vec<Command> {
             Box::new(ResetSize),
         ),
         command(
+            "open_commands",
+            app,
+            "et.keys.open_commands",
+            main,
+            on(&["cmd-shift-p"], &["ctrl-shift-space"]),
+            Box::new(workspace::switch::OpenCommands),
+        ),
+        command(
             "settings",
             app,
             "et.settings.title",

@@ -121,7 +121,7 @@ fn stand(client: RECT, scale: f32, pane: Bounds<Pixels>, edge: Edge, at: f32) ->
         Edge::Top => pane.origin.y,
         Edge::Bottom => pane.bottom(),
     };
-    let x = f32::from(pane.origin.x) + left(pane.size.width, at);
+    let x = f32::from(pane.origin.x) + left(pane, edge, at);
     (
         client.left + (x * scale).round() as i32,
         client.top + (f32::from(y) * scale).round() as i32,
