@@ -373,13 +373,14 @@ impl Pet {
     }
 
     /// Takes hold of her for a drag along her edge, the pointer `local` in her window.
-    fn grab(&mut self, local: Pixels, scale: f32) {
+    fn grab(&mut self, local: Pixels, scale: f32) -> anyhow::Result<()> {
         // From where she shows: a popup's anchor holds until it reopens, a window where her glue last put it.
         let from = self.anchor.map_or(self.placed, |anchor| anchor.x.into());
-        match self.pointer(local, scale) {
-            Ok(x) => self.drag = Some((x, from)),
-            Err(error) => log::error!("{error:#}"),
-        }
+        // On Windows a posted place may still wait behind the press.
+        #[cfg(windows)]
+        let from = from + self.glue.as_ref().map_or(Ok(0.0), |glue| glue.lag(scale))?;
+        self.drag = Some((self.pointer(local, scale)?, from));
+        Ok(())
     }
 
     /// Moves her along her edge after the pointer, inside the pane.
@@ -489,7 +490,9 @@ impl Render for Pet {
                 MouseButton::Left,
                 cx.listener(|pet, event: &MouseDownEvent, window, cx| {
                     pet.press(Instant::now());
-                    pet.grab(event.position.x, window.scale_factor());
+                    if let Err(error) = pet.grab(event.position.x, window.scale_factor()) {
+                        log::error!("{error:#}");
+                    }
                     cx.notify();
                 }),
             )

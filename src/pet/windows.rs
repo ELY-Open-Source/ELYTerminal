@@ -17,10 +17,10 @@ use windows_sys::Win32::{
         HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
             CallWindowProcW, GWL_STYLE, GWLP_HWNDPARENT, GWLP_WNDPROC, GetCursorPos, GetWindowInfo,
-            GetWindowLongPtrW, HWND_NOTOPMOST, MA_NOACTIVATE, PostMessageW, SWP_FRAMECHANGED,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
-            USER_DEFAULT_SCREEN_DPI, WINDOWINFO, WM_APP, WM_DPICHANGED, WM_MOUSEACTIVATE, WNDPROC,
-            WS_CAPTION, WS_POPUP,
+            GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST, MA_NOACTIVATE, PostMessageW,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            SetWindowLongPtrW, SetWindowPos, USER_DEFAULT_SCREEN_DPI, WINDOWINFO, WM_APP,
+            WM_DPICHANGED, WM_MOUSEACTIVATE, WNDPROC, WS_CAPTION, WS_POPUP,
         },
     },
 };
@@ -51,6 +51,8 @@ const _: () = assert!(
 pub struct Glue {
     pet: HWND,
     main: HWND,
+    /// Her window's left in screen pixels at the last place posted.
+    posted: Cell<Option<i32>>,
 }
 
 impl Glue {
@@ -74,7 +76,11 @@ impl Glue {
                 "pet: her window keeps the topmost place or its frame"
             );
         }
-        Ok(Self { pet, main })
+        Ok(Self {
+            pet,
+            main,
+            posted: Cell::new(None),
+        })
     }
 
     /// Stands her on the main window's top edge while her box fits under the top of its display's work area, else on its bottom edge, `at` in as far as its width allows, and gives the edge.
@@ -88,6 +94,17 @@ impl Glue {
         let read = unsafe { GetCursorPos(&mut at) };
         anyhow::ensure!(read != 0, "pet: the pointer's place does not read");
         Ok(at.x as f32 / scale)
+    }
+
+    /// How far her window stands right of her last posted place, in points at `scale`: a place still queued behind input.
+    pub fn lag(&self, scale: f32) -> anyhow::Result<f32> {
+        let Some(posted) = self.posted.get() else {
+            return Ok(0.0);
+        };
+        let mut shown = RECT::default();
+        let read = unsafe { GetWindowRect(self.pet, &mut shown) };
+        anyhow::ensure!(read != 0, "pet: her window's place does not read");
+        Ok((shown.left - posted) as f32 / scale)
     }
 
     /// Posts her bottom left corner on an edge of `pane` at `scale`, `at` points in, in the main window's points; her window sizes her at the DPI it has when the place lands, as gpui did not when it opened her off the display.
@@ -110,6 +127,7 @@ impl Glue {
         let corner = stand(main.rcClient, scale, pane, edge, at);
         let posted = unsafe { PostMessageW(self.pet, PLACE, pack(corner), 0) };
         anyhow::ensure!(posted != 0, "pet: her place does not post");
+        self.posted.set(Some(corner.0));
         log::debug!("pet: Ely is to stand on {corner:?}, the pane's {edge:?} edge");
         Ok(edge)
     }

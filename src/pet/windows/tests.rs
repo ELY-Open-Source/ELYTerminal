@@ -109,7 +109,7 @@ fn her_bottom_stands_on_either_edge_of_the_pane_whatever_the_two_windows_dpi() {
                 ((HEAD + ROOM) * own).round() as i32,
             );
             let corner = (
-                100 + ((10.0 + left(px(800.), 140.0)) * scale).round() as i32,
+                100 + ((10.0 + left(pane, edge, 140.0)) * scale).round() as i32,
                 20 + (y * scale).round() as i32,
             );
             assert_eq!(
@@ -317,7 +317,7 @@ fn the_large_framed_popup_gpui_makes_stands_bare_in_her_box_on_an_edge_of_the_pa
         ((HEAD + ROOM) * own).round() as i32,
     );
     let edge = (
-        under.rcClient.left + left(px(380.), 140.0).round() as i32,
+        under.rcClient.left + left(pane, Edge::Top, 140.0).round() as i32,
         under.rcClient.top,
     );
     let rect = |rect: RECT| (rect.left, rect.top, rect.right, rect.bottom);
@@ -346,5 +346,33 @@ fn the_large_framed_popup_gpui_makes_stands_bare_in_her_box_on_an_edge_of_the_pa
         (roomy, cramped, inside.left, inside.bottom),
         (Edge::Top, Edge::Bottom, low.left + 140, low.top + 280),
         "with no room above, inside on the pane's bottom edge"
+    );
+}
+
+#[test]
+fn a_place_still_queued_shows_as_her_lag() {
+    let main = window(WS_OVERLAPPEDWINDOW, 0);
+    let pet = window(0, WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+    unsafe { SetWindowLongPtrW(pet, GWLP_WNDPROC, standin as *const () as isize) };
+    let glue = Glue::hold(pet, main).expect("held");
+    let work = work_area(main);
+    move_main(main, (work.left + 200, work.top + 400));
+    let pane = Bounds::new(point(px(0.), px(0.)), size(px(600.), px(280.)));
+    let unplaced = glue.lag(1.0).expect("no place yet");
+    glue.put(1.0, pane, 140.0).expect("placed");
+    deliver(pet);
+    let landed = glue.lag(1.0).expect("landed");
+    glue.put(1.0, pane, 200.0).expect("placed again");
+    let queued = glue.lag(1.0).expect("queued");
+    deliver(pet);
+    let caught = glue.lag(1.0).expect("caught up");
+    unsafe {
+        DestroyWindow(pet);
+        DestroyWindow(main);
+    }
+    assert_eq!(
+        (unplaced, landed, queued, caught),
+        (0.0, 0.0, -60.0, 0.0),
+        "her window stands 60 points short of a place still queued, and on it once it lands"
     );
 }
