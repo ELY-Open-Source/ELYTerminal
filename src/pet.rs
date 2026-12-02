@@ -32,7 +32,7 @@ use self::x11 as platform;
 use self::{
     look::{Act, EASE, LOW, Mood, Pose, blend, mood, pose},
     rig::Rig,
-    stand::{edge, left},
+    stand::{edge, left, moved},
 };
 use crate::{sessions::orb::Look, settings::SettingsStore, workspace::Workspace};
 
@@ -66,7 +66,7 @@ pub struct Pet {
     edge: Edge,
     rise: f32,
     anchor: Option<Point<Pixels>>,
-    /// How far in from the pane's left edge she stands, where her glue last put her, and a drag under way: the pointer's x where it began and where she stood then.
+    /// How far in from the pane's left edge she stands, where her glue last put her, and a drag under way: the pointer's last x and her place then.
     at: f32,
     placed: f32,
     drag: Option<(f32, f32)>,
@@ -385,20 +385,20 @@ impl Pet {
 
     /// Moves her along her edge after the pointer, inside the pane.
     fn slide(&mut self, local: Pixels, scale: f32, cx: &mut App) {
-        let Some((from, at)) = self.drag else {
+        let Some(drag) = self.drag else {
             return;
         };
-        let (x, unit) = match self.pointer(local, scale) {
-            Ok(x) => x,
+        let pointer = match self.pointer(local, scale) {
+            Ok(pointer) => pointer,
             Err(error) => {
                 self.drag = None;
                 return log::error!("{error:#}");
             }
         };
-        let main = self.main;
+        let (main, (_, to)) = (self.main, *self.drag.insert(moved(drag, pointer)));
         let slid = main.update(cx, |_, main, _| {
             // Whole points, so the kept place carries no float noise.
-            self.at = left(pane(main), self.edge, (at + (x - from) / unit).round()).round();
+            self.at = left(pane(main), self.edge, to.round()).round();
             self.place(main);
         });
         if let Err(error) = slid {
@@ -418,7 +418,7 @@ impl Pet {
         }
     }
 
-    /// The pointer's x and its units' scale: on the screen where her glue moves her window, else in her window, which a drag leaves in place.
+    /// The pointer's x, and its units per point.
     fn pointer(&self, local: Pixels, scale: f32) -> anyhow::Result<(f32, f32)> {
         match &self.glue {
             Some(glue) => glue.pointer(scale),

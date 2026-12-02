@@ -85,7 +85,7 @@ impl Glue {
         }
     }
 
-    /// The pointer's x on the screen, in points.
+    /// The pointer's screen x in points, at scale 1.
     pub fn pointer(&self, _: f32) -> anyhow::Result<(f32, f32)> {
         let at: Point = unsafe { msg_send![class!(NSEvent), mouseLocation] };
         Ok((at.x as f32, 1.0))

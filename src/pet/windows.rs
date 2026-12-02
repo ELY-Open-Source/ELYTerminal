@@ -88,7 +88,7 @@ impl Glue {
         self.put(main.scale_factor(), pane(main), at)
     }
 
-    /// The pointer's x in screen pixels, and the main window's scale.
+    /// The pointer's screen x in pixels, and the main scale.
     pub fn pointer(&self, _: f32) -> anyhow::Result<(f32, f32)> {
         let mut at = POINT::default();
         let read = unsafe { GetCursorPos(&mut at) };
@@ -104,7 +104,7 @@ impl Glue {
         }
     }
 
-    /// How far her window stands from a queued place, in points.
+    /// Her window's distance from a queued place, in points.
     pub fn lag(&self) -> anyhow::Result<f32> {
         let Some(posted) = self.posted.get() else {
             return Ok(0.0);
