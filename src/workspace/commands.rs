@@ -64,6 +64,7 @@ impl Workspace {
                 let this = this.clone();
                 let id = SharedString::from(format!("pinned-{}", command.name));
                 Button::new(id, command.title(cx))
+                    .focus_handle(&self.foot_focus)
                     .size(ControlSize::Sm)
                     .variant(ButtonVariant::Ghost)
                     .on_click(move |_, window, cx| {
@@ -103,6 +104,7 @@ impl Workspace {
             let this = this.clone();
             let id = gpui::ElementId::Name(format!("snippet {}", snippet.name).into());
             Button::new(id, snippet.name.clone())
+                .focus_handle(&self.foot_focus)
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
                 .on_click(move |_, window, cx| {
