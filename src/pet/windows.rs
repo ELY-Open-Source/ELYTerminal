@@ -51,7 +51,7 @@ const _: () = assert!(
 pub struct Glue {
     pet: HWND,
     main: HWND,
-    /// Her window's left in screen pixels at the last place posted.
+    /// Her window's left, in pixels, at the last place posted.
     posted: Cell<Option<i32>>,
 }
 
@@ -88,12 +88,12 @@ impl Glue {
         self.put(main.scale_factor(), pane(main), at)
     }
 
-    /// The pointer's x on the screen, in the main window's points, which her place counts in.
-    pub fn pointer(&self, _: f32) -> anyhow::Result<f32> {
+    /// The pointer's x in screen pixels, and the main window's scale.
+    pub fn pointer(&self, _: f32) -> anyhow::Result<(f32, f32)> {
         let mut at = POINT::default();
         let read = unsafe { GetCursorPos(&mut at) };
         anyhow::ensure!(read != 0, "pet: the pointer's place does not read");
-        Ok(at.x as f32 / self.scale()?)
+        Ok((at.x as f32, self.scale()?))
     }
 
     /// The main window's scale.
@@ -104,7 +104,7 @@ impl Glue {
         }
     }
 
-    /// How far her window stands from a place still queued, in the main window's points.
+    /// How far her window stands from a queued place, in points.
     pub fn lag(&self) -> anyhow::Result<f32> {
         let Some(posted) = self.posted.get() else {
             return Ok(0.0);

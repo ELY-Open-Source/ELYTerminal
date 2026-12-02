@@ -55,12 +55,12 @@ impl Glue {
     }
 
     /// The pointer's x on the screen, in points at `scale`.
-    pub fn pointer(&self, scale: f32) -> anyhow::Result<f32> {
+    pub fn pointer(&self, scale: f32) -> anyhow::Result<(f32, f32)> {
         let reply = (self.connection)
             .query_pointer(self.pet)?
             .reply()
             .context("pet: the pointer's place")?;
-        Ok(f32::from(reply.root_x) / scale)
+        Ok((f32::from(reply.root_x), scale))
     }
 
     /// Places her at `scale` on an edge of `pane`, in the main window's points.

@@ -374,12 +374,12 @@ impl Pet {
 
     /// Takes hold of her for a drag along her edge, the pointer `local` in her window.
     fn grab(&mut self, local: Pixels, scale: f32) -> anyhow::Result<()> {
-        // From where she shows: a popup's anchor holds until it reopens, a window where her glue last put it.
+        // From where she shows: her anchor, else her last place.
         let from = self.anchor.map_or(self.placed, |anchor| anchor.x.into());
-        // On Windows a posted place may still wait behind the press.
+        // On Windows a posted place may still wait.
         #[cfg(windows)]
         let from = from + self.glue.as_ref().map_or(Ok(0.0), |glue| glue.lag())?;
-        self.drag = Some((self.pointer(local, scale)?, from));
+        self.drag = Some((self.pointer(local, scale)?.0, from));
         Ok(())
     }
 
@@ -388,7 +388,7 @@ impl Pet {
         let Some((from, at)) = self.drag else {
             return;
         };
-        let x = match self.pointer(local, scale) {
+        let (x, unit) = match self.pointer(local, scale) {
             Ok(x) => x,
             Err(error) => {
                 self.drag = None;
@@ -398,7 +398,7 @@ impl Pet {
         let main = self.main;
         let slid = main.update(cx, |_, main, _| {
             // Whole points, so the kept place carries no float noise.
-            self.at = left(pane(main), self.edge, (at + x - from).round()).round();
+            self.at = left(pane(main), self.edge, (at + (x - from) / unit).round()).round();
             self.place(main);
         });
         if let Err(error) = slid {
@@ -418,11 +418,11 @@ impl Pet {
         }
     }
 
-    /// The pointer's x in points: on the screen where her glue moves her window, else in her window, which a drag leaves in place.
-    fn pointer(&self, local: Pixels, scale: f32) -> anyhow::Result<f32> {
+    /// The pointer's x and its units' scale: on the screen where her glue moves her window, else in her window, which a drag leaves in place.
+    fn pointer(&self, local: Pixels, scale: f32) -> anyhow::Result<(f32, f32)> {
         match &self.glue {
             Some(glue) => glue.pointer(scale),
-            None => Ok(local.into()),
+            None => Ok((local.into(), 1.0)),
         }
     }
 
