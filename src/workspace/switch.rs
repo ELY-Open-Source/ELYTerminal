@@ -72,7 +72,7 @@ impl Workspace {
         let items = (0..count).map(|step| {
             let at = (self.active + step) % count;
             let session = &self.sessions[at];
-            let id = session.terminal().entity_id().to_string();
+            let id = session.id.to_string();
             Choice::new(id, session.named().to_string()).note((at + 1).to_string())
         });
         let (closer, this) = (cx.entity(), cx.entity());
@@ -81,10 +81,7 @@ impl Workspace {
         });
         Some(switcher.on_switch(move |id: &SharedString, window, cx| {
             this.update(cx, |this, cx| {
-                let at = this
-                    .sessions
-                    .iter()
-                    .position(|s| s.terminal().entity_id().to_string() == **id);
+                let at = this.sessions.iter().position(|s| s.id.to_string() == **id);
                 let Some(at) = at else {
                     return log::warn!("app: the switcher picked a session that closed");
                 };
