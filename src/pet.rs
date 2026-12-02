@@ -368,10 +368,14 @@ impl Pet {
     }
 
     /// Takes hold of her for a drag along her edge, the pointer `local` in her window.
-    fn grab(&mut self, local: Pixels, scale: f32) {
-        match self.pointer(local, scale) {
-            Ok(x) => self.drag = Some((x, self.at)),
-            Err(error) => log::error!("{error:#}"),
+    fn grab(&mut self, local: Pixels, scale: f32, cx: &mut App) {
+        let (main, edge, at) = (self.main, self.edge, self.at);
+        // From where she shows, not the kept place.
+        let shown = main.update(cx, |_, main, _| left(pane(main), edge, at));
+        match (self.pointer(local, scale), shown) {
+            (Ok(x), Ok(shown)) => self.drag = Some((x, shown)),
+            (Err(error), _) => log::error!("{error:#}"),
+            (_, Err(error)) => log::debug!("pet: the main window does not read: {error:#}"),
         }
     }
 
@@ -482,7 +486,7 @@ impl Render for Pet {
                 MouseButton::Left,
                 cx.listener(|pet, event: &MouseDownEvent, window, cx| {
                     pet.press(Instant::now());
-                    pet.grab(event.position.x, window.scale_factor());
+                    pet.grab(event.position.x, window.scale_factor(), cx);
                     cx.notify();
                 }),
             )

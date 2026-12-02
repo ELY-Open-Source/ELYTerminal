@@ -4,8 +4,11 @@ use std::time::Duration;
 
 use gpui::{App, Decorations, Pixels, Point, Window, WindowHandle, point, px};
 
-use super::{Edge, HEAD, ROOM, Shown, close, left, open_pet, pane, present};
-use crate::{settings::SettingsStore, workspace::Workspace};
+use super::{Edge, HEAD, ROOM, Shown, close, left, open_pet, pane, present, stand::span};
+use crate::{
+    settings::SettingsStore,
+    workspace::{Workspace, wallpaper},
+};
 
 /// How often she checks her anchor against the main window.
 const CHECK: Duration = Duration::from_millis(500);
@@ -77,8 +80,15 @@ pub fn spot(window: &Window, at: f32) -> (Edge, Point<Pixels>) {
         Edge::Top => px(reach(edge, scale).1),
         Edge::Bottom => pane.size.height - px(1.),
     };
-    let x = down(left(pane, edge, at), scale);
-    (edge, point(px(x), y))
+    let floor = span(pane, edge, wallpaper::terminal()).0;
+    (edge, point(px(snap(left(pane, edge, at), floor, scale)), y))
+}
+
+/// `at` down to whole device pixels, or up to them where that passes `floor`.
+fn snap(at: f32, floor: f32, scale: f32) -> f32 {
+    Some(down(at, scale))
+        .filter(|x| *x >= floor)
+        .unwrap_or_else(|| up(floor, scale))
 }
 
 /// The edge she stands on over a Wayland window, whose place no client knows: the bottom while it is full screen, maximized or tiled at its top.
@@ -101,10 +111,10 @@ fn reanchor(main: WindowHandle<Workspace>, shown: &Shown, cx: &mut App) -> anyho
     let Some(pet) = *shown.borrow() else {
         return Ok(());
     };
-    if pet
-        .read(cx)
-        .is_ok_and(|pet| (pet.edge, pet.anchor, pet.rise) == (spot.0, Some(spot.1), rise))
-    {
+    if pet.read(cx).is_ok_and(|pet| {
+        // A popup under a drag stays until let go.
+        pet.drag.is_some() || (pet.edge, pet.anchor, pet.rise) == (spot.0, Some(spot.1), rise)
+    }) {
         return Ok(());
     }
     close(
@@ -138,6 +148,9 @@ mod tests {
             );
             assert_eq!(reach(Edge::Bottom, scale), (rise, 0.0));
         }
+        // A floor of 239 at 121/120 stands her at 240, not 120.
+        assert_eq!(snap(239.0, 239.0, 121.0 / 120.0), 240.0);
+        assert_eq!(snap(300.0, 239.0, 1.25), 300.0);
         // 121 parts of 120: only a multiple of 120 points is whole.
         assert_eq!(reach(Edge::Top, 121.0 / 120.0), (240., 120.));
         assert_eq!(
