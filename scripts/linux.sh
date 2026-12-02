@@ -3,7 +3,7 @@
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 docker build -q -t elyterminal-linux - >/dev/null <<'EOF'
-FROM rust:1.98.1
+FROM rust:1.100.1
 RUN apt-get update \
  && apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev \
     libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev zsh fish xvfb \
