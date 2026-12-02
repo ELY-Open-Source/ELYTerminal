@@ -20,8 +20,10 @@ use crate::{
 };
 
 pub mod args;
+mod cells;
 mod refused;
 
+pub use cells::in_cells;
 pub use refused::refused;
 
 /// How long the window's size holds before it is kept, so a drag saves once.
@@ -165,7 +167,11 @@ pub fn adopt(handoff: crate::defterm::Handoff, cx: &mut App) -> anyhow::Result<(
             })?;
             main
         }
-        None => open_started(started, Program::default(), cx)?,
+        None => {
+            let main = open_started(started, Program::default(), cx)?;
+            in_cells(main, cx)?;
+            main
+        }
     };
     main.update(cx, |_, window, _| window.activate_window())?;
     cx.activate(true);
@@ -249,15 +255,7 @@ fn open_started(
             .detach();
         cx.new(|cx| {
             keep_bounds(window, cx);
-            let workspace = Workspace::new((pty, events, launch), program, window, cx);
-            let settings = SettingsStore::get(cx);
-            let cells = (settings.window_columns, settings.window_rows);
-            // The cells win over the kept size; the kept place stays.
-            if cells != (0, 0) {
-                let terminal = workspace.sessions()[0].terminal().clone();
-                terminal.update(cx, |terminal, _| terminal.open_at(cells));
-            }
-            workspace
+            Workspace::new((pty, events, launch), program, window, cx)
         })
     })?;
     crate::pet::follow(window, cx);

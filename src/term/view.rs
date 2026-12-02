@@ -113,8 +113,8 @@ pub struct TerminalView {
     /// Its window is active.
     pub(super) active: bool,
     cell: (u16, u16),
-    /// The columns and rows its first layout sizes the window to.
-    pub(super) opening: Option<(u16, u16)>,
+    /// The columns and rows its layouts size the window to, while it settles.
+    pub(super) opening: Option<super::cells::Opening>,
     /// Focused in an active window, as the program last heard.
     focused: bool,
     blinking: bool,
@@ -216,9 +216,9 @@ impl TerminalView {
         self.pty.pid
     }
 
-    /// Its first layout grows or shrinks the window to `cells`.
+    /// Its layouts grow or shrink the window until it holds `cells`.
     pub fn open_at(&mut self, cells: (u16, u16)) {
-        self.opening = Some(cells);
+        self.opening = Some(super::cells::Opening::new(cells));
     }
 
     /// What programs in this terminal say they are doing.
