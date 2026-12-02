@@ -75,7 +75,9 @@ pub(super) fn follow(
         return;
     }
     let viewport = window.viewport_size();
-    let room = window.display(cx).map(|display| {
+    // The compositor places a Wayland window, so its origin tells nothing.
+    let placed = !crate::pet::wayland(window);
+    let room = window.display(cx).filter(|_| placed).map(|display| {
         let (outer, area) = (window.bounds(), display.visible_bounds());
         size(
             area.right() - outer.left() - (outer.size.width - viewport.width),
@@ -124,7 +126,7 @@ fn step(
             return Step::Wait;
         }
         let held = |before: Pixels, to: Pixels, was: Pixels, grid: Pixels| {
-            to < before - px(1.) && near(was, grid)
+            to < before - px(1.) && (was - grid).abs() < px(0.01)
         };
         if held(before.width, to.width, was.width, grid.width)
             || held(before.height, to.height, was.height, grid.height)
@@ -133,14 +135,13 @@ fn step(
         }
     }
     let want = sized(viewport, grid, cell, opening.cells);
-    let floored = size(
-        want.width.max(px(*WINDOW.start())),
-        want.height.max(px(*WINDOW.start())),
+    let clamped = within(want, room);
+    let to = size(
+        clamped.width.max(px(*WINDOW.start())),
+        clamped.height.max(px(*WINDOW.start())),
     );
-    let to = within(floored, room);
     if near(to.width, viewport.width) && near(to.height, viewport.height) {
-        let least = floored != want && to == floored;
-        return Step::Held(if least {
+        return Step::Held(if to != clamped {
             "the least window"
         } else {
             "the screen"
@@ -275,6 +276,34 @@ mod tests {
             step(&mut opening, to, grid, cell, None),
             Step::Held("the least window")
         );
+    }
+
+    #[test]
+    fn a_split_s_subpixel_shrink_asks_again() {
+        let mut opening = Opening::new((20, 5));
+        let cell = size(px(8.), px(20.));
+        let viewport = size(px(1348.), px(120.));
+        let grid = size(px(168.5), px(110.));
+        let Step::Ask(to) = step(&mut opening, viewport, grid, cell, None) else {
+            panic!("asks");
+        };
+        let grid = size(px(168.), px(110.));
+        assert!(matches!(
+            step(&mut opening, to, grid, cell, None),
+            Step::Ask(_)
+        ));
+    }
+
+    #[test]
+    fn a_negative_room_keeps_the_least_window() {
+        let mut opening = Opening::new((20, 5));
+        let room = Some(size(px(-60.), px(-60.)));
+        let viewport = size(px(900.), px(300.));
+        let to = match steps(&mut opening, viewport, size(px(400.), px(200.)), room) {
+            Step::Ask(to) => to,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(to, size(px(100.), px(100.)));
     }
 
     #[test]
