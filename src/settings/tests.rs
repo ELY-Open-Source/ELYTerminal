@@ -15,6 +15,10 @@ fn a_file_without_the_session_switches_leaves_them_on() {
         settings.session_menu,
         "a right press opens the menu by default"
     );
+    assert!(
+        settings.middle_close,
+        "a middle press closes a row by default"
+    );
 }
 
 #[test]

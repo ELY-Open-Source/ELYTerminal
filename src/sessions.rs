@@ -180,13 +180,28 @@ pub fn row(
                 .children(bell),
         )
     };
-    if !SettingsStore::get(cx).session_menu {
-        return item.into_any_element();
+    let settings = SettingsStore::get(cx);
+    let row = match settings.session_menu {
+        false => item.into_any_element(),
+        true => {
+            let offered = menu::row(workspace, (session.id, session.group), groups, cx);
+            ContextMenu::new(("session-menu", pid), offered)
+                .w_full()
+                .child(item)
+                .into_any_element()
+        }
+    };
+    if !settings.middle_close || editing {
+        return row;
     }
-    let offered = menu::row(workspace, (session.id, session.group), groups, cx);
-    ContextMenu::new(("session-menu", pid), offered)
+    let close = workspace.clone();
+    div()
         .w_full()
-        .child(item)
+        .on_mouse_up(MouseButton::Middle, move |_, window, cx| {
+            cx.stop_propagation();
+            close.update(cx, |this, cx| this.close_asked(index, None, window, cx))
+        })
+        .child(row)
         .into_any_element()
 }
 
