@@ -88,23 +88,31 @@ impl Glue {
         self.put(main.scale_factor(), pane(main), at)
     }
 
-    /// The pointer's x on the screen, in points at `scale`.
-    pub fn pointer(&self, scale: f32) -> anyhow::Result<f32> {
+    /// The pointer's x on the screen, in the main window's points, which her place counts in.
+    pub fn pointer(&self, _: f32) -> anyhow::Result<f32> {
         let mut at = POINT::default();
         let read = unsafe { GetCursorPos(&mut at) };
         anyhow::ensure!(read != 0, "pet: the pointer's place does not read");
-        Ok(at.x as f32 / scale)
+        Ok(at.x as f32 / self.scale()?)
     }
 
-    /// How far her window stands right of her last posted place, in points at `scale`: a place still queued behind input.
-    pub fn lag(&self, scale: f32) -> anyhow::Result<f32> {
+    /// The main window's scale.
+    fn scale(&self) -> anyhow::Result<f32> {
+        match unsafe { GetDpiForWindow(self.main) } {
+            0 => bail!("pet: the main window's DPI does not read"),
+            dpi => Ok(dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32),
+        }
+    }
+
+    /// How far her window stands from a place still queued, in the main window's points.
+    pub fn lag(&self) -> anyhow::Result<f32> {
         let Some(posted) = self.posted.get() else {
             return Ok(0.0);
         };
         let mut shown = RECT::default();
         let read = unsafe { GetWindowRect(self.pet, &mut shown) };
         anyhow::ensure!(read != 0, "pet: her window's place does not read");
-        Ok((shown.left - posted) as f32 / scale)
+        Ok((shown.left - posted) as f32 / self.scale()?)
     }
 
     /// Posts her bottom left corner on an edge of `pane` at `scale`, `at` points in, in the main window's points; her window sizes her at the DPI it has when the place lands, as gpui did not when it opened her off the display.

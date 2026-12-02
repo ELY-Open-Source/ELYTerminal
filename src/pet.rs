@@ -378,7 +378,7 @@ impl Pet {
         let from = self.anchor.map_or(self.placed, |anchor| anchor.x.into());
         // On Windows a posted place may still wait behind the press.
         #[cfg(windows)]
-        let from = from + self.glue.as_ref().map_or(Ok(0.0), |glue| glue.lag(scale))?;
+        let from = from + self.glue.as_ref().map_or(Ok(0.0), |glue| glue.lag())?;
         self.drag = Some((self.pointer(local, scale)?, from));
         Ok(())
     }
