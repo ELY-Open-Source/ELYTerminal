@@ -307,6 +307,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.sessions", "会话"),
     ("et.keys.next_session", "下一个会话"),
     ("et.keys.previous_session", "上一个会话"),
+    ("et.keys.switch_session", "切换会话"),
     ("et.keys.split_right", "向右分屏"),
     ("et.keys.split_down", "向下分屏"),
     ("et.keys.next_pane", "下一个窗格"),

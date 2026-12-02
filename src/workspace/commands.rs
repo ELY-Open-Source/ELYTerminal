@@ -12,7 +12,10 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, WindowHandle, div,
 };
 
-use super::Workspace;
+use super::{
+    Workspace,
+    switch::Palette::{Commands, Sessions},
+};
 use crate::{
     keymap::{self, Command},
     settings::{SettingsStore, window::SettingsWindow},
@@ -30,7 +33,7 @@ impl Workspace {
             .on_click(move |_, _, cx| {
                 this.update(cx, |this, cx| {
                     log::info!("app: the Commands palette opens");
-                    this.commands = true;
+                    this.palette.open = Some(super::switch::Palette::Commands);
                     cx.notify();
                 })
             })
@@ -132,13 +135,27 @@ impl Workspace {
         crate::interface::dress(div(), cx)
             .relative()
             .size_full()
+            .on_action(
+                cx.listener(|this, _: &super::switch::SwitchSession, _, cx| {
+                    log::info!("app: the sessions' switcher opens");
+                    this.palette.open = Some(super::switch::Palette::Sessions);
+                    cx.notify();
+                }),
+            )
             .child(root)
-            .children(self.commands_palette(cx))
+            .children(
+                self.commands_palette(cx)
+                    .map(|palette| self.palette.hold(Commands, palette)),
+            )
+            .children(
+                self.switcher(cx)
+                    .map(|switcher| self.palette.hold(Sessions, switcher)),
+            )
     }
 
     /// The palette while open: each command a press can run now, in its group with its keys.
     fn commands_palette(&self, cx: &mut Context<Self>) -> Option<CommandPalette> {
-        if !self.commands {
+        if self.palette.open != Some(super::switch::Palette::Commands) {
             return None;
         }
         let terminal = self.sessions.get(self.active)?.terminal().clone();
@@ -149,8 +166,7 @@ impl Workspace {
         let (closer, this) = (cx.entity(), cx.entity());
         let mut palette = CommandPalette::new("commands", move |_, cx| {
             closer.update(cx, |this, cx| {
-                this.commands = false;
-                cx.notify();
+                this.close_palette(super::switch::Palette::Commands, cx)
             })
         });
         for group in all.chunk_by(|a, b| a.group == b.group) {
