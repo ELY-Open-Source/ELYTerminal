@@ -99,9 +99,10 @@ impl Workspace {
     fn snippet_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
         let snippets = SettingsStore::get(cx).snippets.clone();
         let this = cx.entity();
-        let button = |(at, snippet): (usize, crate::settings::Snippet)| {
+        let button = |snippet: crate::settings::Snippet| {
             let this = this.clone();
-            Button::new(("snippet", at), snippet.name.clone())
+            let id = gpui::ElementId::Name(format!("snippet {}", snippet.name).into());
+            Button::new(id, snippet.name.clone())
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
                 .on_click(move |_, window, cx| {
@@ -119,7 +120,7 @@ impl Workspace {
                     terminal.update(cx, |terminal, cx| terminal.typed(&snippet.text, cx));
                 })
         };
-        snippets.into_iter().enumerate().map(button).collect()
+        snippets.into_iter().map(button).collect()
     }
 
     /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.

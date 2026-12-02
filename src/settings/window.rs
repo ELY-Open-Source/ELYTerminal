@@ -211,7 +211,6 @@ impl SettingsWindow {
             input.set_placeholder(text(cx, "et.settings.search_shortcuts", &[]), cx)
         });
         self.profiles = terminal::profiles::fields(window, cx);
-        self.snippets = terminal::snippets::fields(window, cx);
     }
 
     /// Blinks the cursor preview as a terminal blinks its cursor, while it shows.
