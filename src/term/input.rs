@@ -104,7 +104,11 @@ impl TerminalView {
 
     /// Presses and lets go of `keystroke`, as the keyboard would; false when it is text, which goes nowhere.
     pub(super) fn press(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let facts = Facts::default();
+        let facts = Facts {
+            #[cfg(windows)]
+            made: true,
+            ..Facts::default()
+        };
         let Some(went) = self.send(keystroke, Action::Press, facts, None, cx) else {
             return false;
         };
@@ -170,7 +174,8 @@ impl TerminalView {
                 prior == Some(Went::Record),
             )
         {
-            match super::win32::record(keystroke, action) {
+            let asked = facts.made.then_some(keystroke.modifiers);
+            match super::win32::record(keystroke, action, asked) {
                 Some(bytes) => {
                     log::trace!("terminal {}: {key:?} sends {bytes:?}", self.pty.pid);
                     self.input(bytes, cx);
@@ -216,6 +221,7 @@ impl TerminalView {
             repeat: false,
             unshifted,
             code: super::win32::virtual_key(&keystroke.key).map(|(key, _)| key),
+            made: false,
         }
     }
 
@@ -254,6 +260,9 @@ struct Facts {
     unshifted: Option<char>,
     /// The key's virtual key, which Shift does not change; none off Windows.
     code: Option<u16>,
+    /// The terminal made the key, carrying its own modifiers.
+    #[cfg(windows)]
+    made: bool,
 }
 
 /// How a press went to the program, which its repeats and release follow.

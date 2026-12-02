@@ -1,6 +1,6 @@
 //! win32-input-mode, which ConPTY asks for: a key goes as Windows' own record, as Windows Terminal sends it.
 
-use gpui::Keystroke;
+use gpui::{Keystroke, Modifiers};
 use windows_sys::Win32::{
     System::Console::{
         CAPSLOCK_ON, ENHANCED_KEY, LEFT_ALT_PRESSED, LEFT_CTRL_PRESSED, NUMLOCK_ON,
@@ -8,10 +8,10 @@ use windows_sys::Win32::{
     },
     UI::Input::KeyboardAndMouse::{
         GetKeyState, GetKeyboardState, MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MapVirtualKeyW,
-        ToUnicode, VK_APPS, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_CAPITAL, VK_DELETE,
-        VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU,
-        VK_NEXT, VK_NUMLOCK, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_SCROLL,
-        VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanW,
+        ToUnicode, VK_APPS, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_CAPITAL, VK_CONTROL,
+        VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT,
+        VK_LMENU, VK_LSHIFT, VK_MENU, VK_NEXT, VK_NUMLOCK, VK_PRIOR, VK_RCONTROL, VK_RETURN,
+        VK_RIGHT, VK_RMENU, VK_SCROLL, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanW,
     },
 };
 
@@ -20,8 +20,8 @@ use super::keys::Action;
 /// The mode ConPTY sets, `CSI ? 9001 h`.
 pub const MODE: u32 = 9001;
 
-/// `keystroke` as ConPTY reads it, `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`; none for a key no virtual key names.
-pub fn record(keystroke: &Keystroke, action: Action) -> Option<Vec<u8>> {
+/// `keystroke` as ConPTY's win32-input-mode record.
+pub fn record(keystroke: &Keystroke, action: Action, asked: Option<Modifiers>) -> Option<Vec<u8>> {
     let (key, enhanced) = virtual_key(&keystroke.key)?;
     let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC) };
     let mut state = [0u8; 256];
@@ -31,6 +31,9 @@ pub fn record(keystroke: &Keystroke, action: Action) -> Option<Vec<u8>> {
         if GetKeyboardState(state.as_mut_ptr()) == 0 {
             log::error!("windows: the keyboard state did not read");
             return None;
+        }
+        if let Some(asked) = asked {
+            held(&mut state, asked);
         }
         ToUnicode(
             u32::from(key),
@@ -43,7 +46,7 @@ pub fn record(keystroke: &Keystroke, action: Action) -> Option<Vec<u8>> {
     };
     let unit = if typed == 1 { unit[0] } else { 0 };
     let down = u8::from(action != Action::Release);
-    let control = control(enhanced);
+    let control = control(enhanced, asked);
     Some(format!("\x1b[{key};{scan};{unit};{down};{control};1_").into_bytes())
 }
 
@@ -115,16 +118,45 @@ pub fn virtual_key(name: &str) -> Option<(u16, bool)> {
     Some(named)
 }
 
-/// Windows' control key state now: the modifier keys, the locks, and the enhanced block.
-fn control(enhanced: bool) -> u32 {
+/// `state` with only `asked`'s modifiers down, locks kept.
+fn held(state: &mut [u8; 256], asked: Modifiers) {
+    for key in state.iter_mut() {
+        *key &= 1;
+    }
+    let keys = [
+        (asked.shift, [VK_SHIFT, VK_LSHIFT]),
+        (asked.control, [VK_CONTROL, VK_LCONTROL]),
+        (asked.alt, [VK_MENU, VK_LMENU]),
+    ];
+    for key in keys
+        .into_iter()
+        .filter(|(down, _)| *down)
+        .flat_map(|(_, keys)| keys)
+    {
+        state[usize::from(key)] |= 0x80;
+    }
+}
+
+/// Windows' control key state, from `asked` when given.
+fn control(enhanced: bool, asked: Option<Modifiers>) -> u32 {
     let down = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
     let on = |key: u16| unsafe { GetKeyState(i32::from(key)) } & 1 != 0;
+    let (shift, left_ctrl, right_ctrl, left_alt, right_alt) = match asked {
+        Some(asked) => (asked.shift, asked.control, false, asked.alt, false),
+        None => (
+            down(VK_SHIFT),
+            down(VK_LCONTROL),
+            down(VK_RCONTROL),
+            down(VK_LMENU),
+            down(VK_RMENU),
+        ),
+    };
     [
-        (down(VK_SHIFT), SHIFT_PRESSED),
-        (down(VK_LCONTROL), LEFT_CTRL_PRESSED),
-        (down(VK_RCONTROL), RIGHT_CTRL_PRESSED),
-        (down(VK_LMENU), LEFT_ALT_PRESSED),
-        (down(VK_RMENU), RIGHT_ALT_PRESSED),
+        (shift, SHIFT_PRESSED),
+        (left_ctrl, LEFT_CTRL_PRESSED),
+        (right_ctrl, RIGHT_CTRL_PRESSED),
+        (left_alt, LEFT_ALT_PRESSED),
+        (right_alt, RIGHT_ALT_PRESSED),
         (on(VK_CAPITAL), CAPSLOCK_ON),
         (on(VK_NUMLOCK), NUMLOCK_ON),
         (on(VK_SCROLL), SCROLLLOCK_ON),
@@ -151,8 +183,9 @@ mod tests {
     #[test]
     fn a_record_names_the_key_its_scan_code_and_its_press() {
         let key = Keystroke::parse("enter").expect("a keystroke");
-        let text =
-            |action| String::from_utf8(record(&key, action).expect("a record")).expect("text");
+        let text = |action| {
+            String::from_utf8(record(&key, action, None).expect("a record")).expect("text")
+        };
         let scan = unsafe { MapVirtualKeyW(u32::from(VK_RETURN), MAPVK_VK_TO_VSC) };
         // The fields are the key, the scan code, the character, the press, the control state and the record's own mark.
         let fields = |record: String| {
@@ -173,5 +206,32 @@ mod tests {
         assert_eq!(up[0], "13", "the key is the return key: {up:?}");
         assert_eq!(up[1], scan.to_string(), "its scan code: {up:?}");
         assert_eq!(up[3], "0", "it is a release: {up:?}");
+    }
+
+    #[test]
+    fn a_made_key_carries_its_own_modifiers_not_the_keyboard_s() {
+        let fields = |name: &'static str| {
+            let key = Keystroke::parse(name).expect("a keystroke");
+            let record = record(&key, Action::Press, Some(key.modifiers)).expect("a record");
+            String::from_utf8(record)
+                .expect("text")
+                .trim_start_matches("\x1b[")
+                .trim_end_matches('_')
+                .split(';')
+                .map(|field| field.parse::<u32>().expect("a number"))
+                .collect::<Vec<u32>>()
+        };
+        let modifiers = SHIFT_PRESSED | LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED;
+        let modifiers = modifiers | LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED;
+        let enter = fields("enter");
+        assert_eq!(enter[2], 13, "Enter types a carriage return: {enter:?}");
+        assert_eq!(enter[4] & modifiers, 0, "no modifier held: {enter:?}");
+        let ctrl_c = fields("ctrl-c");
+        assert_eq!(ctrl_c[2], 3, "Ctrl-C types ETX: {ctrl_c:?}");
+        assert_eq!(
+            ctrl_c[4] & modifiers,
+            LEFT_CTRL_PRESSED,
+            "Ctrl alone: {ctrl_c:?}"
+        );
     }
 }

@@ -41,16 +41,16 @@ impl TerminalView {
         tail(&term, count.unwrap_or(term.screen_lines()))
     }
 
-    /// Types `text` and Enter, as the keyboard would.
+    /// Types `text`, then Enter through the key encoder.
     pub fn typed(&mut self, text: &str, cx: &mut Context<Self>) {
         log::info!(
-            "terminal {}: another program types {} bytes",
+            "terminal {}: {} bytes typed with Enter",
             self.pty.pid,
             text.len()
         );
-        let mut bytes = text.as_bytes().to_vec();
-        bytes.push(b'\r');
-        self.input(bytes, cx);
+        self.input(text.as_bytes().to_vec(), cx);
+        let enter = Keystroke::parse("enter").expect("enter is a key");
+        assert!(self.press(&enter, cx), "the terminal sends Enter");
     }
 
     /// Presses each of `keys`, named as gpui names them; a key that types text is refused before any is pressed.

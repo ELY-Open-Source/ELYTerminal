@@ -18,6 +18,7 @@ use crate::{
 };
 
 pub(super) mod profiles;
+pub(super) mod snippets;
 
 /// Each way Option types Alt, its key and name's key.
 const OPTIONS: [(OptionAsAlt, &str, &str); 4] = [
@@ -228,12 +229,14 @@ impl SettingsWindow {
             .row(super::defterm::row(&cx.entity(), cx));
         let keys = self.shortcuts(cx);
         let profiles = self.profiles_section(cx);
+        let snippets = self.snippets_section(cx);
         div()
             .flex()
             .flex_col()
             .gap_6()
             .child(section)
             .child(profiles)
+            .child(snippets)
             .child(keys)
     }
 }

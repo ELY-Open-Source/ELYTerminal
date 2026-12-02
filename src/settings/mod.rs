@@ -2,6 +2,7 @@ mod color;
 mod mask;
 mod picture;
 mod profiles;
+mod snippets;
 mod store;
 pub mod window;
 
@@ -19,6 +20,7 @@ pub use color::color;
 pub use mask::Mask;
 pub use picture::{PictureAxis, PictureLength, PicturePosition, PictureRepeat, PictureSize};
 pub use profiles::{Profile, command_line, words};
+pub use snippets::Snippet;
 pub use store::{SettingsStore, load, save};
 
 /// Where new sessions start: home, the shown folder, `start_folder`.
@@ -128,6 +130,8 @@ pub struct Settings {
     pub shortcuts: crate::keymap::Shortcuts,
     /// The commands whose buttons stand at the sessions column's foot, by name.
     pub pinned: Vec<String>,
+    /// Texts whose buttons follow the pinned commands.
+    pub snippets: Vec<Snippet>,
     pub theme: String,
     /// The theme while the system is dark; none keeps `theme`.
     pub dark_theme: Option<String>,
@@ -255,6 +259,7 @@ impl Default for Settings {
             profiles: Vec::new(),
             shortcuts: crate::keymap::Shortcuts::new(),
             pinned: Vec::new(),
+            snippets: Vec::new(),
             theme: themes::default_id().into(),
             dark_theme: None,
             custom_themes: Vec::new(),
@@ -418,6 +423,7 @@ impl Settings {
                 profile.name
             );
         }
+        snippets::check(&self.snippets)?;
         anyhow::ensure!(
             self.start_in != StartIn::Folder || !self.start_folder.is_empty(),
             "start_in is folder, but start_folder names none"
