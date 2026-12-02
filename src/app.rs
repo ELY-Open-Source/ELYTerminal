@@ -249,7 +249,15 @@ fn open_started(
             .detach();
         cx.new(|cx| {
             keep_bounds(window, cx);
-            Workspace::new((pty, events, launch), program, window, cx)
+            let workspace = Workspace::new((pty, events, launch), program, window, cx);
+            let settings = SettingsStore::get(cx);
+            let cells = (settings.window_columns, settings.window_rows);
+            // The cells win over the kept size; the kept place stays.
+            if cells != (0, 0) {
+                let terminal = workspace.sessions()[0].terminal().clone();
+                terminal.update(cx, |terminal, _| terminal.open_at(cells));
+            }
+            workspace
         })
     })?;
     crate::pet::follow(window, cx);

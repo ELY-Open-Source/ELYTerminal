@@ -101,6 +101,13 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.appearance.extend_padding_background_hint",
         "Carries a background color in the last column to the right edge, and the last row's to the bottom edge when every cell has one and the row holds no prompt or powerline glyph",
     ),
+    ("et.appearance.cells", "Initial size in cells"),
+    (
+        "et.appearance.cells_hint",
+        "Applies at the next start, instead of the size the window was left at",
+    ),
+    ("et.appearance.columns", "Columns"),
+    ("et.appearance.rows", "Rows"),
     ("et.appearance.image", "Background image"),
     (
         "et.appearance.image_hint",

@@ -227,6 +227,9 @@ pub struct Settings {
     /// The main window's size, unmaximized, in pixels.
     pub window_width: f32,
     pub window_height: f32,
+    /// The shown pane's columns and rows the main window opens at; 0 for none.
+    pub window_columns: u16,
+    pub window_rows: u16,
     /// Where the main window was left.
     pub window_place: Option<Place>,
 }
@@ -311,6 +314,8 @@ impl Default for Settings {
             panel_width: 240.0,
             window_width: 1200.0,
             window_height: 760.0,
+            window_columns: 0,
+            window_rows: 0,
             window_place: None,
         }
     }
@@ -360,6 +365,7 @@ impl Settings {
         within("panel_width", self.panel_width, &COLUMN)?;
         within("window_width", self.window_width, &WINDOW)?;
         within("window_height", self.window_height, &WINDOW)?;
+        cells::check((self.window_columns, self.window_rows))?;
         within("ely_left", self.ely_left, &ELY_LEFT)?;
         if let Some(place) = &self.window_place {
             anyhow::ensure!(!place.display.is_empty(), "window_place names no display");
@@ -462,8 +468,10 @@ fn within<T: PartialOrd + std::fmt::Display>(
     Ok(())
 }
 
+mod cells;
 mod program;
 
+pub use cells::{COLUMNS, ROWS};
 #[cfg(windows)]
 pub use program::{alias, console};
 #[cfg(test)]
