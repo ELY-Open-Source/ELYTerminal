@@ -370,8 +370,11 @@ impl Pet {
     /// Takes hold of her for a drag along her edge, the pointer `local` in her window.
     fn grab(&mut self, local: Pixels, scale: f32, cx: &mut App) {
         let (main, edge, at) = (self.main, self.edge, self.at);
-        // From where she shows, not the kept place.
-        let from = main.update(cx, |_, main, _| shown(main, edge, at));
+        // From where she shows: a popup's anchor holds until it reopens.
+        let from = match self.anchor {
+            Some(anchor) => Ok(anchor.x.into()),
+            None => main.update(cx, |_, main, _| shown(main, edge, at)),
+        };
         match (self.pointer(local, scale), from) {
             (Ok(x), Ok(from)) => self.drag = Some((x, from)),
             (Err(error), _) => log::error!("{error:#}"),

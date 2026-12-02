@@ -194,6 +194,8 @@ fn on_wayland_she_shows_on_a_whole_pixel_step_inside_her_span() {
     let odd = 121.0 / 120.0;
     // No step of 120 points fits 241 to 329: she stays unsnapped, inside.
     assert_eq!(step((241.0, 441.0), 241.0, odd), 241.0);
+    // gpui truncates an anchor, so a fallback lands on a whole point inside.
+    assert_eq!(step((241.5, 442.0), 241.5, odd), 242.0);
     // Shown at 360, a drag of 120 lands on 480.
     assert_eq!(
         step((241.0, 841.0), within((241.0, 841.0), 241.0), odd),
@@ -201,12 +203,18 @@ fn on_wayland_she_shows_on_a_whole_pixel_step_inside_her_span() {
     );
     assert_eq!(step((241.0, 841.0), 360.0 + 120.0, odd), 480.0);
     for scale in [1.0, 1.1, 1.25, 1.5, odd, 2.0] {
-        for from in [0.0, 97.0, 241.0] {
+        for from in [0.0, 97.0, 241.0, 241.5] {
             for wide in [112.0, 150.0, 400.0] {
                 let span = (from, from + wide);
                 for at in [-50.0, from, from + 13.3, from + 77.0, 2000.0] {
                     let x = step(span, within(span, at), scale);
-                    assert!(x >= from && x + WIDTH <= from + wide, "{x} at {scale}");
+                    // A span her width exactly, from half a point, holds no whole point: she keeps clear of its left.
+                    let room = from.ceil() + WIDTH <= from + wide;
+                    assert!(
+                        x >= from && (x + WIDTH <= from + wide || !room),
+                        "{x} at {scale}"
+                    );
+                    assert_eq!(x, x.trunc(), "{x} at {scale}");
                     assert_eq!(step(span, x, scale), x, "{x} at {scale}");
                 }
             }

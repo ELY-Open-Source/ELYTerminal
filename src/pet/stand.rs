@@ -42,7 +42,7 @@ pub(super) fn shown(main: &Window, edge: Edge, at: f32) -> f32 {
     }
 }
 
-/// The whole-pixel step in `span` nearest `at`, else `at` where none fits.
+/// The whole-pixel step in `span` nearest `at`, else the whole point nearest it there, as gpui truncates.
 pub(super) fn step((from, to): (f32, f32), at: f32, scale: f32) -> f32 {
     let fits = |x: &f32| (from..=to - WIDTH).contains(x);
     let near = |x: f32| (x - at).abs();
@@ -50,7 +50,7 @@ pub(super) fn step((from, to): (f32, f32), at: f32, scale: f32) -> f32 {
         .into_iter()
         .filter(fits)
         .min_by(|a, b| near(*a).total_cmp(&near(*b)))
-        .unwrap_or(at)
+        .unwrap_or_else(|| at.round().min((to - WIDTH).floor()).max(from.ceil()))
 }
 
 /// `at` with her box inside the span, else its start.
