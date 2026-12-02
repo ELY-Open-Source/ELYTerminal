@@ -17,7 +17,7 @@ pub(super) enum Palette {
     Sessions,
 }
 
-/// The open palette, and a focus that closes it once left.
+/// The open palette, and focus that closes it.
 pub(super) struct Palettes {
     pub(super) open: Option<Palette>,
     focus: [FocusHandle; 2],
@@ -29,9 +29,15 @@ impl Palettes {
         let focus = [cx.focus_handle(), cx.focus_handle()];
         // A window turning inactive counts as a focus out too.
         let left = [Palette::Commands, Palette::Sessions].map(|palette| {
-            cx.on_focus_out(&focus[palette as usize], window, move |this, _, _, cx| {
-                this.close_palette(palette, cx)
-            })
+            cx.on_focus_out(
+                &focus[palette as usize],
+                window,
+                move |this, _, window, cx| {
+                    this.close_palette(palette, cx);
+                    // Focus out runs while drawing, so redraw after it.
+                    cx.defer_in(window, |_, window, _| window.refresh());
+                },
+            )
         });
         Self {
             open: None,
@@ -40,7 +46,7 @@ impl Palettes {
         }
     }
 
-    /// `element` in `palette`'s focus, so a focus moved elsewhere closes it.
+    /// `element` inside `palette`'s focus, closed once left.
     pub(super) fn hold(&self, palette: Palette, element: impl IntoElement) -> Div {
         let focus = &self.focus[palette as usize];
         div().absolute().inset_0().track_focus(focus).child(element)
