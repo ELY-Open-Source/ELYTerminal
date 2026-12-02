@@ -225,6 +225,16 @@ impl SettingsWindow {
                     |settings, padding| settings.padding_y = padding,
                     cx,
                 )),
+            )
+            .row(
+                SettingsRow::new(word("et.appearance.extend_padding_background"))
+                    .description(word("et.appearance.extend_padding_background_hint"))
+                    .control(switch(
+                        &this,
+                        "extend_padding_background",
+                        settings.extend_padding_background,
+                        |settings, on| settings.extend_padding_background = on,
+                    )),
             );
         div()
             .flex()

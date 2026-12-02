@@ -15,6 +15,13 @@ fn a_file_without_the_session_switches_leaves_them_on() {
         settings.session_menu,
         "a right press opens the menu by default"
     );
+    assert!(
+        settings.extend_padding_background,
+        "edge grounds extend by default"
+    );
+    let off: Settings =
+        serde_json::from_str(r#"{"extend_padding_background": false}"#).expect("parses");
+    assert!(!off.extend_padding_background);
 }
 
 #[test]
