@@ -32,7 +32,7 @@ use self::x11 as platform;
 use self::{
     look::{Act, EASE, LOW, Mood, Pose, blend, mood, pose},
     rig::Rig,
-    stand::{edge, left},
+    stand::{edge, left, shown},
 };
 use crate::{sessions::orb::Look, settings::SettingsStore, workspace::Workspace};
 
@@ -371,9 +371,9 @@ impl Pet {
     fn grab(&mut self, local: Pixels, scale: f32, cx: &mut App) {
         let (main, edge, at) = (self.main, self.edge, self.at);
         // From where she shows, not the kept place.
-        let shown = main.update(cx, |_, main, _| left(pane(main), edge, at));
-        match (self.pointer(local, scale), shown) {
-            (Ok(x), Ok(shown)) => self.drag = Some((x, shown)),
+        let from = main.update(cx, |_, main, _| shown(main, edge, at));
+        match (self.pointer(local, scale), from) {
+            (Ok(x), Ok(from)) => self.drag = Some((x, from)),
             (Err(error), _) => log::error!("{error:#}"),
             (_, Err(error)) => log::debug!("pet: the main window does not read: {error:#}"),
         }

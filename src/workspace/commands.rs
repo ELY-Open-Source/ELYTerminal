@@ -167,6 +167,8 @@ impl Workspace {
         for group in all.chunk_by(|a, b| a.group == b.group) {
             let rows = group
                 .iter()
+                // Its own opener cannot run while it is open.
+                .filter(|command| command.name != "open_commands")
                 .filter(|command| place(command, finding.is_some(), settings.is_some()).is_some())
                 .map(|command| {
                     let keys = command.keys(shortcuts, &all);

@@ -4,38 +4,17 @@ use std::time::Duration;
 
 use gpui::{App, Decorations, Pixels, Point, Window, WindowHandle, point, px};
 
-use super::{Edge, HEAD, ROOM, Shown, close, left, open_pet, pane, present, stand::span};
-use crate::{
-    settings::SettingsStore,
-    workspace::{Workspace, wallpaper},
+use super::{
+    Edge, HEAD, ROOM, Shown, close, open_pet, pane, present,
+    stand::{shown, up},
 };
+use crate::{settings::SettingsStore, workspace::Workspace};
 
 /// How often she checks her anchor against the main window.
 const CHECK: Duration = Duration::from_millis(500);
 
 /// KWin snaps a moving window to a popup's edge inside its snap zone, 100 points at most.
 const SKIRT: f32 = 100.0;
-
-/// Whether `points` cover whole device pixels at `scale`, which Wayland counts in 120ths.
-fn whole(points: u32, scale: f32) -> bool {
-    let parts = (scale * 120.0).round() as u32;
-    (points * parts).is_multiple_of(120)
-}
-
-/// The fewest whole points, `least` or more, that cover whole device pixels: a scale counts in 120ths, so 120 points always do.
-fn up(least: f32, scale: f32) -> f32 {
-    let first = least.ceil() as u32;
-    let found = (first..first + 120).find(|points| whole(*points, scale));
-    found.expect("120 points in a row hold a whole one") as f32
-}
-
-/// The most whole points, `most` or fewer, that cover whole device pixels.
-fn down(most: f32, scale: f32) -> f32 {
-    let found = (0..=most.floor() as u32)
-        .rev()
-        .find(|points| whole(*points, scale));
-    found.expect("no points cover no pixels") as f32
-}
 
 /// Her popup's rise above the edge and its clear skirt below it, each whole device pixels, so a compositor that rounds each window's place apart never shifts her; the skirt keeps a top popup's edges out of KWin's snap zone.
 pub fn reach(edge: Edge, scale: f32) -> (f32, f32) {
@@ -80,15 +59,7 @@ pub fn spot(window: &Window, at: f32) -> (Edge, Point<Pixels>) {
         Edge::Top => px(reach(edge, scale).1),
         Edge::Bottom => pane.size.height - px(1.),
     };
-    let floor = span(pane, edge, wallpaper::terminal()).0;
-    (edge, point(px(snap(left(pane, edge, at), floor, scale)), y))
-}
-
-/// `at` down to whole device pixels, or up to them where that passes `floor`.
-fn snap(at: f32, floor: f32, scale: f32) -> f32 {
-    Some(down(at, scale))
-        .filter(|x| *x >= floor)
-        .unwrap_or_else(|| up(floor, scale))
+    (edge, point(px(shown(window, edge, at)), y))
 }
 
 /// The edge she stands on over a Wayland window, whose place no client knows: the bottom while it is full screen, maximized or tiled at its top.
@@ -129,6 +100,7 @@ fn reanchor(main: WindowHandle<Workspace>, shown: &Shown, cx: &mut App) -> anyho
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pet::stand::{down, whole};
 
     #[test]
     fn her_reach_covers_whole_device_pixels_at_every_scale() {
@@ -148,9 +120,6 @@ mod tests {
             );
             assert_eq!(reach(Edge::Bottom, scale), (rise, 0.0));
         }
-        // A floor of 239 at 121/120 stands her at 240, not 120.
-        assert_eq!(snap(239.0, 239.0, 121.0 / 120.0), 240.0);
-        assert_eq!(snap(300.0, 239.0, 1.25), 300.0);
         // 121 parts of 120: only a multiple of 120 points is whole.
         assert_eq!(reach(Edge::Top, 121.0 / 120.0), (240., 120.));
         assert_eq!(
