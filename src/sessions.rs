@@ -195,11 +195,15 @@ pub fn row(
         return row;
     }
     let close = workspace.clone();
+    // A click: pressed and released on this row.
     div()
+        .id(("middle-close", pid))
         .w_full()
-        .on_mouse_up(MouseButton::Middle, move |_, window, cx| {
-            cx.stop_propagation();
-            close.update(cx, |this, cx| this.close_asked(index, None, window, cx))
+        .on_aux_click(move |event, window, cx| {
+            if event.is_middle_click() {
+                cx.stop_propagation();
+                close.update(cx, |this, cx| this.close_asked(index, None, window, cx))
+            }
         })
         .child(row)
         .into_any_element()

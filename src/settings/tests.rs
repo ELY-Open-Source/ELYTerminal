@@ -11,14 +11,8 @@ fn defaults_are_valid() {
 fn a_file_without_the_session_switches_leaves_them_on() {
     let settings: Settings = serde_json::from_str("{}").expect("every field has a default");
     assert!(settings.drag_sessions, "a drag reorders a row by default");
-    assert!(
-        settings.session_menu,
-        "a right press opens the menu by default"
-    );
-    assert!(
-        settings.middle_close,
-        "a middle press closes a row by default"
-    );
+    assert!(settings.session_menu, "a right press opens the menu");
+    assert!(settings.middle_close, "a middle press closes a row");
 }
 
 #[test]
