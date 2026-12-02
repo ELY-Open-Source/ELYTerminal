@@ -90,6 +90,14 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.backdrop.mica_alt", "云母 Alt"),
     ("et.appearance.padding_x", "水平边距"),
     ("et.appearance.padding_y", "垂直边距"),
+    (
+        "et.appearance.extend_padding_background",
+        "背景色延伸到边缘",
+    ),
+    (
+        "et.appearance.extend_padding_background_hint",
+        "最后一列有背景色时延伸到右边缘；最后一行每格都有背景色且不含提示符和 powerline 字形时，延伸到底边缘",
+    ),
     ("et.appearance.image", "背景图片"),
     (
         "et.appearance.image_hint",

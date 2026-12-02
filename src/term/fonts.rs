@@ -81,6 +81,7 @@ pub(super) fn look(
         cursor_text: ink.cursor_text,
         fg: ink.fg,
         bg: ink.bg,
+        extend_edges: settings.extend_padding_background,
     })
 }
 

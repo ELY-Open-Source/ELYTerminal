@@ -41,6 +41,8 @@ pub struct Look {
     /// The terminal's own text and ground, for text an input method composes.
     pub fg: Hsla,
     pub bg: Hsla,
+    /// Whether edge cells' grounds carry past whole cells.
+    pub extend_edges: bool,
 }
 
 /// The grid fitted to its box: it sizes the pty, then paints each row, the cursor and composed text.

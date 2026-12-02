@@ -185,6 +185,8 @@ pub struct Settings {
     pub backdrop: Backdrop,
     pub padding_x: f32,
     pub padding_y: f32,
+    /// Whether edge cells' grounds carry past whole cells.
+    pub extend_padding_background: bool,
     pub scrollback: u32,
     pub option_as_alt: OptionAsAlt,
     /// Option and Command edit text by word and line, as macOS's text does.
@@ -282,6 +284,7 @@ impl Default for Settings {
             backdrop: Backdrop::Acrylic,
             padding_x: 10.0,
             padding_y: 8.0,
+            extend_padding_background: true,
             scrollback: 10_000,
             option_as_alt: OptionAsAlt::Off,
             natural_text_editing: cfg!(target_os = "macos"),

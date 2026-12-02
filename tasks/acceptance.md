@@ -134,6 +134,7 @@ What no check reached: issue #29's physical keyboard and fcitx5's own forwarding
 | Windows sessions run on ConPTY 1.24.261001001, which passes herdr's kitty graphics whole (issue #119) | T222 | herdr 0.9.5 and the reporter's probe on the Windows PC: three of three images on 1.24, none on either 1.25; `term::` tests on 1.24 | Pass |
 | Natural text editing on by default on macOS; a saved `false` stays (issue #117) | T223 | settings test; macOS `shot` read `1b 7f` for a real Option-Backspace | Pass |
 | The bottom row's ground stays in its cells on a prompt, default-ground or powerline row, as Ghostty's `neverExtendBg` (issue #118) | T225 | `edges` and `frame` tests; macOS `shot` at padding 30 | Pass |
+| Extend background to edges off keeps every ground in its cells (PR #140) | T262 | `edges` test, `edge_grounds_extend_unless_a_file_says_false`; macOS `shot` at padding 0: on, blue to the right and bottom edges; off, the theme's ground past the last whole column and row | Pass |
 
 ## 6. Main window and layout
 

@@ -93,6 +93,14 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.backdrop.mica_alt", "Mica Alt"),
     ("et.appearance.padding_x", "Horizontal padding"),
     ("et.appearance.padding_y", "Vertical padding"),
+    (
+        "et.appearance.extend_padding_background",
+        "Extend background to edges",
+    ),
+    (
+        "et.appearance.extend_padding_background_hint",
+        "Carries a background color in the last column to the right edge, and the last row's to the bottom edge when every cell has one and the row holds no prompt or powerline glyph",
+    ),
     ("et.appearance.image", "Background image"),
     (
         "et.appearance.image_hint",
