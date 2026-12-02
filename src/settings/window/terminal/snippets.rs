@@ -1,4 +1,4 @@
-//! Settings › Terminal's snippets: each a name and a text its button types with Enter.
+//! Settings › Terminal's snippets.
 
 use ely_gpui_component::{
     buttons::{Button, ButtonVariant},
@@ -17,7 +17,7 @@ use gpui::{
 use super::super::{SettingsWindow, set};
 use crate::settings::{SettingsStore, Snippet};
 
-/// A snippet's fields, and why the last edit did not save.
+/// A snippet's fields, and why its last edit failed.
 pub struct Fields {
     name: Entity<TextInput>,
     text: Entity<TextInput>,
@@ -25,7 +25,7 @@ pub struct Fields {
     _typed: [Subscription; 2],
 }
 
-/// Fields for each snippet the settings hold, each saving as it changes.
+/// Fields for each snippet, saving as they change.
 pub fn fields(window: &mut Window, cx: &mut Context<SettingsWindow>) -> Vec<Fields> {
     let snippets = SettingsStore::get(cx).snippets.clone();
     snippets
@@ -34,7 +34,7 @@ pub fn fields(window: &mut Window, cx: &mut Context<SettingsWindow>) -> Vec<Fiel
         .collect()
 }
 
-/// One snippet's fields; its text field takes lines, so a pasted newline is refused, not flattened.
+/// One snippet's fields; a pasted newline shows, then is refused.
 fn made(snippet: Snippet, window: &mut Window, cx: &mut Context<SettingsWindow>) -> Fields {
     let name = cx.new(|cx| {
         let mut input = TextInput::new(window, cx).placeholder_key("et.snippet.name");
@@ -57,7 +57,7 @@ fn made(snippet: Snippet, window: &mut Window, cx: &mut Context<SettingsWindow>)
     }
 }
 
-/// Saves the snippet `input` belongs to as its two fields show it, or keeps why not.
+/// Saves `input`'s snippet as shown, or keeps why not.
 fn watch(input: &Entity<TextInput>, cx: &mut Context<SettingsWindow>) -> Subscription {
     cx.subscribe(input, move |this, input, event: &InputEvent, cx| {
         if !matches!(event, InputEvent::Changed) {
@@ -127,7 +127,7 @@ impl SettingsWindow {
     }
 }
 
-/// An empty snippet, named after the first number free.
+/// An empty snippet, named by the first free number.
 fn add(this: &Entity<SettingsWindow>, window: &mut Window, cx: &mut App) {
     let snippets = &SettingsStore::get(cx).snippets;
     let name = (1..)
@@ -146,7 +146,7 @@ fn add(this: &Entity<SettingsWindow>, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Snippet `at` gone with its fields, the others' drafts kept.
+/// Removes snippet `at`, keeping the others' drafts.
 fn remove(this: &Entity<SettingsWindow>, at: usize, cx: &mut App) {
     let change = format!("snippet {at} removed");
     if set(this, change, cx, |settings| {

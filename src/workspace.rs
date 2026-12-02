@@ -98,7 +98,7 @@ pub struct Workspace {
     folder_actions: bool,
     /// The Commands palette is open.
     commands: bool,
-    /// The foot's buttons' focus, never held, so no key runs a button out of view.
+    /// The snippet buttons' focus, never held nor a Tab stop.
     foot_focus: FocusHandle,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,
@@ -108,7 +108,7 @@ pub struct Workspace {
     _settings: Subscription,
     _acted: Subscription,
     _here: Subscription,
-    /// Hands a focus the foot's buttons took, a right press's, to the shown terminal.
+    /// Hands a focus the snippet buttons took to the terminal.
     _foot: Subscription,
 }
 

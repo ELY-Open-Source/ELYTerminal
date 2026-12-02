@@ -1,17 +1,17 @@
-//! Snippets: named texts a button at the sessions column's foot types, Enter after.
+//! Snippets: named lines a button types with Enter.
 
 use serde::{Deserialize, Serialize};
 
-/// A text under a name, typed with Enter into the focused pane.
+/// A named line, typed with Enter.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Snippet {
     pub name: String,
-    /// One line: no control character, which would act as it is typed.
+    /// One line, holding no control character.
     pub text: String,
 }
 
-/// Each snippet named, once, and its text free of control characters.
+/// Each snippet named once, its text without controls.
 pub fn check(snippets: &[Snippet]) -> anyhow::Result<()> {
     for (at, snippet) in snippets.iter().enumerate() {
         let name = &snippet.name;

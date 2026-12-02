@@ -64,13 +64,9 @@ impl Workspace {
                 let this = this.clone();
                 let id = SharedString::from(format!("pinned-{}", command.name));
                 Button::new(id, command.title(cx))
-                    .focus_handle(&self.foot_focus)
                     .size(ControlSize::Sm)
                     .variant(ButtonVariant::Ghost)
-                    .on_click(move |event, window, cx| {
-                        if event.is_keyboard() {
-                            return log::debug!("app: {} takes presses alone", command.name);
-                        }
+                    .on_click(move |_, window, cx| {
                         let workspace = this.read(cx);
                         let Some(session) = workspace.sessions.get(workspace.active) else {
                             return log::warn!("app: {} has no session to run in", command.name);
@@ -99,7 +95,7 @@ impl Workspace {
             .children(self.snippet_buttons(cx))
     }
 
-    /// A button for each snippet, typing its text and Enter into the shown session's focused pane.
+    /// A button per snippet, run by a pointer press alone.
     fn snippet_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
         let snippets = SettingsStore::get(cx).snippets.clone();
         let this = cx.entity();

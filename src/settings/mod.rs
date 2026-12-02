@@ -130,7 +130,7 @@ pub struct Settings {
     pub shortcuts: crate::keymap::Shortcuts,
     /// The commands whose buttons stand at the sessions column's foot, by name.
     pub pinned: Vec<String>,
-    /// The texts whose buttons follow the pinned commands, each typed with Enter.
+    /// Texts whose buttons follow the pinned commands.
     pub snippets: Vec<Snippet>,
     pub theme: String,
     /// The theme while the system is dark; none keeps `theme`.

@@ -260,7 +260,7 @@ struct Facts {
     unshifted: Option<char>,
     /// The key's virtual key, which Shift does not change; none off Windows.
     code: Option<u16>,
-    /// The terminal made the key, so its own modifiers stand for the keyboard's.
+    /// The terminal made the key, carrying its own modifiers.
     #[cfg(windows)]
     made: bool,
 }

@@ -20,7 +20,7 @@ use super::keys::Action;
 /// The mode ConPTY sets, `CSI ? 9001 h`.
 pub const MODE: u32 = 9001;
 
-/// `keystroke` as ConPTY reads it; `asked` stands for a made key's held modifiers.
+/// `keystroke` as ConPTY's win32-input-mode record.
 pub fn record(keystroke: &Keystroke, action: Action, asked: Option<Modifiers>) -> Option<Vec<u8>> {
     let (key, enhanced) = virtual_key(&keystroke.key)?;
     let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC) };
@@ -118,7 +118,7 @@ pub fn virtual_key(name: &str) -> Option<(u16, bool)> {
     Some(named)
 }
 
-/// The keyboard `state` with only `asked`'s modifier keys down, the locks kept.
+/// `state` with only `asked`'s modifiers down, locks kept.
 fn held(state: &mut [u8; 256], asked: Modifiers) {
     for key in state.iter_mut() {
         *key &= 1;
@@ -137,7 +137,7 @@ fn held(state: &mut [u8; 256], asked: Modifiers) {
     }
 }
 
-/// Windows' control key state: the modifier keys held, or `asked`'s, the locks, and the enhanced block.
+/// Windows' control key state, from `asked` when given.
 fn control(enhanced: bool, asked: Option<Modifiers>) -> u32 {
     let down = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
     let on = |key: u16| unsafe { GetKeyState(i32::from(key)) } & 1 != 0;

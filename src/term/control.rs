@@ -41,7 +41,7 @@ impl TerminalView {
         tail(&term, count.unwrap_or(term.screen_lines()))
     }
 
-    /// Types `text`, then presses Enter through the key encoder, so the modes in force shape it.
+    /// Types `text`, then Enter through the key encoder.
     pub fn typed(&mut self, text: &str, cx: &mut Context<Self>) {
         log::info!(
             "terminal {}: {} bytes typed with Enter",
