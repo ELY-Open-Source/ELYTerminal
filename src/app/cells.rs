@@ -13,6 +13,6 @@ pub fn in_cells(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<(
     }
     main.update(cx, |workspace, _, cx| {
         let terminal = workspace.sessions()[workspace.shown()].terminal().clone();
-        terminal.update(cx, |terminal, _| terminal.open_at(cells));
+        terminal.update(cx, |terminal, cx| terminal.open_at(cells, cx));
     })
 }

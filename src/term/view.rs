@@ -217,8 +217,8 @@ impl TerminalView {
     }
 
     /// Its layouts grow or shrink the window until it holds `cells`.
-    pub fn open_at(&mut self, cells: (u16, u16)) {
-        self.opening = Some(super::cells::Opening::new(cells));
+    pub fn open_at(&mut self, cells: (u16, u16), cx: &mut Context<Self>) {
+        self.opening = Some(super::cells::Opening::arm(cells, cx));
     }
 
     /// What programs in this terminal say they are doing.

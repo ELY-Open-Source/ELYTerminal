@@ -1,8 +1,11 @@
 //! The main window sized to a count of cells once the shown pane lays out.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use gpui::{App, Pixels, Size, Window, size};
+use gpui::{App, Context, Pixels, Size, Window, px, size};
+
+use super::view::TerminalView;
+use crate::settings::WINDOW;
 
 /// How long the window may take to settle at the cells asked.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -10,19 +13,48 @@ const SETTLE: Duration = Duration::from_secs(2);
 /// The cells a terminal's window is sized to, while it settles.
 pub(super) struct Opening {
     cells: (u16, u16),
-    since: Option<Instant>,
-    /// The grid when the last resize was asked, so one in flight is not asked again.
-    asked: Option<Size<Pixels>>,
+    fits: (u16, u16),
+    /// The viewport and grid before the last ask, and the viewport asked.
+    last: Option<(Size<Pixels>, Size<Pixels>, Size<Pixels>)>,
 }
 
 impl Opening {
-    pub(super) fn new(cells: (u16, u16)) -> Self {
+    /// Arms `view`, which gives up once `SETTLE` passes.
+    pub(super) fn arm(cells: (u16, u16), cx: &mut Context<TerminalView>) -> Self {
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(SETTLE).await;
+            view.update(cx, |view, _| {
+                if let Some(opening) = view.opening.take() {
+                    let (fits, (columns, rows)) = (opening.fits, opening.cells);
+                    log::warn!(
+                        "app: the shown pane holds {} by {} cells, not {columns} by {rows}; the system kept its size",
+                        fits.0,
+                        fits.1
+                    );
+                }
+            })
+        })
+        .detach();
+        Self::new(cells)
+    }
+
+    fn new(cells: (u16, u16)) -> Self {
         Self {
             cells,
-            since: None,
-            asked: None,
+            fits: (0, 0),
+            last: None,
         }
     }
+}
+
+/// What the window does next at a layout.
+#[derive(Debug, PartialEq)]
+enum Step {
+    Fits,
+    Wait,
+    Ask(Size<Pixels>),
+    /// It ends short; the words say what holds it.
+    Held(&'static str),
 }
 
 /// Resizes the window until a grid of `grid` holds the cells asked, or it settles short.
@@ -35,25 +67,11 @@ pub(super) fn follow(
 ) {
     let Some(asked) = opening else { return };
     let (columns, rows) = asked.cells;
-    let fits = (
-        (grid.width / cell.width).floor() as u16,
-        (grid.height / cell.height).floor() as u16,
-    );
-    if fits == asked.cells {
-        log::info!("app: the shown pane holds {columns} by {rows} cells");
-        *opening = None;
-        return;
-    }
-    if asked.since.get_or_insert_with(Instant::now).elapsed() > SETTLE {
-        log::warn!(
-            "app: the shown pane holds {} by {} cells, not {columns} by {rows}; the system kept its size",
-            fits.0,
-            fits.1
+    if window.is_maximized() || window.is_fullscreen() {
+        log::info!(
+            "app: the window is maximized or full screen, not sized to {columns} by {rows} cells"
         );
         *opening = None;
-        return;
-    }
-    if asked.asked == Some(grid) {
         return;
     }
     let viewport = window.viewport_size();
@@ -64,20 +82,77 @@ pub(super) fn follow(
             area.bottom() - outer.top() - (outer.size.height - viewport.height),
         )
     });
-    let to = within(sized(viewport, grid, cell, asked.cells), room);
-    let near = |a: Pixels, b: Pixels| (a - b).abs() < gpui::px(1.);
-    if near(to.width, viewport.width) && near(to.height, viewport.height) {
-        log::warn!(
-            "app: the screen holds {} by {} cells, not {columns} by {rows}",
-            fits.0,
-            fits.1
-        );
-        *opening = None;
-        return;
+    match step(asked, viewport, grid, cell, room) {
+        Step::Wait => {}
+        Step::Fits => {
+            log::info!("app: the shown pane holds {columns} by {rows} cells");
+            *opening = None;
+        }
+        Step::Held(by) => {
+            let fits = asked.fits;
+            log::warn!(
+                "app: {by} holds {} by {} cells, not {columns} by {rows}",
+                fits.0,
+                fits.1
+            );
+            *opening = None;
+        }
+        Step::Ask(to) => {
+            log::info!("app: the window resizes to {to:?} for {columns} by {rows} cells");
+            window.defer(cx, move |window, _| window.resize(to));
+        }
     }
-    asked.asked = Some(grid);
-    log::info!("app: the window resizes to {to:?} for {columns} by {rows} cells");
-    window.defer(cx, move |window, _| window.resize(to));
+}
+
+/// The next step for `opening` at a layout of `grid` in `viewport`.
+fn step(
+    opening: &mut Opening,
+    viewport: Size<Pixels>,
+    grid: Size<Pixels>,
+    cell: Size<Pixels>,
+    room: Option<Size<Pixels>>,
+) -> Step {
+    opening.fits = (
+        (grid.width / cell.width).floor() as u16,
+        (grid.height / cell.height).floor() as u16,
+    );
+    if opening.fits == opening.cells {
+        return Step::Fits;
+    }
+    if let Some((before, was, to)) = opening.last {
+        if !near(viewport.width, to.width) || !near(viewport.height, to.height) {
+            return Step::Wait;
+        }
+        let held = |before: Pixels, to: Pixels, was: Pixels, grid: Pixels| {
+            to < before - px(1.) && near(was, grid)
+        };
+        if held(before.width, to.width, was.width, grid.width)
+            || held(before.height, to.height, was.height, grid.height)
+        {
+            return Step::Held("the layout");
+        }
+    }
+    let want = sized(viewport, grid, cell, opening.cells);
+    let floored = size(
+        want.width.max(px(*WINDOW.start())),
+        want.height.max(px(*WINDOW.start())),
+    );
+    let to = within(floored, room);
+    if near(to.width, viewport.width) && near(to.height, viewport.height) {
+        let least = floored != want && to == floored;
+        return Step::Held(if least {
+            "the least window"
+        } else {
+            "the screen"
+        });
+    }
+    opening.last = Some((viewport, grid, to));
+    Step::Ask(to)
+}
+
+/// Whether two lengths lie within a pixel.
+fn near(a: Pixels, b: Pixels) -> bool {
+    (a - b).abs() < px(1.)
 }
 
 /// `want`, each side no larger than `room` where that is known.
@@ -106,8 +181,6 @@ fn sized(
 
 #[cfg(test)]
 mod tests {
-    use gpui::px;
-
     use super::*;
 
     #[test]
@@ -136,6 +209,82 @@ mod tests {
         assert_eq!(
             within(want, Some(size(px(1800.), px(1000.)))),
             size(px(1800.), px(500.))
+        );
+    }
+
+    fn steps(
+        opening: &mut Opening,
+        viewport: Size<Pixels>,
+        grid: Size<Pixels>,
+        room: Option<Size<Pixels>>,
+    ) -> Step {
+        step(opening, viewport, grid, size(px(10.), px(20.)), room)
+    }
+
+    #[test]
+    fn squeezed_columns_ask_again_until_it_fits() {
+        let mut opening = Opening::new((100, 30));
+        let to = size(px(1005.), px(610.));
+        let first = steps(
+            &mut opening,
+            size(px(800.), px(500.)),
+            size(px(600.), px(490.)),
+            None,
+        );
+        assert_eq!(first, Step::Ask(size(px(1205.), px(620.))));
+        let (viewport, grid) = (size(px(1205.), px(620.)), size(px(900.), px(610.)));
+        assert_eq!(
+            steps(&mut opening, viewport, grid, None),
+            Step::Ask(size(px(1310.), px(620.)))
+        );
+        let (viewport, grid) = (size(px(1310.), px(620.)), to);
+        assert_eq!(steps(&mut opening, viewport, grid, None), Step::Fits);
+    }
+
+    #[test]
+    fn a_shrink_the_layout_refuses_ends() {
+        let mut opening = Opening::new((20, 5));
+        let grid = size(px(400.), px(110.));
+        let viewport = size(px(900.), px(120.));
+        let Step::Ask(to) = steps(&mut opening, viewport, grid, None) else {
+            panic!("asks");
+        };
+        assert_eq!(
+            steps(&mut opening, size(px(1.), px(1.)), grid, None),
+            Step::Wait
+        );
+        assert_eq!(
+            steps(&mut opening, to, grid, None),
+            Step::Held("the layout")
+        );
+    }
+
+    #[test]
+    fn a_tiny_cell_floors_at_the_least_window() {
+        let mut opening = Opening::new((100, 5));
+        let cell = size(px(3.6), px(6.));
+        let viewport = size(px(400.), px(100.));
+        let grid = viewport;
+        let to = match step(&mut opening, viewport, grid, cell, None) {
+            Step::Ask(to) => to,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(to.height, px(100.));
+        let grid = size(px(361.8), px(100.));
+        assert_eq!(
+            step(&mut opening, to, grid, cell, None),
+            Step::Held("the least window")
+        );
+    }
+
+    #[test]
+    fn the_screen_ends_it() {
+        let mut opening = Opening::new((500, 200));
+        let room = Some(size(px(1400.), px(830.)));
+        let viewport = size(px(1400.), px(830.));
+        assert_eq!(
+            steps(&mut opening, viewport, size(px(1120.), px(800.)), room),
+            Step::Held("the screen")
         );
     }
 }
