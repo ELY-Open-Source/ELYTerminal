@@ -1,5 +1,6 @@
 mod boxes;
 mod busy;
+mod cells;
 mod clear;
 mod click;
 mod clipboard;

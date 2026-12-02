@@ -301,14 +301,14 @@ fn pane(window: &Window) -> Bounds<Pixels> {
 
 /// Whether `window` is a Wayland surface, where the compositor places windows.
 #[cfg(target_os = "linux")]
-fn wayland(window: &Window) -> bool {
+pub(crate) fn wayland(window: &Window) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     HasWindowHandle::window_handle(window)
         .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn wayland(_: &Window) -> bool {
+pub(crate) fn wayland(_: &Window) -> bool {
     false
 }
 

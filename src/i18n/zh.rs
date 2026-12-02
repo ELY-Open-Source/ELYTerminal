@@ -98,6 +98,13 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.appearance.extend_padding_background_hint",
         "最后一列有背景色时延伸到右边缘；最后一行每格都有背景色且不含提示符和 powerline 字形时，延伸到底边缘",
     ),
+    ("et.appearance.cells", "按行列设置初始大小"),
+    (
+        "et.appearance.cells_hint",
+        "下次启动时生效，替代上次留下的窗口大小",
+    ),
+    ("et.appearance.columns", "列数"),
+    ("et.appearance.rows", "行数"),
     ("et.appearance.image", "背景图片"),
     (
         "et.appearance.image_hint",

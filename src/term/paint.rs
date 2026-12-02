@@ -75,6 +75,7 @@ pub fn grid(
                         view.caret = caret;
                     }
                 }
+                super::cells::follow(&mut view.opening, bounds.size, cell, window, cx);
                 if view.fit(columns, lines, cx) || moved {
                     cx.notify();
                     window.request_animation_frame();

@@ -82,6 +82,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
                 main.update(cx, |workspace, window, cx| {
                     workspace.restore(saved, window, cx)
                 })?;
+                app::in_cells(main, cx)?;
                 cx.activate(true);
                 return Ok(());
             }
@@ -121,6 +122,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
         (launch, program)
     };
     let main = app::open(launch, program, cx)?;
+    app::in_cells(main, cx)?;
     if let Some(title) = asked.title {
         main.update(cx, |workspace, window, cx| {
             workspace.name_shown(title, window, cx)
