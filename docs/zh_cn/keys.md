@@ -24,6 +24,7 @@
 | 放大、缩小、重置大小 | Cmd-=、Cmd-minus、Cmd-0；Ctrl 加滚轮 | Ctrl-=、Ctrl-minus、Ctrl-0；Ctrl 加滚轮 |
 | 打开链接（指针在上面时显示下划线） | Cmd-点按 | Ctrl-点按 |
 | 全屏 | Ctrl-Cmd-F | F11 |
+| 命令面板 | Cmd-Shift-P | Ctrl-Shift-Space |
 | 设置 | Cmd-, | Ctrl-, |
 | 最小化 | Cmd-M | |
 | 退出 | Cmd-Q | Ctrl-Shift-Q |

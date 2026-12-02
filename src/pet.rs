@@ -4,6 +4,7 @@ mod look;
 #[cfg(target_os = "macos")]
 mod macos;
 mod rig;
+mod stand;
 #[cfg(test)]
 mod tests;
 mod wayland;
@@ -31,6 +32,7 @@ use self::x11 as platform;
 use self::{
     look::{Act, EASE, LOW, Mood, Pose, blend, mood, pose},
     rig::Rig,
+    stand::{edge, left},
 };
 use crate::{sessions::orb::Look, settings::SettingsStore, workspace::Workspace};
 
@@ -67,6 +69,8 @@ pub struct Pet {
     /// How far in from the pane's left edge she stands, and a drag under way: the pointer's x where it began and where she stood then.
     at: f32,
     drag: Option<(f32, f32)>,
+    /// The terminal's column she last stood clear of.
+    body: Option<Bounds<Pixels>>,
     /// The pointer is over her window, and she sinks to her hair while the settings ask and it is not.
     hovered: bool,
     low: bool,
@@ -135,20 +139,6 @@ fn close(pet: WindowHandle<Pet>, why: &str, cx: &mut App) {
     }
 }
 
-/// How far in from the pane's left edge she stands on a pane `width` points wide: `at`, or less on a narrow pane, so she holds its edge.
-fn left(width: Pixels, at: f32) -> f32 {
-    at.min(f32::from(width) - WIDTH).max(0.0)
-}
-
-/// The edge she stands on with `room` points free above the pane, up to the top of the work area of the main window's display.
-fn edge(room: f32) -> Edge {
-    if room >= HEAD + ROOM {
-        Edge::Top
-    } else {
-        Edge::Bottom
-    }
-}
-
 /// Opens her window on `main`'s pane: a popup Wayland's compositor places, else a window kept there.
 fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHandle<Pet>> {
     let kept = SettingsStore::get(cx).ely_left;
@@ -161,7 +151,7 @@ fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHan
             window.scale_factor(),
         )
     })?;
-    let at = left(pane.size.width, kept);
+    let at = left(pane, Edge::Top, kept);
     let (rise, skirt) = if wayland {
         wayland::reach(edge, scale)
     } else {
@@ -228,6 +218,7 @@ fn show(main: WindowHandle<Workspace>, cx: &mut App) -> anyhow::Result<WindowHan
                 rise,
                 anchor: wayland.then_some(spot),
                 at: kept,
+                body: None,
                 drag: None,
                 hovered: false,
                 low: false,
@@ -398,9 +389,8 @@ impl Pet {
         };
         let main = self.main;
         let slid = main.update(cx, |_, main, _| {
-            let room = (f32::from(pane(main).size.width) - WIDTH).max(0.0);
             // Whole points, so the kept place carries no float noise.
-            self.at = (at + x - from).round().clamp(0.0, room.floor());
+            self.at = left(pane(main), self.edge, (at + x - from).round()).round();
             self.place(main);
         });
         if let Err(error) = slid {
@@ -452,6 +442,7 @@ impl Render for Pet {
             self.low = low;
             self.ease(Instant::now());
         }
+        self.keep_clear(cx);
         let pose = self.pose(Instant::now());
         // gpui gives a hidden window no frames, so she rests while unseen.
         window.request_animation_frame();

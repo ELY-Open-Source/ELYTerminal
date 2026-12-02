@@ -338,6 +338,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.keys.next_session", "Next session"),
     ("et.keys.previous_session", "Previous session"),
     ("et.keys.switch_session", "Switch session"),
+    ("et.keys.open_commands", "Open commands"),
     ("et.keys.split_right", "Split right"),
     ("et.keys.split_down", "Split down"),
     ("et.keys.next_pane", "Next pane"),

@@ -30,13 +30,7 @@ impl Workspace {
             .variant(ButtonVariant::Ghost)
             .size(ControlSize::Sm)
             .tooltip(text(cx, "et.session.commands", &[]))
-            .on_click(move |_, _, cx| {
-                this.update(cx, |this, cx| {
-                    log::info!("app: the Commands palette opens");
-                    this.palette.open = Some(super::switch::Palette::Commands);
-                    cx.notify();
-                })
-            })
+            .on_click(move |_, _, cx| this.update(cx, |this, cx| this.open_palette(Commands, cx)))
     }
 
     /// The sessions' rows over the Commands button and the pinned commands' buttons.
@@ -137,11 +131,12 @@ impl Workspace {
             .size_full()
             .on_action(
                 cx.listener(|this, _: &super::switch::SwitchSession, _, cx| {
-                    log::info!("app: the sessions' switcher opens");
-                    this.palette.open = Some(super::switch::Palette::Sessions);
-                    cx.notify();
+                    this.open_palette(Sessions, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &super::switch::OpenCommands, _, cx| {
+                this.open_palette(Commands, cx)
+            }))
             .child(root)
             .children(
                 self.commands_palette(cx)

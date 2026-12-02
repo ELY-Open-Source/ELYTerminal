@@ -38,6 +38,11 @@ fn box_of(scope: BackgroundScope, body: Bounds<Pixels>, ground: Bounds<Pixels>) 
     Bounds::new(shown.origin - ground.origin, shown.size)
 }
 
+/// The terminal body's bounds, as the last frame laid them.
+pub(crate) fn terminal() -> Option<Bounds<Pixels>> {
+    TERMINAL.get()
+}
+
 /// A canvas that records the terminal body's bounds, which the terminal's picture fills.
 pub(super) fn ruler() -> impl IntoElement {
     measure(&TERMINAL)

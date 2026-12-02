@@ -24,6 +24,7 @@ Settings › Terminal › Shortcuts lists them all, as this platform binds them,
 | Bigger, smaller, reset size | Cmd-=, Cmd-minus, Cmd-0; Ctrl with the wheel | Ctrl-=, Ctrl-minus, Ctrl-0; Ctrl with the wheel |
 | Open a link, underlined while the pointer is over it | Cmd-press | Ctrl-press |
 | Full screen | Ctrl-Cmd-F | F11 |
+| Commands palette | Cmd-Shift-P | Ctrl-Shift-Space |
 | Settings | Cmd-, | Ctrl-, |
 | Minimize | Cmd-M | |
 | Quit | Cmd-Q | Ctrl-Shift-Q |

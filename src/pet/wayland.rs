@@ -77,7 +77,7 @@ pub fn spot(window: &Window, at: f32) -> (Edge, Point<Pixels>) {
         Edge::Top => px(reach(edge, scale).1),
         Edge::Bottom => pane.size.height - px(1.),
     };
-    let x = down(left(pane.size.width, at), scale);
+    let x = down(left(pane, edge, at), scale);
     (edge, point(px(x), y))
 }
 

@@ -8,10 +8,10 @@ use gpui::{
 
 use super::Workspace;
 
-gpui::actions!(elyterminal, [SwitchSession]);
+gpui::actions!(elyterminal, [SwitchSession, OpenCommands]);
 
 /// Which palette is open.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Palette {
     Commands,
     Sessions,
@@ -54,6 +54,13 @@ impl Palettes {
 }
 
 impl Workspace {
+    /// Opens `palette`, closing the other.
+    pub(super) fn open_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
+        log::info!("app: the {palette:?} palette opens");
+        self.palette.open = Some(palette);
+        cx.notify();
+    }
+
     /// Closes `palette` if it is the open one.
     pub(super) fn close_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         if self.palette.open == Some(palette) {

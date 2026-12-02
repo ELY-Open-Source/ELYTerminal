@@ -1,8 +1,12 @@
 use std::time::Duration;
 
-use gpui::WindowId;
+use gpui::{Bounds, WindowId, point, size};
 
-use super::{look::Mark, *};
+use super::{
+    look::Mark,
+    stand::{span, within},
+    *,
+};
 use crate::sessions::orb::Look;
 
 /// Her, `mood` since `since`, come long before.
@@ -21,6 +25,7 @@ fn ely(mood: Mood, since: Instant) -> Pet {
         anchor: None,
         at: 140.0,
         drag: None,
+        body: None,
         hovered: false,
         low: false,
         main: WindowHandle::new(WindowId::from(1)),
@@ -148,14 +153,38 @@ fn she_stands_on_the_top_edge_while_her_box_fits_above_it() {
 
 #[test]
 fn she_holds_the_edge_of_any_pane_where_a_drag_left_her() {
-    assert_eq!(left(px(1200.), 140.0), 140.0);
-    assert_eq!(left(px(1200.), 900.0), 900.0, "dragged right");
-    assert_eq!(left(px(1200.), 0.0), 0.0, "dragged to its left end");
-    assert_eq!(left(px(600.), 900.0), 600.0 - WIDTH, "a narrower pane");
-    assert_eq!(left(px(200.), 140.0), 200.0 - WIDTH);
+    assert_eq!(within((0.0, 1200.0), 140.0), 140.0);
+    assert_eq!(within((0.0, 1200.0), 900.0), 900.0, "dragged right");
+    assert_eq!(within((0.0, 1200.0), 0.0), 0.0, "dragged to its left end");
     assert_eq!(
-        left(px(100.), 140.0),
+        within((0.0, 600.0), 900.0),
+        600.0 - WIDTH,
+        "a narrower pane"
+    );
+    assert_eq!(within((0.0, 200.0), 140.0), 200.0 - WIDTH);
+    assert_eq!(
+        within((0.0, 100.0), 140.0),
         0.0,
         "narrower than she is, she stands at its left"
+    );
+}
+
+#[test]
+fn on_the_bottom_edge_she_stands_clear_of_the_side_columns() {
+    let pane = Bounds::new(point(px(0.), px(0.)), size(px(1200.), px(700.)));
+    let body = Bounds::new(point(px(220.), px(38.)), size(px(700.), px(662.)));
+    let bottom = span(pane, Edge::Bottom, Some(body));
+    assert_eq!(bottom, (220.0, 920.0));
+    assert_eq!(within(bottom, 140.0), 220.0, "not over the sessions' foot");
+    assert_eq!(within(bottom, 900.0), 920.0 - WIDTH, "nor the right column");
+    assert_eq!(
+        span(pane, Edge::Top, Some(body)),
+        (0.0, 1200.0),
+        "above the window"
+    );
+    assert_eq!(
+        span(pane, Edge::Bottom, None),
+        (0.0, 1200.0),
+        "no column laid yet"
     );
 }
