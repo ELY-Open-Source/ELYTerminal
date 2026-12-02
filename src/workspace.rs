@@ -380,8 +380,6 @@ impl Render for Workspace {
             let column = self
                 .side_column(Side::Sessions, cx)
                 .leading(left)
-                // Commands first, so a narrow header clips it last.
-                .action(self.commands_button(cx))
                 .action(new)
                 .action(crate::profiles::button(&cx.entity(), &self.found, cx));
             shell = shell.column(column.child(self.with_pinned(list, cx)));

@@ -98,6 +98,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - Toggle Full Screen: Ctrl-Cmd-F on macOS, F11 elsewhere. Full screen draws no title bar; the columns' headers come back as it leaves.
 - On Windows, Settings › Terminal › Default terminal makes ELYTerminal open console programs started without a terminal, through the console delegation interfaces, for the current user; the session's window comes to the front, restored if minimized, and flashes where Windows keeps it behind; Restore gives the choice back.
 - Off macOS the right column draws at 240 px or more, and a drag takes it no narrower, room for its toggle, the gear and the window's buttons; a window too narrow for both columns still squeezes it, and the toggle leads the gear, so the gear clips first.
+- On macOS the sessions column draws at 190 pt or more, and a drag takes it no narrower, room for the traffic lights, its toggle, + and the profiles arrow; a window too narrow for both columns still squeezes it, as the right column's floor gives way; the Commands button stands at its foot.
 
 
 ## 7. Sessions panel
@@ -117,7 +118,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - Groups: a row's menu puts it in a new group, whose name opens to type, in another group, or out of its group; a group's name renames on a double press and its menu ungroups it; the ungrouped rows come first, then each group in the order made, a drag moving a row inside its block; a new session joins the shown session's group, and a group no row holds goes.
 - Restore: the next start opens the sessions left, their panes and split sizes, programs, folders, names and groups, not their scrollback, nor a pane `-e` started, nor a session Windows handed over, from `sessions.json` beside the settings, saved as they change; a pane whose folder is gone is left out; a start given a folder, a program or a title with `-T` opens only that, and keeps nothing. Settings › Terminal › Restore sessions, on by default.
 - The menu beside + ends with Choose folder for a new session…, which opens the system's folder chooser and starts the shown session's shell there.
-- Commands: a keyboard button in the sessions column's header opens a palette of every command with all its keys, in groups, searched by its words; Enter or a press runs the one picked where its keys would run it, the find box's own while it is open, Settings' own while Settings is open.
+- Commands: a keyboard button at the sessions column's foot, ahead of the pinned commands, opens a palette of every command with all its keys, in groups, searched by its words; Enter or a press runs the one picked where its keys would run it, the find box's own while it is open, Settings' own while Settings is open.
 - Pinned commands: Settings › Terminal › Shortcuts pins a command, all but the find box's and Settings' own; each pinned one stands as a button of its words at the sessions column's foot, in the table's order, and a press runs it in the shown session's focused pane. `pinned` in the settings lists them by name.
 
 

@@ -21,7 +21,7 @@ use crate::{
 
 impl Workspace {
     /// The sessions column's keyboard button, which opens the palette.
-    pub(super) fn commands_button(&self, cx: &mut Context<Self>) -> IconButton {
+    fn commands_button(&self, cx: &mut Context<Self>) -> IconButton {
         let this = cx.entity();
         IconButton::new("commands", IconName::Keyboard)
             .variant(ButtonVariant::Ghost)
@@ -36,7 +36,7 @@ impl Workspace {
             })
     }
 
-    /// The sessions' rows over the pinned commands' buttons.
+    /// The sessions' rows over the Commands button and the pinned commands' buttons.
     pub(super) fn with_pinned(&self, list: AnyElement, cx: &mut Context<Self>) -> Div {
         let rows = div()
             .id("sessions")
@@ -50,11 +50,11 @@ impl Workspace {
             .flex_col()
             .size_full()
             .child(rows)
-            .children(self.pinned(cx))
+            .child(self.foot(cx))
     }
 
-    /// A button for each pinned command, in the table's order, run in the shown session's focused pane.
-    fn pinned(&self, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
+    /// The Commands button, then a button for each pinned command, in the table's order, run in the shown session's focused pane.
+    fn foot(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let pinned = &SettingsStore::get(cx).pinned;
         let this = cx.entity();
         let buttons: Vec<_> = keymap::commands()
@@ -78,21 +78,20 @@ impl Workspace {
                     })
             })
             .collect();
-        (!buttons.is_empty()).then(|| {
-            // At most half the column, scrolling, so the sessions' rows keep the rest.
-            div()
-                .id("pinned")
-                .flex_shrink_0()
-                .max_h(gpui::relative(0.5))
-                .overflow_y_scroll()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .p_2()
-                .border_t_1()
-                .border_color(cx.theme().colors.border)
-                .children(buttons)
-        })
+        // At most half the column, scrolling, so the sessions' rows keep the rest.
+        div()
+            .id("pinned")
+            .flex_shrink_0()
+            .max_h(gpui::relative(0.5))
+            .overflow_y_scroll()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .p_2()
+            .border_t_1()
+            .border_color(cx.theme().colors.border)
+            .child(self.commands_button(cx))
+            .children(buttons)
     }
 
     /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.

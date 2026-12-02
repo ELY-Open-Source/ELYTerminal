@@ -12,6 +12,9 @@ const SETTLE: Duration = Duration::from_millis(500);
 /// The right column's least width where Ely draws the window's buttons: room for them, the gear and the toggle.
 const PANEL_LEAST: f32 = 240.0;
 
+/// The sessions column's least width on macOS: room for the traffic lights, the toggle, + and the chevron.
+const SESSIONS_LEAST_MACOS: f32 = 190.0;
+
 /// A side column, whose border toward the terminal drags its width.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Side {
@@ -37,6 +40,7 @@ impl Workspace {
         };
         let least = match side {
             Side::Panel if !cfg!(target_os = "macos") => PANEL_LEAST,
+            Side::Sessions if cfg!(target_os = "macos") => SESSIONS_LEAST_MACOS,
             _ => *COLUMN.start(),
         };
         let workspace = cx.entity();
