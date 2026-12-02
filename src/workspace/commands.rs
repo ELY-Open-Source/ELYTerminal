@@ -8,8 +8,8 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize},
 };
 use gpui::{
-    AnyElement, App, Context, Div, FocusHandle, InteractiveElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, WindowHandle, div,
+    AnyElement, App, ClickEvent, Context, Div, FocusHandle, InteractiveElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Window, WindowHandle, div,
 };
 
 use super::{
@@ -75,12 +75,14 @@ impl Workspace {
                     })
             })
             .collect();
+        let snippets = self.snippet_buttons(1 + buttons.len(), cx);
         // At most half the column, scrolling, so the sessions' rows keep the rest.
         div()
             .id("pinned")
             .flex_shrink_0()
             .max_h(gpui::relative(0.5))
             .overflow_y_scroll()
+            .track_scroll(&self.foot_scroll)
             .flex()
             .flex_wrap()
             .gap_1()
@@ -89,23 +91,27 @@ impl Workspace {
             .border_color(cx.theme().colors.border)
             .child(self.commands_button(cx))
             .children(buttons)
-            .children(self.snippet_buttons(cx))
+            .children(snippets)
     }
 
-    /// A button per snippet, run by a pointer press alone.
-    fn snippet_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
+    /// A button per snippet, the foot's children from `first` on.
+    fn snippet_buttons(&self, first: usize, cx: &mut Context<Self>) -> Vec<Button> {
         let snippets = SettingsStore::get(cx).snippets.clone();
         let this = cx.entity();
-        let button = |snippet: crate::settings::Snippet| {
+        let button = |(index, snippet): (usize, crate::settings::Snippet)| {
             let this = this.clone();
+            let scroll = self.foot_scroll.clone();
             let id = gpui::ElementId::Name(format!("snippet {}", snippet.name).into());
             Button::new(id, snippet.name.clone())
-                .focus_handle(&self.foot_focus)
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
                 .on_click(move |event, window, cx| {
-                    if event.is_keyboard() {
-                        return log::debug!("app: snippet {} takes presses alone", snippet.name);
+                    // A key runs only a snippet in view.
+                    if let ClickEvent::Keyboard(key) = event
+                        && scroll.bounds().intersect(&key.bounds) != key.bounds
+                    {
+                        scroll.scroll_to_item(first + index);
+                        return log::info!("app: snippet {} scrolled into view", snippet.name);
                     }
                     let workspace = this.read(cx);
                     let Some(session) = workspace.sessions.get(workspace.active) else {
@@ -121,7 +127,7 @@ impl Workspace {
                     terminal.update(cx, |terminal, cx| terminal.typed(&snippet.text, cx));
                 })
         };
-        snippets.into_iter().map(button).collect()
+        snippets.into_iter().enumerate().map(button).collect()
     }
 
     /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.
