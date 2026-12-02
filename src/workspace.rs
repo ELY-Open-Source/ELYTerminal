@@ -258,7 +258,7 @@ impl Workspace {
         window.focus(&session.terminal().focus_handle(cx), cx);
         self.active = index;
         self.show_folder(cx);
-        log::debug!("app: session {} shown", index + 1);
+        self.settle(index);
         self.retitle(window);
         cx.notify();
     }

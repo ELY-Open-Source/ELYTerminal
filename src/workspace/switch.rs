@@ -1,4 +1,4 @@
-//! Switch session: a palette of the sessions, which shows the one picked.
+//! Switch session: a palette that shows the session picked.
 
 use ely_gpui_component::{forms::Choice, navigation::QuickSwitcher};
 use gpui::{Context, SharedString};
@@ -18,12 +18,21 @@ impl Workspace {
     /// Closes `palette` if it is the open one.
     pub(super) fn close_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         if self.palette == Some(palette) {
+            log::info!("app: a palette closes");
             self.palette = None;
             cx.notify();
         }
     }
 
-    /// The switcher while open: the shown session first, then the rest in row order.
+    /// Logs session `index` shown and closes an open palette.
+    pub(super) fn settle(&mut self, index: usize) {
+        log::debug!("app: session {} shown", index + 1);
+        if self.palette.take().is_some() {
+            log::info!("app: a palette closes as session {} shows", index + 1);
+        }
+    }
+
+    /// The switcher: the shown session first, then row order.
     pub(super) fn switcher(&self, cx: &mut Context<Self>) -> Option<QuickSwitcher> {
         if self.palette != Some(Palette::Sessions) {
             return None;
