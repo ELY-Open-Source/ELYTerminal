@@ -36,7 +36,7 @@ unicode-segmentation = "1.13"
 embed-resource = "3"
 
 [dev-dependencies]
-resvg = { version = "0.46", default-features = false }
+resvg = { version = "0.49", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
