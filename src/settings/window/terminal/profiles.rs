@@ -34,19 +34,25 @@ pub struct Fields {
 /// Fields for each profile the settings hold, each saving as it changes.
 pub fn fields(window: &mut Window, cx: &mut Context<SettingsWindow>) -> Vec<Fields> {
     let profiles = SettingsStore::get(cx).profiles.clone();
-    let mut input = |value: String, placeholder: &str, cx: &mut Context<SettingsWindow>| {
+    let mut input = |value: String, placeholder: &str, rows, cx: &mut Context<SettingsWindow>| {
         let placeholder = text(cx, placeholder, &[]);
         cx.new(|cx| {
-            let mut input = TextInput::new(window, cx).placeholder(placeholder);
+            let input = TextInput::new(window, cx).placeholder(placeholder);
+            // A command line may hold a script's lines, as `sh -c` reads them.
+            let mut input = if rows > 1 {
+                input.multi_line(1, rows)
+            } else {
+                input
+            };
             input.set_text(value, cx);
             input
         })
     };
     let mut made = Vec::new();
     for (at, profile) in profiles.into_iter().enumerate() {
-        let name = input(profile.name, "et.profile.name", cx);
-        let command = input(profile.command, "et.profile.command", cx);
-        let folder = input(profile.folder, "et.profile.folder", cx);
+        let name = input(profile.name, "et.profile.name", 1, cx);
+        let command = input(profile.command, "et.profile.command", 4, cx);
+        let folder = input(profile.folder, "et.profile.folder", 1, cx);
         let _typed = [&name, &command, &folder].map(|input| watch(input, at, cx));
         let refused = None;
         made.push(Fields {
@@ -140,8 +146,10 @@ fn chosen(
         Err(why) => {
             log::error!("settings: {why}");
             this.update(cx, |this, cx| {
-                let row = this.profiles.iter_mut().find(|row| row.folder == input);
-                row.expect("the picker's row shows").refused = Some(why.into());
+                match this.profiles.iter_mut().find(|row| row.folder == input) {
+                    Some(row) => row.refused = Some(why.into()),
+                    None => log::debug!("settings: the picked profile's row went"),
+                }
                 cx.notify();
             });
         }

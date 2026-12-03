@@ -18,17 +18,24 @@ pub fn flat(value: &str) -> String {
     value.replace(['\n', '\r'], " ")
 }
 
-/// Every text value the settings hold, each named by its path in the file.
+/// Text the settings window shows in a field of several lines: a profile's command line and a snippet's text.
+const LINES: [(&str, &str); 2] = [("profiles", "command"), ("snippets", "text")];
+
+/// Every text value the settings hold but `LINES`, each named by its path in the file.
 pub fn check(settings: &Settings) -> anyhow::Result<()> {
-    let value = serde_json::to_value(settings).expect("the settings serialize");
+    let mut value = serde_json::to_value(settings).expect("the settings serialize");
+    for (list, field) in LINES {
+        let items = value[list].as_array_mut().expect("a list");
+        items.iter_mut().for_each(|item| item[field] = Value::Null);
+    }
     walk("", &value)
 }
 
 /// `key` under `path`, as the file nests it.
 fn child(path: &str, key: &str) -> String {
     match path {
-        "" => key.to_string(),
-        _ => format!("{path}.{key}"),
+        "" => key.escape_debug().to_string(),
+        _ => format!("{path}.{}", key.escape_debug()),
     }
 }
 
@@ -56,7 +63,7 @@ mod tests {
     /// Each string leaf under `value`: its path as `walk` names it, and its JSON pointer.
     fn leaves(path: String, pointer: String, value: &Value, out: &mut Vec<(String, String)>) {
         match value {
-            Value::String(_) => out.push((path, pointer)),
+            Value::String(_) if !multi(&pointer) => out.push((path, pointer)),
             Value::Array(items) => {
                 for (at, item) in items.iter().enumerate() {
                     leaves(
@@ -72,8 +79,44 @@ mod tests {
                     leaves(child(&path, key), format!("{pointer}/{key}"), field, out);
                 }
             }
-            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+            Value::String(_) | Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
+    }
+
+    /// Whether `pointer` names a field `LINES` keeps.
+    fn multi(pointer: &str) -> bool {
+        LINES.iter().any(|(list, field)| {
+            let parts: Vec<_> = pointer.split('/').collect();
+            parts.len() == 4 && parts[1] == *list && parts[3] == *field
+        })
+    }
+
+    #[test]
+    fn a_key_holding_a_line_break_is_refused_its_path_escaped() {
+        let mut value = serde_json::to_value(Settings::default()).expect("serializes");
+        value["shortcuts"] = serde_json::json!({ "new\nsession": [] });
+        let error = walk("", &value).expect_err("a key").to_string();
+        assert!(
+            error.starts_with("shortcuts.new\\nsession's key is "),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_command_line_and_a_snippet_s_text_keep_their_lines() {
+        let settings = Settings {
+            profiles: vec![Profile {
+                name: "p".into(),
+                command: "/bin/sh -c '# prepare\nexec /bin/sh'".into(),
+                folder: String::new(),
+            }],
+            snippets: vec![Snippet {
+                name: "s".into(),
+                text: "ls\nrm".into(),
+            }],
+            ..Settings::default()
+        };
+        check(&settings).expect("their own checks decide");
     }
 
     #[test]
