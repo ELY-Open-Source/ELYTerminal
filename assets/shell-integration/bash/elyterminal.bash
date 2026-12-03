@@ -1,6 +1,6 @@
 # ELYTerminal: load the usual startup files, report folder and title, mark prompts and commands.
-# The session's token marks this shell's commands; no child inherits it.
-_ely_token=${ELY_MARK:+;ely=$ELY_MARK}
+# The session's token, an array: no child inherits one.
+_ely_token=("${ELY_MARK:+;ely=$ELY_MARK}")
 builtin unset ELY_MARK
 if [ -n "${ELY_BASH_LOGIN-}" ]; then
   builtin unset ELY_BASH_LOGIN
@@ -23,7 +23,7 @@ _ely_msys=
 builtin pwd -W >/dev/null 2>&1 && _ely_msys=1
 if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404 )); then
   # PS0 runs in the shell, so its subscript can note that a command ran.
-  _ely_ps0='${_ely_note[_ely_ran=1]-}\e]133;C;aid=elyterminal'"$_ely_token"'\a'
+  _ely_ps0='${_ely_note[_ely_ran=1]-}\e]133;C;aid=elyterminal${_ely_token}\a'
 fi
 _ely_prompt() {
   builtin local ret=$? LC_ALL=C char url= win= i title dir="$PWD"

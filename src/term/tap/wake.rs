@@ -191,11 +191,16 @@ impl<P: EventedReadWrite> Tapped<P> {
             while matches!((&self.wake.pipe.0).read(&mut drained), Ok(got) if got > 0) {}
         }
         // The parser met a reset the last read carried.
-        if std::mem::take(&mut self.landed)
-            && self.events.unbounded_send(PtyEvent::ModesReset).is_err()
+        if let Some(held) = self.landed.take()
+            && self
+                .events
+                .unbounded_send(PtyEvent::ModesReset(held))
+                .is_err()
         {
             log::debug!("pty {}: a reset after its session closed", self.pid);
         }
+        // The reset leads, so the parser meets it now.
+        let held = self.modes.held();
         let mut led = 0;
         if self.ground() {
             led = self.wake.write(&mut buf[..take], false, self.pid);
@@ -216,7 +221,7 @@ impl<P: EventedReadWrite> Tapped<P> {
             Err(error) => return Err(error),
         };
         if led > 0 {
-            self.landed = true;
+            self.landed = Some(held);
         }
         Ok((count, dry))
     }
@@ -224,7 +229,7 @@ impl<P: EventedReadWrite> Tapped<P> {
     /// Follows what the parser holds after `passed`, and wakes the loop again when a reset landed, to report it, or waits for a stream now in ground.
     pub(super) fn settle(&mut self, passed: &[u8]) {
         self.edge.feed(passed);
-        if self.landed || (self.wake.pending() && self.ground()) {
+        if self.landed.is_some() || (self.wake.pending() && self.ground()) {
             self.wake.ring(self.pid);
         }
     }

@@ -33,6 +33,25 @@ fn on(mouse: MouseMode, mode: TermMode) -> Vec<&'static str> {
 /// Longer than vte holds synchronized output, 150 ms.
 const HELD: Duration = Duration::from_millis(200);
 
+/// A readback's line and whether anything went off; none while held.
+fn readback(before: Before, after: Before, held: bool) -> Option<(String, bool)> {
+    let after = on(after.0, after.1);
+    let (off, stays): (Vec<_>, Vec<_>) = on(before.0, before.1)
+        .into_iter()
+        .partition(|what| !after.contains(what));
+    if held && !stays.is_empty() {
+        return None;
+    }
+    let mut line = match off.is_empty() {
+        true => "input modes reset; nothing went off".to_string(),
+        false => format!("input modes reset turned off {}", off.join(", ")),
+    };
+    if !stays.is_empty() {
+        line += &format!("; on at the readback: {}", stays.join(", "));
+    }
+    Some((line, !off.is_empty()))
+}
+
 impl TerminalView {
     /// Asks the tap's next read in ground to turn off mouse tracking, focus reporting and the kitty flags, and to show the cursor.
     pub(super) fn reset_modes(&mut self, cx: &mut Context<Self>) {
@@ -48,20 +67,21 @@ impl TerminalView {
         .detach();
     }
 
-    /// Logs what the reset the parser met turned off, later where synchronized output still holds it.
-    pub(super) fn modes_reset(&mut self, cx: &mut Context<Self>) {
+    /// Logs what the reset turned off, read again only when `held`.
+    pub(super) fn modes_reset(&mut self, held: bool, cx: &mut Context<Self>) {
         let pid = self.pty.pid;
         let Some(before) = self.pty.wake.before() else {
             return log::error!("terminal {pid}: a reset landed that no one asked for");
         };
-        if !self.turned_off(before, false) {
+        // Without a sync, a later change is the program's own.
+        if self.turned_off(before, held) {
             return;
         }
-        log::debug!("terminal {pid}: the reset waits in the parser; read again later");
+        log::debug!("terminal {pid}: synchronized output holds the reset; read again later");
         cx.spawn(async move |view, cx| {
             cx.background_executor().timer(HELD).await;
             if view
-                .update(cx, |view, _| view.turned_off(before, true))
+                .update(cx, |view, _| view.turned_off(before, false))
                 .is_err()
             {
                 log::debug!("terminal {pid}: closed before its reset was logged");
@@ -70,23 +90,46 @@ impl TerminalView {
         .detach();
     }
 
-    /// Logs what went off since `before`; true, unlogged, while some stays on and `last` is not set.
-    fn turned_off(&self, (mouse, mode): Before, last: bool) -> bool {
+    /// Logs what went off since `before`; false while held.
+    fn turned_off(&self, before: Before, held: bool) -> bool {
         let pid = self.pty.pid;
-        let after = on(self.mouse, *self.pty.term.lock().mode());
-        let (off, stays): (Vec<_>, Vec<_>) = on(mouse, mode)
-            .into_iter()
-            .partition(|what| !after.contains(what));
-        if !last && !stays.is_empty() {
-            return true;
+        let after = (self.mouse, *self.pty.term.lock().mode());
+        let Some((line, off)) = readback(before, after, held) else {
+            return false;
+        };
+        match off {
+            true => log::info!("terminal {pid}: {line}"),
+            false => log::debug!("terminal {pid}: {line}"),
         }
-        match off.is_empty() {
-            true => log::debug!("terminal {pid}: input modes reset; nothing went off"),
-            false => log::info!(
-                "terminal {pid}: input modes reset turned off {}",
-                off.join(", ")
-            ),
-        }
-        false
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::term::mouse::{Format, Tracking};
+
+    #[test]
+    fn a_mode_a_program_set_again_is_not_read_again_as_the_reset_s() {
+        let mouse = |tracking| MouseMode {
+            tracking,
+            format: Format::X10,
+        };
+        let focus = TermMode::FOCUS_IN_OUT | TermMode::SHOW_CURSOR;
+        let before = (mouse(Tracking::Any), focus);
+        // The program set focus reporting again right after the reset.
+        let again = (mouse(Tracking::Off), focus);
+        let names = cfg!(not(windows));
+        let (line, off) = readback(before, again, false).expect("one readback, no later one");
+        assert!(off && line.contains("turned off mouse tracking"), "{line}");
+        assert_eq!(line.contains("on at the readback: focus reporting"), names);
+        // Only a reset synchronized output holds is read again.
+        assert_eq!(readback(before, before, true), None);
+        let ended = (mouse(Tracking::Off), TermMode::SHOW_CURSOR);
+        let (line, off) = readback(before, ended, false).expect("the later readback");
+        assert!(off && line.contains("mouse tracking"), "{line}");
+        // Held, with nothing left on, it is logged at once.
+        assert!(readback(before, ended, true).is_some());
     }
 }

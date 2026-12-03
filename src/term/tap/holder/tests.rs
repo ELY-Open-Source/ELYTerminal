@@ -135,6 +135,50 @@ fn the_shell_s_own_d_read_after_the_next_command_took_the_terminal_resets() {
 }
 
 #[test]
+fn another_session_s_d_read_after_ssh_left_is_not_the_shell_s() {
+    let far = (
+        &b"133;C;aid=elyterminal;ely=cd34"[..],
+        &b"133;D;0;aid=elyterminal;ely=cd34"[..],
+    );
+    let stray = (Holder::Unknown, Some(false));
+    // ssh left before the tap read its remote D.
+    let mut shell = tokened();
+    hear(C, 10, &mut shell, false);
+    hear(far.0, 20, &mut shell, false);
+    assert_eq!(hear(far.1, 10, &mut shell, false), stray);
+    assert!(shell.ran && shell.open, "the stray D spent nothing");
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(true)));
+    // A shell without a token takes no tokened D either.
+    let mut fish = Shell {
+        started: true,
+        ..Shell::default()
+    };
+    hear(b"133;C", 10, &mut fish, false);
+    hear(far.0, 20, &mut fish, false);
+    assert_eq!(hear(far.1, 10, &mut fish, false), stray);
+    let ends = (Holder::Shell, Some(true));
+    assert_eq!(hear(b"133;D;0", 10, &mut fish, false), ends);
+}
+
+#[test]
+fn each_nested_shell_ends_its_own_command_once() {
+    // zsh runs fish 20, whose line runs fish 30.
+    let mut shell = tokened();
+    let ends = (Holder::Shell, Some(true));
+    let none = (Holder::Shell, Some(false));
+    hear(C, 10, &mut shell, false);
+    hear(b"133;C", 20, &mut shell, true);
+    hear(b"133;C", 30, &mut shell, true);
+    assert_eq!(hear(b"133;D;0", 30, &mut shell, true), ends);
+    // A background job's D at the inner prompt ends nothing.
+    assert_eq!(hear(b"133;D;0", 30, &mut shell, true), none);
+    assert_eq!(hear(b"133;D;0", 20, &mut shell, true), ends);
+    assert_eq!(hear(b"133;D;0", 20, &mut shell, true), none);
+    assert_eq!(hear(D, 10, &mut shell, false), ends);
+    assert_eq!(hear(b"133;D;0", 20, &mut shell, true), none);
+}
+
+#[test]
 fn a_nested_shell_s_d_leaves_the_session_s_own_command_open() {
     // zsh's line runs fish, whose command ends, then goes on.
     let mut shell = tokened();

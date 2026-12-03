@@ -34,6 +34,7 @@ pub(super) fn held(
         // An unnamed shell's command may hold the terminal already, so any C counts.
         Mark::Output => {
             shell.ran = true;
+            shell.spent.clear();
             shell.open |= shell.token.is_none();
             (Holder::Unknown, None)
         }
@@ -41,6 +42,15 @@ pub(super) fn held(
         Mark::Done(_) if shell.owns(body) => {
             shell.ran = false;
             (Holder::Shell, Some(std::mem::take(&mut shell.open)))
+        }
+        // Another session's token is never this shell's.
+        Mark::Done(_) if marks::token(body).is_some() => {
+            let holder = match holder() {
+                Some(group) if u32::try_from(group) != Ok(pid) => Holder::Group(group),
+                _ => Holder::Unknown,
+            };
+            log::debug!("pty {pid}: a D of another session's token, held by {holder:?}");
+            (holder, Some(false))
         }
         Mark::Done(_) => {
             let ours = marks::ours(body);
@@ -254,8 +264,10 @@ pub(super) struct Shell {
     pub named: bool,
     /// The session started one, its program read at the start.
     pub started: bool,
-    /// A C came since a shell's D, which a nested shell's D ends.
+    /// A C came since the session's shell's D.
     pub ran: bool,
+    /// Groups whose D ended a command since the last C.
+    pub spent: Vec<i32>,
     /// The session's shell's command is open, which its own D ends.
     pub open: bool,
     /// What the shell's integration writes on its own C and D.
@@ -294,9 +306,14 @@ fn ender(
     if holder != Holder::Shell {
         return (holder, false);
     }
-    // A nested shell's D leaves the session's own command open.
+    // Each nested shell ends its own command once.
     if nested || shell.token.is_some() {
-        return (holder, std::mem::take(&mut shell.ran));
+        let level = group.filter(|_| nested).unwrap_or(pid as i32);
+        let ends = shell.ran && !shell.spent.contains(&level);
+        if ends {
+            shell.spent.push(level);
+        }
+        return (holder, ends);
     }
     // A D at a prompt, a background job's, ends no command.
     shell.ran = false;

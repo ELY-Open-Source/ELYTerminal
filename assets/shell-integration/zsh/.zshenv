@@ -5,8 +5,8 @@ if [[ -n "${ELY_ZSH_ZDOTDIR+set}" ]]; then
 else
   builtin unset ZDOTDIR
 fi
-# The session's token marks this shell's commands; no child inherits it.
-_ely_token=${ELY_MARK:+;ely=$ELY_MARK}
+# The session's token, an array: no child inherits one.
+_ely_token=("${ELY_MARK:+;ely=$ELY_MARK}")
 builtin unset ELY_MARK
 [[ -r "${ZDOTDIR:-$HOME}/.zshenv" ]] && builtin source "${ZDOTDIR:-$HOME}/.zshenv"
 if [[ -o interactive ]]; then

@@ -123,3 +123,34 @@ fn a_program_s_c_under_macos_bash_3_2_lets_its_d_reset_nothing() {
     assert!(tracks(&run), "bash 3.2's D reset");
     run.finish();
 }
+
+#[test]
+fn a_shell_that_exports_every_variable_hands_no_child_its_token() {
+    // bash reads one or the other.
+    let bash = [(".bashrc", "set -a\n"), (".bash_profile", "set -a\n")];
+    let rcs = [
+        ("zsh", &[(".zshenv", "setopt allexport\n")][..]),
+        ("bash", &bash[..]),
+    ];
+    for (shell, files) in rcs {
+        let mut run = Run::start(&installed(shell), files);
+        let marks = match shell {
+            "bash" => bash_ended(bash_ps0("bash"), 0),
+            _ => ended(0).to_vec(),
+        };
+        run.ends("echo ELY-$(env | grep -c ';ely=')-HELD", &marks);
+        assert!(run.shows("ELY-0-HELD"), "{shell}:\n{}", run.screen());
+        run.ends("echo ELY-$(env | grep -c '^_ely_ran=')-SET", &marks);
+        assert!(
+            run.shows("ELY-1-SET"),
+            "{shell} exports all:\n{}",
+            run.screen()
+        );
+        // The token still marks the shell's own commands.
+        if shell == "zsh" || bash_ps0("bash") {
+            run.ends("printf '\\033[?1003h'", &marks);
+            run.until("the reset", |run| !tracks(run));
+        }
+        run.finish();
+    }
+}

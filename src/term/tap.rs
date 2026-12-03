@@ -40,8 +40,8 @@ pub(crate) struct Tapped<P> {
     wake: Arc<Wake>,
     /// What the parser holds that the scanners do not, which a reset would split.
     edge: Edge,
-    /// A reset went to the parser, which the next read reports.
-    landed: bool,
+    /// A reset went on, held or not; the next read reports it.
+    landed: Option<bool>,
     /// When the program last wrote.
     spoke: Instant,
     last: Option<PathBuf>,
@@ -65,7 +65,7 @@ impl<P> Tapped<P> {
             pid,
             wake,
             edge: Edge::default(),
-            landed: false,
+            landed: None,
             spoke: Instant::now(),
             last: None,
             shell: Shell::default(),

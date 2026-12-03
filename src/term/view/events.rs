@@ -45,7 +45,7 @@ impl TerminalView {
                 }
                 PtyEvent::Term(event) => self.term_event(event, cx),
                 PtyEvent::Mouse(mode) => self.mouse = mode,
-                PtyEvent::ModesReset => self.modes_reset(cx),
+                PtyEvent::ModesReset(held) => self.modes_reset(held, cx),
                 #[cfg(windows)]
                 PtyEvent::Win32(on) => self.win32 = on,
                 PtyEvent::Mark(Mark::Done(status), _) => self.finished(status, cx),

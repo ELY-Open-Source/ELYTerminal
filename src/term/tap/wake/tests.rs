@@ -104,6 +104,26 @@ fn a_reset_leads_the_next_read_in_ground() {
 }
 
 #[test]
+fn a_reset_knows_whether_synchronized_output_holds_it() {
+    let (mut tapped, wake) = pair(&[b"\x1b[?2026h", b"\x1b[?2026l"]);
+    read(&mut tapped).expect("the sync's start");
+    wake.ask(BEFORE, 1);
+    read(&mut tapped).expect("the reset and the sync's end");
+    assert_eq!(tapped.landed, Some(true), "the reset led the end");
+    read(&mut tapped);
+    wake.ask(BEFORE, 1);
+    read(&mut tapped).expect("the reset");
+    assert_eq!(tapped.landed, Some(false), "the sync ended");
+    // vte ends a sync no one ended, after 150 ms.
+    let (mut tapped, wake) = pair(&[b"\x1b[?2026h"]);
+    read(&mut tapped).expect("the sync's start");
+    std::thread::sleep(QUIET);
+    wake.ask(BEFORE, 1);
+    read(&mut tapped).expect("the reset");
+    assert_eq!(tapped.landed, Some(false));
+}
+
+#[test]
 fn a_silent_program_s_reset_comes_alone() {
     let (mut tapped, wake) = pair(&[]);
     wake.ask(BEFORE, 1);

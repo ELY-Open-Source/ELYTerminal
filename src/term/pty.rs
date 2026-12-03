@@ -35,8 +35,8 @@ pub enum PtyEvent {
     /// A folder, and the host it lies on when another.
     Folder(PathBuf, Option<String>),
     Mouse(MouseMode),
-    /// The parser met a Reset input modes the view asked for.
-    ModesReset,
+    /// The parser met the view's reset, held by a sync or not.
+    ModesReset(bool),
     /// An OSC 133 mark, and who held the terminal then.
     Mark(Mark, Holder),
     /// OSC 7501 status, with the group holding the terminal then.
