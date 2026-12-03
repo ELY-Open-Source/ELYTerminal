@@ -115,12 +115,19 @@ impl Workspace {
         self.palette.rows.clear();
         let held = &self.palette.focus[palette as usize];
         let elsewhere = left && window.focused(cx).is_some() && !held.contains_focused(window, cx);
-        if owed(std::mem::take(&mut self.palette.owed), elsewhere) {
-            self.hand_keys(window, cx);
-        } else if elsewhere {
-            log::info!("app: the keys stay where the palette's focus went");
+        if owed(self.palette.owed, elsewhere) {
+            self.owed_keys(window, cx);
+        } else if elsewhere && self.palette.owed {
+            log::info!("app: owed keys wait for the dialog that took the focus");
         }
         cx.notify();
+    }
+
+    /// Hands on keys an exit under a palette owes.
+    pub(super) fn owed_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.palette.owed) {
+            self.hand_keys(window, cx);
+        }
     }
 
     /// Gives the shown terminal the keys, after an open palette.

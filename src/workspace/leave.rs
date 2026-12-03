@@ -111,7 +111,12 @@ impl Workspace {
                         this.go(leave, window, cx);
                     }
                     cx.notify();
-                })
+                });
+                // After the dialog's own close restores its focus.
+                let this = this.clone();
+                window.defer(cx, move |window, cx| {
+                    this.update(cx, |this, cx| this.owed_keys(window, cx))
+                });
             }
         };
         let theme = cx.theme();
