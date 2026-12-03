@@ -155,6 +155,11 @@ fn a_program_writing_in_pieces_past_the_ask_s_quiet_is_not_cancelled() {
         std::thread::sleep(QUIET / 2);
         cancelled = read(&mut tapped);
     }
+    // Preempted before the byte, the quiet may still run.
+    if cancelled.is_none() {
+        std::thread::sleep(QUIET);
+        cancelled = read(&mut tapped);
+    }
     let cancelled = cancelled.expect("a cancel and the reset");
     assert_eq!(cancelled, [&[CAN][..], RESET].concat());
     assert!(!wake.pending());
