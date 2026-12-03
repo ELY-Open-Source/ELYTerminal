@@ -168,22 +168,24 @@ pub fn load(path: &Path) -> anyhow::Result<Option<Saved>> {
             return Err(error).with_context(|| format!("sessions: cannot read {}", path.display()));
         }
     };
-    let saved = serde_json::from_str(&text)
+    let mut saved = serde_json::from_str(&text)
         .with_context(|| format!("sessions: {} does not read", path.display()))?;
-    names(&saved).with_context(|| format!("sessions: {} does not read", path.display()))?;
+    flatten(&mut saved);
     log::info!("sessions: loaded {}", path.display());
     Ok(Some(saved))
 }
 
-/// Each session's and group's name, which a one-line field shows.
-fn names(saved: &Saved) -> anyhow::Result<()> {
-    for session in &saved.sessions {
-        crate::settings::one_line("a session's name", &session.name)?;
+/// Each session's and group's name as its one-line field shows it, each line break a space, logged.
+fn flatten(saved: &mut Saved) {
+    let names = (saved.sessions.iter_mut().map(|session| &mut session.name))
+        .chain(saved.groups.iter_mut().map(|group| &mut group.name));
+    for name in names {
+        let flat = crate::settings::flat(name);
+        if flat != *name {
+            log::warn!("sessions: the name {name:?} held a line break, now {flat:?}");
+            *name = flat;
+        }
     }
-    for group in &saved.groups {
-        crate::settings::one_line("a group's name", &group.name)?;
-    }
-    Ok(())
 }
 
 /// A folder as text, or on Unix its bytes where they are no UTF-8.
@@ -326,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_with_a_line_break_does_not_read() {
+    fn a_name_with_a_line_break_reads_as_its_field_shows_it() {
         let mut saved = Saved {
             sessions: vec![session(None, 0, pane("/"))],
             groups: vec![SavedGroup {
@@ -335,12 +337,15 @@ mod tests {
             }],
             shown: 0,
         };
-        names(&saved).expect("one-line names");
         saved.sessions[0].name = "a\nb".into();
-        assert!(names(&saved).is_err(), "a session's name");
-        saved.sessions[0].name = "a".into();
         saved.groups[0].name = "a\rb".into();
-        assert!(names(&saved).is_err(), "a group's name");
+        let path = std::env::temp_dir().join(format!("ely-saved-{}.json", std::process::id()));
+        std::fs::write(&path, serde_json::to_string(&saved).expect("serializes")).expect("written");
+        let read = load(&path).expect("reads").expect("kept");
+        std::fs::remove_file(&path).expect("removed");
+        assert_eq!(read.sessions.len(), 1, "every session");
+        assert_eq!(read.sessions[0].name, "a b");
+        assert_eq!(read.groups[0].name, "a b");
     }
 
     #[test]

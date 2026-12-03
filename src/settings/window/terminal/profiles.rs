@@ -107,7 +107,7 @@ impl SettingsWindow {
                 });
             let folder = PathInput::new(("profile-folder", at), &fields.folder)
                 .directories()
-                .on_choose(chosen(fields.folder.clone()));
+                .on_choose(chosen(this.clone(), fields.folder.clone()));
             let refused = fields.refused.clone();
             let control = div()
                 .w(cx.theme().prose_width())
@@ -130,15 +130,30 @@ impl SettingsWindow {
     }
 }
 
-/// Browse's pick into the field, which saves it; one not in UTF-8 or holding a line break stays out, logged.
-fn chosen(input: Entity<TextInput>) -> impl Fn(PathBuf, &mut Window, &mut App) + 'static {
-    move |path, _, cx| match path.to_str() {
-        Some(folder) => match crate::settings::one_line("a profile's folder", folder) {
-            Ok(()) => input.update(cx, |input, cx| input.set_text(folder, cx)),
-            Err(why) => log::error!("settings: {why}"),
-        },
-        None => log::error!("settings: {} is not in UTF-8", path.display()),
+/// Browse's pick into the field, which saves it; one `verdict` refuses stays out, its row saying why.
+fn chosen(
+    this: Entity<SettingsWindow>,
+    input: Entity<TextInput>,
+) -> impl Fn(PathBuf, &mut Window, &mut App) + 'static {
+    move |path, _, cx| match verdict(&path) {
+        Ok(folder) => input.update(cx, |input, cx| input.set_text(folder, cx)),
+        Err(why) => {
+            log::error!("settings: {why}");
+            this.update(cx, |this, cx| {
+                let row = this.profiles.iter_mut().find(|row| row.folder == input);
+                row.expect("the picker's row shows").refused = Some(why.into());
+                cx.notify();
+            });
+        }
     }
+}
+
+/// The folder a pick names, unless it is not in UTF-8 or holds a line break.
+fn verdict(path: &std::path::Path) -> Result<&str, String> {
+    let folder = (path.to_str())
+        .ok_or_else(|| format!("a profile's folder is {}, not in UTF-8", path.display()))?;
+    crate::settings::one_line("a profile's folder", folder).map_err(|why| why.to_string())?;
+    Ok(folder)
 }
 
 /// A profile of the login shell, named after the first number free.
@@ -171,5 +186,26 @@ fn remove(this: &Entity<SettingsWindow>, at: usize, window: &mut Window, cx: &mu
         settings.profiles.remove(at);
     }) {
         this.update(cx, |this, cx| this.profiles = fields(window, cx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    #[test]
+    fn a_pick_holding_a_line_break_is_refused() {
+        assert_eq!(super::verdict(Path::new("/tmp/a b")), Ok("/tmp/a b"));
+        let why = super::verdict(Path::new("/tmp/a\nb")).expect_err("a line break");
+        assert!(why.contains("line break"), "{why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pick_not_in_utf8_is_refused() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let path = Path::new(OsStr::from_bytes(b"/tmp/\xff"));
+        let why = super::verdict(path).expect_err("no UTF-8");
+        assert!(why.contains("UTF-8"), "{why}");
     }
 }

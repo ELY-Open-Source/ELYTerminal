@@ -41,11 +41,11 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Args> {
             let named = named.into_string().map_err(|named| {
                 anyhow::anyhow!("app: -T's {} is not UTF-8", named.to_string_lossy())
             })?;
+            crate::settings::one_line("-T's title", &named)
+                .map_err(|why| anyhow::anyhow!("app: {why}; {USAGE}"))?;
             // Trimmed as a rename trims a session's name; a blank one names nothing.
             let named = named.trim().to_string();
             anyhow::ensure!(!named.is_empty(), "app: -T's title is blank; {USAGE}");
-            crate::settings::one_line("-T's title", &named)
-                .map_err(|why| anyhow::anyhow!("app: {why}; {USAGE}"))?;
             log::info!("app: the first session is named {named:?}, as asked");
             title = Some(named);
             continue;
@@ -243,7 +243,7 @@ mod tests {
         for blank in ["", " "] {
             assert!(parse(args(&["-T", blank])).is_err(), "{blank:?}");
         }
-        for broken in ["a\nb", "a\rb"] {
+        for broken in ["a\nb", "a\rb", "\nMonitor\r"] {
             let error = parse(args(&["-T", broken])).expect_err(broken).to_string();
             assert!(error.contains("line break"), "{error}");
         }
