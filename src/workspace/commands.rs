@@ -165,9 +165,9 @@ impl Workspace {
         let shortcuts = &SettingsStore::get(cx).shortcuts;
         let all = keymap::commands();
         let (closer, this) = (cx.entity(), cx.entity());
-        let mut palette = CommandPalette::new("commands", move |_, cx| {
+        let mut palette = CommandPalette::new("commands", move |window, cx| {
             closer.update(cx, |this, cx| {
-                this.close_palette(super::switch::Palette::Commands, cx)
+                this.close_palette(super::switch::Palette::Commands, window, cx)
             })
         });
         for group in all.chunk_by(|a, b| a.group == b.group) {

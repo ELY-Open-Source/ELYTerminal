@@ -9,7 +9,7 @@ use ely_gpui_component::{
     typography::Caption,
 };
 use gpui::{
-    Action, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, StyleRefinement, Styled, Subscription, Task, Window, actions, div,
     prelude::FluentBuilder,
 };
@@ -246,8 +246,8 @@ impl Workspace {
             pane.terminal
                 .update(cx, |view, _| view.set_front(true, window));
         }
-        window.focus(&session.terminal().focus_handle(cx), cx);
         self.active = index;
+        self.hand_keys(window, cx);
         self.show_folder(cx);
         log::debug!("app: session {} shown", index + 1);
         self.retitle(window);

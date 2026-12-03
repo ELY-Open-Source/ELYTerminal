@@ -2,8 +2,8 @@
 
 use ely_gpui_component::{forms::Choice, navigation::QuickSwitcher};
 use gpui::{
-    Context, Div, FocusHandle, InteractiveElement, IntoElement, ParentElement, SharedString,
-    Styled, Subscription, Window, div,
+    Context, Div, EntityId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    SharedString, Styled, Subscription, Window, div,
 };
 
 use super::Workspace;
@@ -20,6 +20,10 @@ pub(super) enum Palette {
 /// The open palette, and focus that closes it.
 pub(super) struct Palettes {
     pub(super) open: Option<Palette>,
+    /// The switcher's rows, kept as it opened.
+    rows: Vec<(EntityId, SharedString)>,
+    /// An exit's keys wait for the palette's close.
+    owed: bool,
     focus: [FocusHandle; 2],
     _left: [Subscription; 2],
 }
@@ -33,7 +37,7 @@ impl Palettes {
                 &focus[palette as usize],
                 window,
                 move |this, _, window, cx| {
-                    this.close_palette(palette, cx);
+                    this.close_palette(palette, window, cx);
                     // Focus out runs while drawing, so redraw after it.
                     cx.defer_in(window, |_, window, _| window.refresh());
                 },
@@ -41,6 +45,8 @@ impl Palettes {
         });
         Self {
             open: None,
+            rows: Vec::new(),
+            owed: false,
             focus,
             _left: left,
         }
@@ -53,38 +59,84 @@ impl Palettes {
     }
 }
 
+/// `rows` from `active` on, round the end.
+fn from_shown<T: Clone>(rows: &[T], active: usize) -> Vec<T> {
+    let (before, after) = rows.split_at(active.min(rows.len()));
+    [after, before].concat()
+}
+
+/// A kept row's place among `live` now, or a cross.
+fn note<T: PartialEq>(id: &T, live: &[T]) -> String {
+    match live.iter().position(|live| live == id) {
+        Some(at) => (at + 1).to_string(),
+        None => "×".to_string(),
+    }
+}
+
 impl Workspace {
     /// Opens `palette`, closing the other.
     pub(super) fn open_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
+        if self.palette.open == Some(palette) {
+            return;
+        }
         log::info!("app: the {palette:?} palette opens");
         self.palette.open = Some(palette);
+        // Rows kept, so none shifts under the highlight.
+        self.palette.rows = match palette {
+            Palette::Commands => Vec::new(),
+            Palette::Sessions => {
+                let rows: Vec<_> = (self.sessions.iter())
+                    .map(|session| (session.id, SharedString::from(session.named().to_string())))
+                    .collect();
+                from_shown(&rows, self.active)
+            }
+        };
         cx.notify();
     }
 
     /// Closes `palette` if it is the open one.
-    pub(super) fn close_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
-        if self.palette.open == Some(palette) {
-            log::info!("app: a palette closes");
-            self.palette.open = None;
-            cx.notify();
+    pub(super) fn close_palette(
+        &mut self,
+        palette: Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.palette.open != Some(palette) {
+            return;
+        }
+        log::info!("app: a palette closes");
+        self.palette.open = None;
+        self.palette.rows.clear();
+        if std::mem::take(&mut self.palette.owed) {
+            self.hand_keys(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Gives the shown terminal the keys, after an open palette.
+    pub(super) fn hand_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.open.is_some() {
+            log::info!("app: the open palette keeps the keys until it closes");
+            self.palette.owed = true;
+        } else if let Some(session) = self.sessions.get(self.active) {
+            let focus = gpui::Focusable::focus_handle(session.terminal(), cx);
+            window.focus(&focus, cx);
         }
     }
 
-    /// The switcher: the shown session first, then row order.
+    /// The switcher over the rows kept as it opened.
     pub(super) fn switcher(&self, cx: &mut Context<Self>) -> Option<QuickSwitcher> {
         if self.palette.open != Some(Palette::Sessions) {
             return None;
         }
-        let count = self.sessions.len();
-        let items = (0..count).map(|step| {
-            let at = (self.active + step) % count;
-            let session = &self.sessions[at];
-            let id = session.id.to_string();
-            Choice::new(id, session.named().to_string()).note((at + 1).to_string())
-        });
+        let live: Vec<EntityId> = self.sessions.iter().map(|session| session.id).collect();
+        let items = (self.palette.rows.iter())
+            .map(|(id, name)| Choice::new(id.to_string(), name.clone()).note(note(id, &live)));
         let (closer, this) = (cx.entity(), cx.entity());
-        let switcher = QuickSwitcher::new("switch-session", items, move |_, cx| {
-            closer.update(cx, |this, cx| this.close_palette(Palette::Sessions, cx))
+        let switcher = QuickSwitcher::new("switch-session", items, move |window, cx| {
+            closer.update(cx, |this, cx| {
+                this.close_palette(Palette::Sessions, window, cx)
+            })
         });
         Some(switcher.on_switch(move |id: &SharedString, window, cx| {
             this.update(cx, |this, cx| {
@@ -96,5 +148,27 @@ impl Workspace {
                 this.select(at, window, cx);
             })
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_start_at_the_shown_session_and_wrap() {
+        assert_eq!(from_shown(&[1, 2, 3, 4], 2), [3, 4, 1, 2]);
+        assert_eq!(from_shown(&[1, 2, 3], 0), [1, 2, 3]);
+        assert_eq!(from_shown(&[1], 0), [1]);
+    }
+
+    #[test]
+    fn a_kept_row_holds_its_place_when_a_session_exits() {
+        let kept = from_shown(&["a", "b", "c", "d"], 1);
+        // "c" exits: the rows stay, only its note changes.
+        let live = ["a", "b", "d"];
+        let notes: Vec<_> = kept.iter().map(|id| note(id, &live)).collect();
+        assert_eq!(kept, ["b", "c", "d", "a"]);
+        assert_eq!(notes, ["2", "×", "3", "1"]);
     }
 }
