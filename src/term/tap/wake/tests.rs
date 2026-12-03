@@ -143,13 +143,19 @@ fn a_program_writing_in_pieces_past_the_ask_s_quiet_is_not_cancelled() {
     read(&mut tapped).expect("an open title");
     wake.ask(1);
     std::thread::sleep(QUIET / 2);
+    let last = std::time::Instant::now();
     assert_eq!(read(&mut tapped).as_deref(), Some(&b"b"[..]));
     // Past the ask's quiet, within the last byte's.
     std::thread::sleep(QUIET * 5 / 8);
-    assert_eq!(read(&mut tapped), None, "the title goes on");
-    assert!(wake.pending());
-    std::thread::sleep(QUIET / 2);
-    let cancelled = read(&mut tapped).expect("a cancel and the reset");
+    let mut cancelled = read(&mut tapped);
+    // A slow scheduler may pass the last byte's quiet.
+    if last.elapsed() < QUIET {
+        assert_eq!(cancelled, None, "the title goes on");
+        assert!(wake.pending());
+        std::thread::sleep(QUIET / 2);
+        cancelled = read(&mut tapped);
+    }
+    let cancelled = cancelled.expect("a cancel and the reset");
     assert_eq!(cancelled, [&[CAN][..], RESET].concat());
     assert!(!wake.pending());
 }

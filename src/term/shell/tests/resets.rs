@@ -138,7 +138,10 @@ fn a_shell_that_exports_every_variable_hands_no_child_its_token() {
             "bash" => bash_ended(bash_ps0("bash"), 0),
             _ => ended(0).to_vec(),
         };
-        run.ends("echo ELY-$(env | grep -c ';ely=')-HELD", &marks);
+        run.ends(
+            "echo ELY-$(env | grep -c -e ';ely=' -e '^ELY_MARK=')-HELD",
+            &marks,
+        );
         assert!(run.shows("ELY-0-HELD"), "{shell}:\n{}", run.screen());
         run.ends("echo ELY-$(env | grep -c '^_ely_ran=')-SET", &marks);
         assert!(
