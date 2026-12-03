@@ -65,6 +65,11 @@ fn from_shown<T: Clone>(rows: &[T], active: usize) -> Vec<T> {
     [after, before].concat()
 }
 
+/// Whether owed keys go to the terminal: not when focus left for another.
+fn owed(owed: bool, elsewhere: bool) -> bool {
+    owed && !elsewhere
+}
+
 /// A kept row's place among `live` now, or a cross.
 fn note<T: PartialEq>(id: &T, live: &[T]) -> String {
     match live.iter().position(|live| live == id) {
@@ -107,8 +112,12 @@ impl Workspace {
         log::info!("app: a palette closes");
         self.palette.open = None;
         self.palette.rows.clear();
-        if std::mem::take(&mut self.palette.owed) {
+        let held = &self.palette.focus[palette as usize];
+        let elsewhere = window.focused(cx).is_some() && !held.contains_focused(window, cx);
+        if owed(std::mem::take(&mut self.palette.owed), elsewhere) {
             self.hand_keys(window, cx);
+        } else if elsewhere {
+            log::info!("app: the keys stay where the palette's focus went");
         }
         cx.notify();
     }
@@ -170,5 +179,12 @@ mod tests {
         let notes: Vec<_> = kept.iter().map(|id| note(id, &live)).collect();
         assert_eq!(kept, ["b", "c", "d", "a"]);
         assert_eq!(notes, ["2", "×", "3", "1"]);
+    }
+
+    #[test]
+    fn owed_keys_stay_with_a_dialog_the_focus_went_to() {
+        assert!(owed(true, false), "focus inside the palette or nowhere");
+        assert!(!owed(true, true), "a quit's dialog took the focus");
+        assert!(!owed(false, false), "nothing owed");
     }
 }
