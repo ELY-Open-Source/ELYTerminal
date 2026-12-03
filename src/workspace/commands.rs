@@ -48,7 +48,7 @@ impl Workspace {
             .flex_col()
             .size_full()
             .child(rows)
-            // A line, not the foot's border, so the foot's clip is its bounds.
+            // A line above the foot, so its clip is its bounds.
             .child(
                 div()
                     .flex_shrink_0()
@@ -98,6 +98,19 @@ impl Workspace {
             .child(self.commands_button(cx))
             .children(buttons)
             .children(snippets)
+            .child(self.foot_ruler())
+    }
+
+    /// Notes the foot's scroll each frame draws, so keys run only what shows.
+    fn foot_ruler(&self) -> impl gpui::IntoElement {
+        let (scroll, drawn) = (self.foot_scroll.clone(), self.foot_drawn.clone());
+        let note = move |_, _, _: &mut Window, _: &mut App| {
+            let now = scroll.offset();
+            if drawn.replace(Some(now)) != Some(now) {
+                log::debug!("app: the foot shows its scroll at {:?}", now.y);
+            }
+        };
+        gpui::canvas(|_, _, _| (), note).absolute().size_0()
     }
 
     /// A button per snippet, the foot's children from `first` on.
@@ -107,26 +120,25 @@ impl Workspace {
         let button = |(index, snippet): (usize, crate::settings::Snippet)| {
             let this = this.clone();
             let scroll = self.foot_scroll.clone();
-            let pending = self.foot_pending.clone();
+            let drawn = self.foot_drawn.clone();
             let id = gpui::ElementId::Name(format!("snippet {}", snippet.name).into());
             Button::new(id, snippet.name.clone())
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
                 .on_click(move |event, window, cx| {
-                    // A key runs only a snippet shown in view.
+                    // A key runs only a snippet the last frame showed whole.
                     if let ClickEvent::Keyboard(key) = event {
-                        // No key runs a snippet while any scroll waits for its frame.
-                        if pending.get().is_some() {
-                            return log::info!("app: snippet {} waits for a scroll", snippet.name);
+                        if drawn.get() != Some(scroll.offset()) {
+                            window.refresh();
+                            return log::info!(
+                                "app: snippet {} waits for its scroll",
+                                snippet.name
+                            );
                         }
                         if !inside(scroll.bounds(), key.bounds, window.scale_factor()) {
                             scroll.scroll_to_item(first + index);
-                            pending.set(Some(first + index));
-                            let shown = pending.clone();
-                            // Cleared once a frame drawn after the scroll shows.
-                            window.on_next_frame(move |_, _| shown.set(None));
                             window.refresh();
-                            return log::info!("app: snippet {} scrolled into view", snippet.name);
+                            return log::info!("app: snippet {} asks to scroll", snippet.name);
                         }
                     }
                     let workspace = this.read(cx);
