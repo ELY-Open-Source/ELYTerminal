@@ -48,6 +48,13 @@ impl Workspace {
             .flex_col()
             .size_full()
             .child(rows)
+            // A line, not the foot's border, so the foot's clip is its bounds.
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .h(gpui::px(1.))
+                    .bg(cx.theme().colors.border),
+            )
             .child(self.foot(cx))
     }
 
@@ -88,8 +95,6 @@ impl Workspace {
             .flex_wrap()
             .gap_1()
             .p_2()
-            .border_t_1()
-            .border_color(cx.theme().colors.border)
             .child(self.commands_button(cx))
             .children(buttons)
             .children(snippets)
@@ -110,8 +115,9 @@ impl Workspace {
                 .on_click(move |event, window, cx| {
                     // A key runs only a snippet shown in view.
                     if let ClickEvent::Keyboard(key) = event {
-                        if pending.get() == Some(first + index) {
-                            return log::info!("app: snippet {} is still scrolling", snippet.name);
+                        // No key runs a snippet while any scroll waits for its frame.
+                        if pending.get().is_some() {
+                            return log::info!("app: snippet {} waits for a scroll", snippet.name);
                         }
                         if !inside(scroll.bounds(), key.bounds, window.scale_factor()) {
                             scroll.scroll_to_item(first + index);
