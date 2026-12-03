@@ -61,6 +61,13 @@ pub(crate) fn ours(body: &[u8]) -> bool {
         .any(|option| option == b"aid=elyterminal")
 }
 
+/// The session's token its shell's marks carry, `ely=TOKEN`.
+pub(crate) fn token(body: &[u8]) -> Option<&[u8]> {
+    body.split(|&byte| byte == b';')
+        .skip(1)
+        .find_map(|option| option.strip_prefix(b"ely="))
+}
+
 /// Whether an A or N body names our integration, `aid=elyterminal`.
 pub(crate) fn named(body: &[u8]) -> bool {
     matches!(body.first(), Some(b'A' | b'N')) && ours(body)
@@ -116,6 +123,18 @@ mod tests {
         assert!(!named(b"A;aid=42"));
         assert!(!named(b"A;aid=elyterminals"));
         assert!(!named(b"D;0;aid=elyterminal"));
+    }
+
+    #[test]
+    fn a_command_s_mark_carries_its_session_s_token() {
+        assert_eq!(token(b"C;aid=elyterminal;ely=ab12"), Some(&b"ab12"[..]));
+        assert_eq!(token(b"D;0;aid=elyterminal;ely=ab12"), Some(&b"ab12"[..]));
+        assert_eq!(token(b"D;0;aid=elyterminal"), None);
+        assert_eq!(token(b"ely=ab12"), None);
+        assert_eq!(
+            read(b"D;3;aid=elyterminal;ely=ab12"),
+            Some(Mark::Done(Some(3)))
+        );
     }
 
     #[test]

@@ -26,10 +26,31 @@ pub(super) fn held(
             (Holder::Shell, None)
         }
         Mark::Prompt(click) => (prompter(click, holder(), pid, shell.named, prompts), None),
-        // The command may hold the terminal by the time the tap reads its C, so any C counts.
+        // The token names the shell's own C, whoever holds.
+        Mark::Output if shell.owns(body) => {
+            shell.open = true;
+            (Holder::Unknown, None)
+        }
+        // An unnamed shell's command may hold already: any C counts.
         Mark::Output => {
             shell.ran = true;
+            shell.spent.clear();
+            shell.open |= shell.token.is_none();
             (Holder::Unknown, None)
+        }
+        // The shell's own D ends its own C alone.
+        Mark::Done(_) if shell.owns(body) => {
+            shell.ran = false;
+            (Holder::Shell, Some(std::mem::take(&mut shell.open)))
+        }
+        // Another session's token is never this shell's.
+        Mark::Done(_) if marks::token(body).is_some() => {
+            let holder = match holder() {
+                Some(group) if u32::try_from(group) != Ok(pid) => Holder::Group(group),
+                _ => Holder::Unknown,
+            };
+            log::debug!("pty {pid}: a D of another session's token, held by {holder:?}");
+            (holder, Some(false))
         }
         Mark::Done(_) => {
             let ours = marks::ours(body);
@@ -243,8 +264,23 @@ pub(super) struct Shell {
     pub named: bool,
     /// The session started one, its program read at the start.
     pub started: bool,
-    /// A C came, whose command the shell's D ends.
+    /// A C came since the session's shell's D.
     pub ran: bool,
+    /// Groups whose D came since the last C.
+    pub spent: Vec<i32>,
+    /// The session's shell's command is open.
+    pub open: bool,
+    /// What the shell's integration writes on its marks.
+    pub token: Option<Vec<u8>>,
+}
+
+impl Shell {
+    /// Whether a mark's body carries the session's token.
+    fn owns(&self, body: &[u8]) -> bool {
+        self.token
+            .as_deref()
+            .is_some_and(|token| marks::token(body) == Some(token))
+    }
 }
 
 /// A D's holder, the session's own read by `own` with whether it is ours, and whether it ends a command a C started.
@@ -256,19 +292,32 @@ fn ender(
     own: &dyn Fn(bool) -> bool,
     prompts: &dyn Fn(Option<i32>, Click) -> bool,
 ) -> (Holder, bool) {
-    let holder = match group {
-        Some(group) if u32::try_from(group) != Ok(pid) && ours => Holder::Group(group),
-        Some(group) if u32::try_from(group) != Ok(pid) => {
-            prompter(Click::Arrows, Some(group), pid, shell.named, prompts)
-        }
+    let (holder, nested) = match group {
+        Some(group) if u32::try_from(group) != Ok(pid) && ours => (Holder::Group(group), true),
+        Some(group) if u32::try_from(group) != Ok(pid) => (
+            prompter(Click::Arrows, Some(group), pid, shell.named, prompts),
+            true,
+        ),
         // A program's under a shell that names its own, as PowerShell's group holds both.
-        _ if !ours && shell.named => Holder::Unknown,
-        _ if shell.started && own(ours) => Holder::Shell,
-        _ => Holder::Unknown,
+        _ if !ours && shell.named => (Holder::Unknown, false),
+        _ if shell.started && own(ours) => (Holder::Shell, false),
+        _ => (Holder::Unknown, false),
     };
+    if holder != Holder::Shell {
+        return (holder, false);
+    }
+    // Each nested shell ends its own command once.
+    if nested || shell.token.is_some() {
+        let level = group.filter(|_| nested).unwrap_or(pid as i32);
+        let ends = shell.ran && !shell.spent.contains(&level);
+        if ends {
+            shell.spent.push(level);
+        }
+        return (holder, ends);
+    }
     // A D at a prompt, a background job's, ends no command.
-    let ends = holder == Holder::Shell && std::mem::take(&mut shell.ran);
-    (holder, ends)
+    shell.ran = false;
+    (holder, std::mem::take(&mut shell.open))
 }
 
 /// An unnamed prompt's holder, by its click and `group`, or none.

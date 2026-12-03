@@ -5,6 +5,9 @@ if [[ -n "${ELY_ZSH_ZDOTDIR+set}" ]]; then
 else
   builtin unset ZDOTDIR
 fi
+# The session's token, an array: no child inherits one.
+_ely_token=("${ELY_MARK:+;ely=$ELY_MARK}")
+builtin unset ELY_MARK
 [[ -r "${ZDOTDIR:-$HOME}/.zshenv" ]] && builtin source "${ZDOTDIR:-$HOME}/.zshenv"
 if [[ -o interactive ]]; then
   _ely_ran=
@@ -14,7 +17,7 @@ if [[ -o interactive ]]; then
     # The user's options may not bend the script.
     builtin setopt local_options unset no_ksh_arrays no_sh_word_split no_err_return no_err_exit
     if [[ -n $_ely_ran ]]; then
-      builtin printf '\e]133;D;%s;aid=elyterminal\a' $ret
+      builtin printf '\e]133;D;%s;aid=elyterminal%s\a' $ret "${_ely_token-}"
       _ely_ran=
     fi
     if [[ -n ${ELY_WSL-} ]]; then
@@ -68,7 +71,7 @@ if [[ -o interactive ]]; then
   }
   _ely_preexec() {
     _ely_ran=1
-    builtin printf '\e]133;C;aid=elyterminal\a\e]2;%s\a' "${1//[[:cntrl:]]/}"
+    builtin printf '\e]133;C;aid=elyterminal%s\a\e]2;%s\a' "${_ely_token-}" "${1//[[:cntrl:]]/}"
   }
   builtin autoload -Uz add-zsh-hook
   add-zsh-hook precmd _ely_precmd

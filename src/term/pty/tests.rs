@@ -71,7 +71,7 @@ fn run(script: &str, size: (usize, usize)) -> Ran {
                 PtyEvent::Term(Event::ChildExit(status)) => success = status.success(),
                 PtyEvent::Term(Event::PtyWrite(reply)) => pty.write(reply.into_bytes()),
                 PtyEvent::Term(Event::Exit) => break,
-                PtyEvent::Term(_) | PtyEvent::Mouse(_) | PtyEvent::ModesReset => {}
+                PtyEvent::Term(_) | PtyEvent::Mouse(_) => {}
             }
         }
         (folders, marks, statuses, asks, said, success)

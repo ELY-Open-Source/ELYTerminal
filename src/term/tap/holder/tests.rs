@@ -95,6 +95,130 @@ fn a_command_end_resets_only_after_a_c_where_the_session_s_shell_ends_it() {
     );
 }
 
+/// A shell whose integration writes the token `ab12`.
+fn tokened() -> Shell {
+    Shell {
+        started: true,
+        named: true,
+        token: Some(b"ab12".to_vec()),
+        ..Shell::default()
+    }
+}
+
+/// Reads `body` as a mark while `group` holds.
+fn hear(body: &[u8], group: i32, shell: &mut Shell, nested: bool) -> (Holder, Option<bool>) {
+    let mark = marks::read(&body[4..]).expect("a mark");
+    let lone = move |_: Option<i32>, _: Click| nested;
+    let reads: Reads = (&|| Some(group), &lone, &|_| true);
+    held(mark, body, 10, shell, reads)
+}
+
+const C: &[u8] = b"133;C;aid=elyterminal;ely=ab12";
+const D: &[u8] = b"133;D;0;aid=elyterminal;ely=ab12";
+
+#[test]
+fn the_shell_s_own_d_read_after_the_next_command_took_the_terminal_resets() {
+    let mut shell = tokened();
+    hear(C, 10, &mut shell, false);
+    // The second command's group holds the terminal by now.
+    assert_eq!(hear(D, 30, &mut shell, false), (Holder::Shell, Some(true)));
+    hear(C, 30, &mut shell, false);
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(true)));
+    // A prompt drawn again ends no command.
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(false)));
+    // Another session's token, relayed over ssh, is another group's.
+    hear(C, 10, &mut shell, false);
+    let far = b"133;D;0;aid=elyterminal;ely=cd34";
+    let group = (Holder::Group(20), Some(false));
+    assert_eq!(hear(far, 20, &mut shell, false), group);
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(true)));
+}
+
+#[test]
+fn another_session_s_d_read_after_ssh_left_is_not_the_shell_s() {
+    let far = (
+        &b"133;C;aid=elyterminal;ely=cd34"[..],
+        &b"133;D;0;aid=elyterminal;ely=cd34"[..],
+    );
+    let stray = (Holder::Unknown, Some(false));
+    // ssh left before the tap read its remote D.
+    let mut shell = tokened();
+    hear(C, 10, &mut shell, false);
+    hear(far.0, 20, &mut shell, false);
+    assert_eq!(hear(far.1, 10, &mut shell, false), stray);
+    assert!(shell.ran && shell.open, "the stray D spent nothing");
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(true)));
+    // A shell without a token takes no tokened D either.
+    let mut fish = Shell {
+        started: true,
+        ..Shell::default()
+    };
+    hear(b"133;C", 10, &mut fish, false);
+    hear(far.0, 20, &mut fish, false);
+    assert_eq!(hear(far.1, 10, &mut fish, false), stray);
+    let ends = (Holder::Shell, Some(true));
+    assert_eq!(hear(b"133;D;0", 10, &mut fish, false), ends);
+}
+
+#[test]
+fn each_nested_shell_ends_its_own_command_once() {
+    // zsh runs fish 20, whose line runs fish 30.
+    let mut shell = tokened();
+    let ends = (Holder::Shell, Some(true));
+    let none = (Holder::Shell, Some(false));
+    hear(C, 10, &mut shell, false);
+    hear(b"133;C", 20, &mut shell, true);
+    hear(b"133;C", 30, &mut shell, true);
+    assert_eq!(hear(b"133;D;0", 30, &mut shell, true), ends);
+    // A background job's D at the inner prompt ends nothing.
+    assert_eq!(hear(b"133;D;0", 30, &mut shell, true), none);
+    assert_eq!(hear(b"133;D;0", 20, &mut shell, true), ends);
+    assert_eq!(hear(b"133;D;0", 20, &mut shell, true), none);
+    assert_eq!(hear(D, 10, &mut shell, false), ends);
+    assert_eq!(hear(b"133;D;0", 20, &mut shell, true), none);
+}
+
+#[test]
+fn a_nested_shell_s_d_leaves_the_session_s_own_command_open() {
+    // zsh's line runs fish, whose command ends, then goes on.
+    let mut shell = tokened();
+    hear(C, 10, &mut shell, false);
+    hear(b"133;C", 20, &mut shell, true);
+    assert_eq!(
+        hear(b"133;D;0", 20, &mut shell, true),
+        (Holder::Shell, Some(true))
+    );
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(true)));
+    // An unnamed outer shell keeps its command too.
+    let mut fish = Shell {
+        started: true,
+        ..Shell::default()
+    };
+    hear(b"133;C", 10, &mut fish, false);
+    hear(b"133;C", 20, &mut fish, true);
+    let ends = (Holder::Shell, Some(true));
+    assert_eq!(hear(b"133;D;0", 20, &mut fish, true), ends);
+    assert_eq!(hear(b"133;D;0", 10, &mut fish, false), ends);
+    // A background job's D at either prompt ends nothing.
+    let none = (Holder::Shell, Some(false));
+    assert_eq!(hear(b"133;D;0", 10, &mut fish, false), none);
+    assert_eq!(hear(b"133;D;0", 20, &mut fish, true), none);
+}
+
+#[test]
+fn a_program_s_c_opens_no_command_for_a_shell_that_marks_no_start() {
+    // macOS's bash 3.2 sends its D alone.
+    let mut shell = tokened();
+    assert_eq!(
+        hear(b"133;C", 20, &mut shell, false),
+        (Holder::Unknown, None)
+    );
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(false)));
+    // A program that names its C forges no token.
+    hear(b"133;C;aid=elyterminal", 20, &mut shell, false);
+    assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(false)));
+}
+
 #[test]
 fn the_one_leaf_under_the_session_s_shell_is_the_nested_one() {
     let process = |pid: u32, of: u32, name: &str| (pid, of, name.to_string());

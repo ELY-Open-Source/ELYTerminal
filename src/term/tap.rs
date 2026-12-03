@@ -1,4 +1,4 @@
-use std::{io, path::PathBuf, sync::Arc};
+use std::{io, path::PathBuf, sync::Arc, time::Instant};
 
 use alacritty_terminal::{
     event::{OnResize, WindowSize},
@@ -40,8 +40,8 @@ pub(crate) struct Tapped<P> {
     wake: Arc<Wake>,
     /// What the parser holds that the scanners do not, which a reset would split.
     edge: Edge,
-    /// A reset went to the parser, which the next read reports.
-    landed: bool,
+    /// When the program last wrote.
+    spoke: Instant,
     last: Option<PathBuf>,
     /// What the session's shell is known to do.
     shell: Shell,
@@ -63,7 +63,7 @@ impl<P> Tapped<P> {
             pid,
             wake,
             edge: Edge::default(),
-            landed: false,
+            spoke: Instant::now(),
             last: None,
             shell: Shell::default(),
             #[cfg(windows)]
@@ -80,9 +80,10 @@ impl<P> Tapped<P> {
         self
     }
 
-    /// Marks that the session started an interactive shell, whose command ends reset.
-    pub fn started(mut self, shell: bool) -> Self {
+    /// The session's shell, started or not, and its token.
+    pub fn started(mut self, (shell, token): (bool, Option<&str>)) -> Self {
         self.shell.started = shell;
+        self.shell.token = token.map(|token| token.as_bytes().to_vec());
         self
     }
 }
@@ -119,6 +120,7 @@ impl<P: EventedReadWrite> Tapped<P> {
             match io::Read::read(self.inner.reader(), &mut buf[count..]) {
                 Ok(0) => return Ok((count, true)),
                 Ok(got) => count += got,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if count == 0 => return Err(error),
                 // The error comes again at the next read.
                 Err(_) => return Ok((count, true)),
