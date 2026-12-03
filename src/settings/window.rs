@@ -231,7 +231,7 @@ impl SettingsWindow {
         })
     }
 
-    /// Saves Browse's pick as typed; refuses one not in UTF-8.
+    /// Saves Browse's pick as typed; refuses one not in UTF-8 or holding a line break.
     pub(super) fn chosen(&mut self, field: &'static str, path: PathBuf, cx: &mut Context<Self>) {
         let (input, refused) = match field {
             "shell" => (self.shell.clone(), &mut self.refused),
@@ -248,6 +248,14 @@ impl SettingsWindow {
             *refused = Some(why.into());
             return cx.notify();
         };
+        if text.contains(['\n', '\r']) {
+            let why = format!(
+                "{field} is {text:?}, with a line break, which a one-line field cannot show"
+            );
+            log::error!("settings: {why}");
+            *refused = Some(why.into());
+            return cx.notify();
+        }
         input.update(cx, |input, cx| input.set_text(text, cx));
     }
 
