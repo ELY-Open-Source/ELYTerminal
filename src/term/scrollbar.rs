@@ -78,17 +78,17 @@ fn thumb(span: Span, height: Pixels, min_thumb: Pixels) -> (Pixels, Pixels) {
 }
 
 thread_local! {
-    /// Whether the pointer left the window; outlives each bar.
-    static LEFT: Cell<bool> = const { Cell::new(false) };
+    /// Whether the pointer is out; true until a move.
+    static LEFT: Cell<bool> = const { Cell::new(true) };
 }
 
-/// Whether the thumb draws wide: held, or pointed at in the window.
+/// Wide while held, or pointed at inside the window.
 fn wide(held: bool, pointed: bool, left: bool, windows: bool, hovered: bool) -> bool {
     // Windows sends no exit, so its window's hover stands in.
     held || (pointed && !left && (!windows || hovered))
 }
 
-/// Whether this frame's bar holds the pointer; keyboard modality hides hover.
+/// Whether this frame's bar holds the pointer; keys hide hover.
 fn over(hitbox: &Hitbox, window: &Window) -> bool {
     if window.last_input_was_keyboard() {
         hitbox.should_handle_scroll(window)
@@ -97,7 +97,7 @@ fn over(hitbox: &Hitbox, window: &Window) -> bool {
     }
 }
 
-/// Follows the pointer into and out of the window, whether a bar draws or not.
+/// Follows the pointer into and out of the window.
 pub(super) fn watch(view: EntityId) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -316,27 +316,29 @@ mod tests {
 
     #[test]
     fn the_thumb_is_wide_held_or_pointed_at_in_the_window() {
-        for windows in [false, true] {
-            for hovered in [false, true] {
-                for left in [false, true] {
-                    assert!(wide(true, false, left, windows, hovered), "held, wherever");
-                    assert!(!wide(false, false, left, windows, hovered), "off the track");
-                }
-                assert!(
-                    !wide(false, true, true, windows, hovered),
-                    "left the window"
-                );
-            }
+        let bools = [false, true];
+        for (held, pointed, left, windows, hovered) in bools.into_iter().flat_map(|a| {
+            bools.into_iter().flat_map(move |b| {
+                bools.into_iter().flat_map(move |c| {
+                    bools
+                        .into_iter()
+                        .flat_map(move |d| bools.into_iter().map(move |e| (a, b, c, d, e)))
+                })
+            })
+        }) {
+            let expected = if held {
+                true
+            } else if !pointed || left {
+                false
+            } else {
+                !windows || hovered
+            };
+            assert_eq!(
+                wide(held, pointed, left, windows, hovered),
+                expected,
+                "held {held}, pointed {pointed}, left {left}, Windows {windows}, hovered {hovered}"
+            );
         }
-        assert!(
-            wide(false, true, false, false, false),
-            "off Windows, no hover asked"
-        );
-        assert!(wide(false, true, false, true, true), "on Windows, hovered");
-        assert!(
-            !wide(false, true, false, true, false),
-            "on Windows, not hovered"
-        );
     }
 
     #[test]
