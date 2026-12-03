@@ -79,7 +79,7 @@ enum Held {
     Elsewhere,
 }
 
-/// Whether the shown terminal takes keys nothing else holds; `lost` after the focused element left.
+/// Whether the terminal takes stray keys; `lost`: focus left.
 fn takes(palette: bool, held: Held, lost: bool) -> bool {
     !palette
         && match held {
@@ -129,7 +129,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Gives the shown terminal the keys, unless a palette holds them.
+    /// The terminal takes the keys, unless a palette holds them.
     pub(super) fn hand_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.open.is_some() {
             log::info!("app: the open palette keeps the keys until it closes");
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn keys_nothing_holds_go_to_the_shown_terminal() {
-        // A dialog's close gave the focus back to a gone palette.
+        // A dialog's close refocused a gone palette.
         assert!(takes(false, Held::Nowhere, false));
         assert!(takes(false, Held::Nowhere, true));
         // The focused pane exited, and Ely's root took the focus.
@@ -224,9 +224,9 @@ mod tests {
 
     #[test]
     fn keys_an_element_holds_stay_there() {
-        // A press on the chrome left the focus on the root.
+        // A press on the chrome left focus on the root.
         assert!(!takes(false, Held::Root, false));
-        // A dialog or a field: an exit takes nothing from it.
+        // A dialog or field keeps its focus.
         assert!(!takes(false, Held::Elsewhere, false));
         assert!(!takes(false, Held::Elsewhere, true));
     }

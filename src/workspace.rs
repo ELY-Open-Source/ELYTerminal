@@ -235,7 +235,7 @@ impl Workspace {
         }
     }
 
-    /// Shows session `index`, clears its bell and its waiting mark; the keys stay where they are.
+    /// Shows session `index` and clears its marks; keys stay.
     fn show(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index != self.active
             && let Some(hidden) = self.sessions.get(self.active)
