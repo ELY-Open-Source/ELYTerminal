@@ -59,7 +59,7 @@ pub(super) fn add_card(this: &Entity<SettingsWindow>, cx: &App) -> impl IntoElem
                 name: text(cx, "et.custom.name_of", &[("number", &number)]).to_string(),
                 ..made
             };
-            set(
+            let made = set(
                 &this,
                 format!("custom theme {} made", made.id),
                 cx,
@@ -68,6 +68,12 @@ pub(super) fn add_card(this: &Entity<SettingsWindow>, cx: &App) -> impl IntoElem
                     settings.custom_themes.push(made);
                 },
             );
+            if made {
+                this.update(cx, |this, cx| {
+                    this.reveal = true;
+                    cx.notify();
+                });
+            }
         })
 }
 

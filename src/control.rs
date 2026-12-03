@@ -35,7 +35,7 @@ pub const USAGE: &str = "usage: elyterminal ctl sessions
 sessions lists each session: its number, * for the one shown, its title and its folder.
 read prints the last LINES lines SESSION holds, its screen without a count.
 send types TEXT and Enter. key presses each KEY, such as enter, up, ctrl-c or shift-tab.
-ELYTerminal must be running with Settings › Terminal › Command line control on.";
+ELYTerminal must be running with Settings › General › Advanced › Command line control on.";
 
 /// How long a caller may take to ask, and the app to answer.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -356,7 +356,7 @@ fn ask(words: &[String]) -> anyhow::Result<String> {
     let named = match fs::read_to_string(&file) {
         Ok(named) => named,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => bail!(
-            "no door at {}: ELYTerminal is not running, or Settings › Terminal › Command line control is off",
+            "no door at {}: ELYTerminal is not running, or Settings › General › Advanced › Command line control is off",
             file.display()
         ),
         Err(error) => return Err(error).with_context(|| format!("cannot read {}", file.display())),

@@ -1,4 +1,4 @@
-//! Settings › Terminal's snippets.
+//! Settings › General › Advanced: snippets.
 
 use ely_gpui_component::{
     buttons::{Button, ButtonVariant},

@@ -22,8 +22,8 @@ const CURSORS: [(CursorStyle, &str, &str); 4] = [
 ];
 
 impl SettingsWindow {
-    /// Style, blink, glide and a preview that blinks with the terminal.
-    pub(super) fn cursor_section(&self, window: &Window, cx: &Context<Self>) -> SettingsSection {
+    /// The style beside a preview that blinks with the terminal.
+    pub(super) fn cursor_style(&self, window: &Window, cx: &Context<Self>) -> SettingsRow {
         let settings = SettingsStore::get(cx);
         let this = cx.entity();
         let word = |key: &str| text(cx, key, &[]);
@@ -38,8 +38,21 @@ impl SettingsWindow {
         let active = themes::active(settings, window.appearance(), cx);
         let lit = self.lit || !settings.cursor_blink;
         let preview = prompt(settings, &active, lit, cx);
+        let control = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(style)
+            .child(preview);
+        SettingsRow::new(word("et.appearance.style")).control(control)
+    }
+
+    /// Blink and glide.
+    pub(super) fn cursor_motion(&self, cx: &Context<Self>) -> SettingsSection {
+        let settings = SettingsStore::get(cx);
+        let this = cx.entity();
+        let word = |key: &str| text(cx, key, &[]);
         SettingsSection::new(word("et.appearance.cursor"))
-            .row(SettingsRow::new(word("et.appearance.style")).control(style))
             .row(
                 SettingsRow::new(word("et.appearance.blink")).control(switch(
                     &this,
@@ -56,7 +69,6 @@ impl SettingsWindow {
                     |settings, on| settings.cursor_smooth = on,
                 )),
             )
-            .row(SettingsRow::new(word("et.appearance.preview")).control(preview))
     }
 }
 

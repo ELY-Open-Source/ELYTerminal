@@ -23,8 +23,7 @@ use super::{SettingsWindow, choice, set, switch};
 use crate::{
     blur,
     settings::{
-        Backdrop, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, Language, OPACITY, PADDING, Settings,
-        SettingsStore,
+        Backdrop, FONT_SIZE, FONT_WEIGHT, LINE_HEIGHT, OPACITY, PADDING, Settings, SettingsStore,
     },
 };
 
@@ -35,30 +34,15 @@ const BACKDROPS: [(Backdrop, &str, &str); 3] = [
     (Backdrop::MicaAlt, "mica_alt", "et.backdrop.mica_alt"),
 ];
 
-/// Each language, its key, and its own name's key.
-const LANGUAGES: [(Language, &str, &str); 2] = [
-    (Language::English, "en-US", "et.language.english"),
-    (Language::SimplifiedChinese, "zh-CN", "et.language.chinese"),
-];
-
 impl SettingsWindow {
-    /// The language, theme, font, cursor and window rows.
+    /// The theme, the font's family and size, the cursor, the background; the rest under Advanced.
     pub(super) fn appearance(&self, window: &Window, cx: &Context<Self>) -> Div {
         let settings = SettingsStore::get(cx);
         let theme = cx.theme();
         let this = cx.entity();
         let word = |key: &str| text(cx, key, &[]);
-        let language = choice(
-            &this,
-            "language",
-            &LANGUAGES,
-            settings.language,
-            |settings, language| settings.language = language,
-            cx,
-        );
         let [font, size] = self.interface_rows(cx);
-        let language = SettingsSection::new(word("et.appearance.language"))
-            .row(SettingsRow::new(word("et.appearance.interface")).control(language))
+        let interface = SettingsSection::new(word("et.appearance.interface"))
             .row(font)
             .row(size);
         let separate = settings.dark_theme.is_some();
@@ -76,16 +60,23 @@ impl SettingsWindow {
         });
         let light = separate.then(|| word("et.appearance.light"));
         let mut themes = SettingsSection::new(word("et.appearance.theme"))
-            .row(grid(&this, light, false, settings, window, cx))
-            .row(SettingsRow::new(word("et.appearance.separate_dark")).control(dark));
+            .row(grid(&this, light, false, settings, window, cx));
+        // The editor sits under New theme's grid, so a theme made shows its editor in view.
+        if let Some(worn) = &self.editing {
+            for (index, row) in self.custom_editor(worn, cx).into_iter().enumerate() {
+                let anchor = (index == 0).then(|| self.editor_top.clone());
+                themes = themes.row(
+                    div()
+                        .id(("theme-editor", index))
+                        .anchor_scroll(anchor)
+                        .child(row),
+                );
+            }
+        }
+        themes = themes.row(SettingsRow::new(word("et.appearance.separate_dark")).control(dark));
         if separate {
             let dark = Some(word("et.appearance.dark"));
             themes = themes.row(grid(&this, dark, true, settings, window, cx));
-        }
-        if let Some(worn) = &self.editing {
-            for row in self.custom_editor(worn, cx) {
-                themes = themes.row(row);
-            }
         }
         let family = FontPicker::new("font_family", &self.font)
             .selected(settings.font_family.clone())
@@ -114,8 +105,6 @@ impl SettingsWindow {
         let family = div().w(theme.prose_width()).child(family);
         let font = SettingsSection::new(word("et.appearance.font"))
             .row(SettingsRow::new(word("et.appearance.family")).control(family))
-            .row(fallbacks)
-            .row(self.cjk_row(cx))
             .row(
                 SettingsRow::new(word("et.appearance.size")).control(self.number(
                     "font_size",
@@ -125,7 +114,10 @@ impl SettingsWindow {
                     |settings, size| settings.font_size = size,
                     cx,
                 )),
-            )
+            );
+        let glyphs = SettingsSection::new(word("et.appearance.font"))
+            .row(fallbacks)
+            .row(self.cjk_row(cx))
             .row(
                 SettingsRow::new(word("et.appearance.weight")).control(self.number(
                     "font_weight",
@@ -155,7 +147,8 @@ impl SettingsWindow {
                 )),
             )
             .when_some(self.antialias_row(cx), |font, row| font.row(row));
-        let cursor = self.cursor_section(window, cx);
+        let cursor =
+            SettingsSection::new(word("et.appearance.cursor")).row(self.cursor_style(window, cx));
         let opacity = percent(settings.background_opacity);
         let slider = Slider::new("background_opacity", opacity)
             .range(percent(*OPACITY.start()), percent(*OPACITY.end()))
@@ -181,11 +174,14 @@ impl SettingsWindow {
                     .text_size(theme.text_size(TextSize::Sm))
                     .child(format!("{opacity}%")),
             );
-        let mut background = SettingsSection::new(word("et.appearance.window"))
-            .row(SettingsRow::new(word("et.appearance.opacity")).control(opacity));
-        for row in self.picture.rows(&this, settings, cx) {
-            background = background.row(row);
-        }
+        let (image, details) = self.picture.rows(&this, settings, cx);
+        let window_rows = SettingsSection::new(word("et.appearance.window"))
+            .row(SettingsRow::new(word("et.appearance.opacity")).control(opacity))
+            .row(image);
+        let background = details.into_iter().fold(
+            SettingsSection::new(word("et.appearance.window")),
+            SettingsSection::row,
+        );
         let mut background =
             background.row(SettingsRow::new(word("et.appearance.blur")).control(switch(
                 &this,
@@ -270,15 +266,23 @@ impl SettingsWindow {
                     )),
                 );
         }
+        let advanced = div()
+            .flex()
+            .flex_col()
+            .gap_6()
+            .child(interface)
+            .child(glyphs)
+            .child(self.cursor_motion(cx))
+            .child(background);
         div()
             .flex()
             .flex_col()
             .gap_6()
-            .child(language)
             .child(themes)
             .child(font)
             .child(cursor)
-            .child(background)
+            .child(window_rows)
+            .child(self.fold(advanced, cx))
     }
 
     /// An input for each fallback picker and the one that adds a family.

@@ -1,4 +1,4 @@
-//! Settings › Terminal › Shortcuts: each command's keys, a key recorded for one, and its own keys back.
+//! Settings › Shortcuts: each command's keys, a key recorded for one, and its own keys back.
 
 use ely_gpui_component::{
     buttons::{Button, ButtonVariant, IconButton},

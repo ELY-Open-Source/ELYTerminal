@@ -1,4 +1,4 @@
-//! Settings › Terminal's profiles: each a name, a command line and a folder, as Windows Terminal's.
+//! Settings › General › Advanced: profiles, each a name, a command line and a folder, as Windows Terminal's.
 
 use std::path::PathBuf;
 

@@ -8,7 +8,7 @@ Chapters run in build order. `TASKS.md` follows them line by line.
 
 - One window. Sessions on the left, the terminal in the middle, Git or Files on the right.
 - Every setting has a control in the settings window. No setting lives only in a file.
-- Silent: no sound, no bell, no notifications but a session's and a newer release's, below, no telemetry, no tips, no onboarding. The one call out is the update check and the update's download the owner asked for, the check a switch in Settings › Terminal.
+- Silent: no sound, no bell, no notifications but a session's and a newer release's, below, no telemetry, no tips, no onboarding. The one call out is the update check and the update's download the owner asked for, the check a switch in Settings › General.
 - Clean: no subtitle, no tagline, no logging options, no status bar, no badges that do not carry state.
 - Built-in themes, each shown as a small preview, Catppuccin among them, and themes of the user's own, each made from Ely Dark and never over a built-in one. A theme colors the terminal and the chrome.
 - The window background blurs on macOS, Windows, Wayland and X11.
@@ -61,7 +61,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - A selection dragged past the grid's top or bottom scrolls the history and keeps selecting, faster the farther the pointer goes, as Ghostty and Windows Terminal do; a wheel or trackpad scroll during the drag carries the selection with the view.
 - Click to move: while the shell reads a line, as its OSC 133 marks say, a plain click on that line, past its prompt, moves the shell's cursor there, as Ghostty's `cursor-click-to-move`: a shell that takes clicks, as fish does, hears the click; others get arrow keys.
 - Clipboard: copy, paste (bracketed when asked; a Copy key of Ctrl alone, Ctrl-C given to Copy among them, goes to the program while nothing is selected, as Windows Terminal's; on Windows a clipboard with no text sends an empty bracketed paste, so a program reads an image itself), copy on select per setting, a right press that copies or pastes per setting, OSC 52 writes.
-- A paste holding a line break, while the program has not asked for bracketed paste, asks first, showing its first 8 lines; Settings › Terminal › Ask before a risky paste, on by default.
+- A paste holding a line break, while the program has not asked for bracketed paste, asks first, showing its first 8 lines; Settings › General › Advanced › Ask before a risky paste, on by default.
 - Kitty's clipboard protocol, OSC 5522, as Ghostty 1.4 takes it: writes up to 64 MiB allowed; each read asks first, showing what it would read, with a choice to allow a program's password for the session; text, images and file lists, written and read alike on every system; under mode 5522 a paste lists the clipboard's types with a password for one read.
 - Kitty graphics, as Ghostty 1.4 takes them: images sent direct, from a file, a temporary file or shared memory, RGB, RGBA or PNG, zlib, in chunks, within a session's quota; placed at the cursor under the ground, between it and the text or over the text, cut and sized as asked, moving with scrolls, clears and resizes; Unicode placeholders and relative placements; animation, its frames composed and played on their clock, paused while its session is hidden. Payloads decode through SIMD. A hidden session gives its images' GPU textures back.
 - Each session's environment names the terminal: `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=elyterminal` and `TERM_PROGRAM_VERSION`, in a WSL distribution too. It sets no `KITTY_WINDOW_ID`; a program asks for kitty graphics by the protocol's query.
@@ -78,7 +78,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - A prompt zsh draws again on a resize keeps its rows unreflowed, as kitty keeps them, so no copy of it goes into the history.
 - A command's start clears the last command's failure, so the row and Ely are calm while ssh, cmd or a nested shell runs; a cmd session, and a bare `cmd` typed in PowerShell, mark their prompts and report their folder.
 - Clear, Cmd-K on macOS and Ctrl-Shift-K elsewhere, drops the history and, off Windows, the screen's rows above the prompt the shell reads at, else above the cursor; on Windows, where ConPTY keeps the screen, the history alone.
-- `elyterminal ctl`, while Settings › Terminal › Command line control is on, asks the running app through a local door only the user opens: `sessions` lists each pane by its pty's process id, `read SESSION [LINES]` prints that pane's last rows, `send SESSION TEXT` types text and Enter, `key SESSION KEY...` presses keys.
+- `elyterminal ctl`, while Settings › General › Advanced › Command line control is on, asks the running app through a local door only the user opens: `sessions` lists each pane by its pty's process id, `read SESSION [LINES]` prints that pane's last rows, `send SESSION TEXT` types text and Enter, `key SESSION KEY...` presses keys.
 
 
 ## 6. Main window and layout
@@ -94,9 +94,9 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - Every control in the title bar takes its own press on every platform, the window buttons Ely draws on Windows and Linux too.
 - Given a folder on the command line, `elyterminal [FOLDER]`, or after `--working-directory`, `-d` or `--startingDirectory`, the long ones also as one word with `=`, as a desktop's Open in Terminal passes `--working-directory=FOLDER`, and `-T TITLE` names the first session, as `x-terminal-emulator` passes a title, or dropped on the macOS app's icon, the first session starts there, and a folder dropped while the app runs opens a session there; a `wsl` session in a distribution's share starts that distribution there. cmd refuses a share as its folder, says so, and starts in the Windows folder.
 - `elyterminal [-d FOLDER] -e PROGRAM [ARG...]` runs PROGRAM as the first session, without shell integration; its exit closes its pane, the last pane its session, and the last session the window.
-- Quit, closing the window and closing the last session or pane ask first while a pane runs a program past its shell or reports work, a shell at its prompt, macOS's login shell among them, asking nothing; Cmd-Q quits without a crash; Settings › Terminal › Ask before closing running sessions, on by default.
+- Quit, closing the window and closing the last session or pane ask first while a pane runs a program past its shell or reports work, a shell at its prompt, macOS's login shell among them, asking nothing; Cmd-Q quits without a crash; Settings › General › Advanced › Ask before closing running sessions, on by default.
 - Toggle Full Screen: Ctrl-Cmd-F on macOS, F11 elsewhere. Full screen draws no title bar; the columns' headers come back as it leaves.
-- On Windows, Settings › Terminal › Default terminal makes ELYTerminal open console programs started without a terminal, through the console delegation interfaces, for the current user; the session's window comes to the front, restored if minimized, and flashes where Windows keeps it behind; Restore gives the choice back.
+- On Windows, Settings › General › Default terminal makes ELYTerminal open console programs started without a terminal, through the console delegation interfaces, for the current user; the session's window comes to the front, restored if minimized, and flashes where Windows keeps it behind; Restore gives the choice back.
 - Off macOS the right column draws at 240 px or more, and a drag takes it no narrower, room for its toggle, the gear and the window's buttons; a window too narrow for both columns still squeezes it, and the toggle leads the gear, so the gear clips first.
 - On macOS the sessions column draws at 190 pt or more, and a drag takes it no narrower, room for the traffic lights, its toggle, + and the profiles arrow; a window too narrow for both columns still squeezes it, as the right column's floor gives way; the Commands button stands at its foot.
 
@@ -106,9 +106,9 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - A list of sessions. Each row: title, then the working directory, home as `~`.
 - New session (+ and Cmd-T), close (row's ×, Cmd-W), select (press, Cmd-1…9, Ctrl-Tab and Ctrl-Shift-Tab).
 - Panes: a session splits right or down, each pane its own terminal running the pane's program again in its folder, a handed Windows session's the default shell; Cmd-D and Cmd-Shift-D split, Cmd-] and Cmd-[ step, Cmd-W closes the focused pane and its last closes the session; off macOS Ctrl-Shift-E, Ctrl-Shift-O, Ctrl-Shift-N, Ctrl-Shift-P and Ctrl-Shift-W. Several panes stand apart, each in its border, the one holding the keys the stronger, with a gap between them and to the column's edges and no line of its own; the row's mark, the title, Files, Git and Duplicate session follow it. A drag on the gap between two panes resizes them, its line showing while hovered; Move pane left, right, up and down, Cmd-Option-arrows on macOS and Ctrl-Shift-Alt-arrows elsewhere, swap the focused pane with its neighbor that way.
-- Profiles, as Windows Terminal's: the arrow beside + opens a menu of the user's profiles, each a name, a command line and a folder, kept in Settings › Terminal › Profiles, then the shells this system holds: on Windows pwsh, powershell, cmd, Git Bash and each WSL distribution, elsewhere each shell `/etc/shells` lists. A command line that names a program alone, or wsl with `-d` alone, runs with the shell's integration; any other arguments run as written, and the session reports no folder.
+- Profiles, as Windows Terminal's: the arrow beside + opens a menu of the user's profiles, each a name, a command line and a folder, kept in Settings › General › Advanced › Profiles, then the shells this system holds: on Windows pwsh, powershell, cmd, Git Bash and each WSL distribution, elsewhere each shell `/etc/shells` lists. A command line that names a program alone, or wsl with `-d` alone, runs with the shell's integration; any other arguments run as written, and the session reports no folder.
 - A right press on a row opens a menu at the pointer: Rename session renames it; Duplicate session opens a session of the shell that row runs, in the folder it last reported, right after it and shown; Close session closes the row. A shell that reports no folder, as cmd does, duplicates into the folder it started in.
-- A middle press on a row closes it as its × does, while Close session on middle press in Settings › Terminal is on; a middle press on the terminal stays the program's, and one on a row whose rename field is open passes by.
+- A middle press on a row closes it as its × does, while Close session on middle press in Settings › General › Advanced is on; a middle press on the terminal stays the program's, and one on a row whose rename field is open passes by.
 - A drag on a row moves it to another place in the list, and the session shown stays shown.
 - Rename: a double press on a row's title, Rename session in its menu, or Rename session in the menu a right press on the terminal's title opens, opens a field in its place, the sessions column shown first; Enter keeps the name, Escape drops it. The name shows in the row, the terminal's header and the window's title over the program's own until renamed again; an empty name gives the title back to the program.
 - A pane whose program ends closes; a session's last pane closing closes its row, and the last row closing closes the window.
@@ -117,10 +117,10 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - The mark is 3 by 3 dots that move: work ripples, or fills by its progress; waiting dips; a settled state draws its shape, then holds still.
 - System notifications on macOS, Windows and Linux: a session that starts waiting, finishes or fails, a command that ran 5 seconds or more ending, and a program's OSC 9, 777 or 99 notification, post one while the window is not active or the session is hidden, one a session every 3 seconds at most; it names the session, and a press on it shows the window and the session. On macOS only the app bundle posts them.
 - Groups: a row's menu puts it in a new group, whose name opens to type, in another group, or out of its group; a group's name renames on a double press and its menu ungroups it; the ungrouped rows come first, then each group in the order made, a drag moving a row inside its block; a new session joins the shown session's group, and a group no row holds goes.
-- Restore: the next start opens the sessions left, their panes and split sizes, programs, folders, names and groups, not their scrollback, nor a pane `-e` started, nor a session Windows handed over, from `sessions.json` beside the settings, saved as they change; a pane whose folder is gone is left out; a start given a folder, a program or a title with `-T` opens only that, and keeps nothing. Settings › Terminal › Restore sessions, on by default.
+- Restore: the next start opens the sessions left, their panes and split sizes, programs, folders, names and groups, not their scrollback, nor a pane `-e` started, nor a session Windows handed over, from `sessions.json` beside the settings, saved as they change; a pane whose folder is gone is left out; a start given a folder, a program or a title with `-T` opens only that, and keeps nothing. Settings › General › Restore sessions, on by default.
 - The menu beside + ends with Choose folder for a new session…, which opens the system's folder chooser and starts the shown session's shell there.
 - Commands: a keyboard button at the sessions column's foot, ahead of the pinned commands, opens a palette of every command with all its keys, in groups, searched by its words; Enter or a press runs the one picked where its keys would run it, the find box's own while it is open, Settings' own while Settings is open.
-- Pinned commands: Settings › Terminal › Shortcuts pins a command, all but the find box's and Settings' own; each pinned one stands as a button of its words at the sessions column's foot, in the table's order, and a press runs it in the shown session's focused pane. `pinned` in the settings lists them by name.
+- Pinned commands: Settings › Shortcuts pins a command, all but the find box's and Settings' own; each pinned one stands as a button of its words at the sessions column's foot, in the table's order, and a press runs it in the shown session's focused pane. `pinned` in the settings lists them by name.
 
 
 ## 8. Right panel: Files
@@ -146,31 +146,43 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 
 Cmd-, opens it; on Windows and Linux, which have no menu bar, so does a gear in the title bar. Categories on the left, rows on the right, each side scrolling on its own, Ely's components. Changes apply at once to every session and save. Closing it, or any window, on a Mac with a Touch Bar aborts nothing; the last terminal window's close still quits the app.
 
-- Appearance
+Three pages, General, Appearance and Shortcuts. Each shows its common rows; the rest fold under Advanced at its foot, shut as the window opens and at each page, and never saved.
+
+- General
   - Language: English or 简体中文, for every window and the menu bar, applied at once; what programs, git and the system say stays as it comes.
-  - Interface font and Interface size: a family picker with a sample line, the system's font by default, and 12 to 16 px, 13 by default, for the chrome of every window; the terminal keeps its own font.
-  - Theme: a grid of previews; on Omarchy, the Omarchy theme first; the user's themes after the built-in ones, then New theme, which makes one from Ely Dark and wears it. While a theme of the user's is worn, its name, its 21 colors (background, foreground, cursor, cursor text, selection and the 16 ANSI colors), each picked as a swatch and set in a color picker, and Delete, after which Ely Dark takes its place.
-  - Separate dark theme: a switch; when on, a second grid for dark mode.
-  - Font family: a list of installed fonts. Fallbacks: installed families tried in order for a character the family lacks, each added, changed or removed in a list of pickers. CJK font: a family Chinese, Japanese and Korean characters draw in, with their marks and variation selectors, before Family, empty by default, cleared by Clear. Font size. Weight, 100 to 900, 400 by default, normal text's; bold sits 300 above it, up to 900. Line height. Ligatures. Antialiasing, on Windows and Linux: Grayscale, as Windows Terminal draws, by default, or Subpixel, which gpui draws only on an opaque window.
-  - Cursor: style (block, bar, underline, hollow), blink, glide, on by default, which slides the cursor to its new cell in 90 ms, with a live preview.
-  - Background opacity: a slider, 0 to 100%. Background image: a picture under the terminal or the window, at that opacity, chosen as a file. Picture scope: the terminal's column, or the whole window, the title bar too. Picture size: cover, contain, fill, auto, or a width and a height such as `51% auto`. Picture position: a place such as `right top` or `125% 100%`. Picture repeat: no repeat, across, down or both. Gradient: a switch, an angle in degrees and two colors, painting over the picture. Picture opacity: a slider, 0 to 1. Mask: a switch, an angle in degrees and two to sixteen stops whose alpha fades the picture, and the mask's size and position as CSS's `mask-size` and `mask-position`. Background blur: a switch. Backdrop, on Windows 11 from build 22621: Acrylic, Mica or Mica Alt.
-  - Padding: horizontal and vertical; a program's background reaches the terminal's bottom and right edges past the last whole cell, the bottom only from a row whose every cell has a ground of its own, no prompt and no powerline glyph, as Ghostty extends it; Extend background to edges, on by default, allows it, and switched off keeps every ground in its cells, as Ghostty's `window-padding-color = background`.
-- Terminal
   - Shell: a path; empty runs the login shell, on Windows `pwsh`, else `powershell`, else `cmd`. On Windows a session takes the registry's environment as it starts. On Windows Shell and a profile's program refuse a program that opens a window of its own, `git-bash.exe` among them, and name Git's `bin\bash.exe` when it lies beside it. An App Execution Alias, as a Store install of PowerShell 7 leaves it, starts unread by that check, and counts for the empty Shell only where no folder on `PATH` holds a program of that name.
-  - Start in: Home, which a `wsl` session takes as its distribution's own, the active session's folder, or a folder of your own.
-  - Scrollback lines.
-  - Option as Alt: off, left, right, both (macOS only).
-  - Natural text editing: a switch, on by default (macOS only); Option and Command edit by word and line, as the shell expects.
-  - Copy on select.
-  - Right click pastes: a right press copies and clears the selection, or pastes when none, as Windows Terminal does; on by default on Windows.
-  - Close session on middle press: a switch, on by default; off, a middle press on a session's row does nothing.
-  - Ely: a switch. Peek low: a switch, off by default.
+  - Start in: Home, which a `wsl` session takes as its distribution's own, the active session's folder, or a folder of your own, whose row shows while Start in says Folder or a folder is saved; Folder with none saved waits for one, and the folder saved sets it.
   - Restore sessions: a switch, on by default.
+  - Ely: a switch.
   - Check for updates automatically: a switch, on by default, which checks at start and once a day.
   - Updates: what the last check found, and Check now; a newer release brings Update, which downloads this copy's file of it, checks its SHA-256 against GitHub's, and installs it in place: on macOS the app from the disk image, its signature and team checked; on Windows the zip's files, files in use moved aside until the next start; on Linux the AppImage, the tarball's binary, or the DEB or RPM through `apt-get` or `dnf` as root through `pkexec`; then Restart, which asks first while a program runs. One an automatic check finds posts a notification.
   - Explorer menu (Windows only): adds or removes Open in ELYTerminal on a folder's and a folder background's right-click menu, and this copy's folder on the user's PATH, so `elyterminal .` in Explorer's address bar opens a session there, for the current user, and says which copy it opens; the installer's uninstaller takes its folder off PATH.
-  - Command line control: a switch, off by default, that opens the door `elyterminal ctl` asks through.
-  - Shortcuts: every command with its keys, a search, Change, which takes the next key pressed for that command, and its own keys back; `shortcuts` in the settings holds the chosen keys.
+  - Default terminal (Windows only): as section 6 says.
+  - Advanced
+    - Scrollback lines.
+    - Option as Alt: off, left, right, both (macOS only).
+    - Natural text editing: a switch, on by default (macOS only); Option and Command edit by word and line, as the shell expects.
+    - Copy on select.
+    - Right click pastes: a right press copies and clears the selection, or pastes when none, as Windows Terminal does; on by default on Windows.
+    - Ask before a risky paste, and Ask before closing running sessions: as sections 5 and 6 say.
+    - Close session on middle press: a switch, on by default; off, a middle press on a session's row does nothing.
+    - Peek low: a switch, off by default.
+    - Command line control: a switch, off by default, that opens the door `elyterminal ctl` asks through.
+    - Profiles and snippets: as section 7 says.
+- Appearance
+  - Theme: a grid of previews; on Omarchy, the Omarchy theme first; the user's themes after the built-in ones, then New theme, which makes one from Ely Dark and wears it. While a theme of the user's is worn, its name, its 21 colors (background, foreground, cursor, cursor text, selection and the 16 ANSI colors), each picked as a swatch and set in a color picker, and Delete, after which Ely Dark takes its place.
+  - Separate dark theme: a switch; when on, a second grid for dark mode.
+  - Font family: a list of installed fonts. Font size.
+  - Cursor style: block, bar, underline, hollow, with a live preview beside it.
+  - Background opacity: a slider, 0 to 100%. Background image: a picture under the terminal or the window, at that opacity, chosen as a file.
+  - Advanced
+    - Interface font and Interface size: a family picker with a sample line, the system's font by default, and 12 to 16 px, 13 by default, for the chrome of every window; the terminal keeps its own font.
+    - Fallbacks: installed families tried in order for a character the family lacks, each added, changed or removed in a list of pickers. CJK font: a family Chinese, Japanese and Korean characters draw in, with their marks and variation selectors, before Family, empty by default, cleared by Clear. Weight, 100 to 900, 400 by default, normal text's; bold sits 300 above it, up to 900. Line height. Ligatures. Antialiasing, on Windows and Linux: Grayscale, as Windows Terminal draws, by default, or Subpixel, which gpui draws only on an opaque window.
+    - Cursor blink, and glide, on by default, which slides the cursor to its new cell in 90 ms.
+    - Picture scope: the terminal's column, or the whole window, the title bar too. Picture size: cover, contain, fill, auto, or a width and a height such as `51% auto`. Picture position: a place such as `right top` or `125% 100%`. Picture repeat: no repeat, across, down or both. Gradient: a switch, an angle in degrees and two colors, painting over the picture. Picture opacity: a slider, 0 to 1. Mask: a switch, an angle in degrees and two to sixteen stops whose alpha fades the picture, and the mask's size and position as CSS's `mask-size` and `mask-position`. Background blur: a switch. Backdrop, on Windows 11 from build 22621: Acrylic, Mica or Mica Alt.
+    - Initial size in cells: a switch, off by default, then columns and rows, which open the main window sized for them.
+    - Padding: horizontal and vertical; a program's background reaches the terminal's bottom and right edges past the last whole cell, the bottom only from a row whose every cell has a ground of its own, no prompt and no powerline glyph, as Ghostty extends it; Extend background to edges, on by default, allows it, and switched off keeps every ground in its cells, as Ghostty's `window-padding-color = background`.
+- Shortcuts: every command with its keys, a search, Change, which takes the next key pressed for that command, and its own keys back; `shortcuts` in the settings holds the chosen keys.
 
 ## 11. Background blur
 
@@ -184,7 +196,7 @@ Cmd-, opens it; on Windows and Linux, which have no menu bar, so does a gear in 
 
 - macOS menu bar: ELYTerminal (Settings, Quit), Shell (New Session, Close Session), Edit (Copy, Paste, Select All, Find, Clear), View (Toggle Sessions, Toggle Right Panel, Bigger, Smaller, Reset Size, Toggle Full Screen), Window.
 - The same shortcuts on Windows and Linux with Ctrl-Shift for terminal-colliding keys. On Windows Ctrl-V pastes too, Ctrl-Insert copies and Shift-Insert pastes, as in Windows Terminal.
-- Every shortcut may be changed, in Settings › Terminal › Shortcuts or in `shortcuts` in the settings; the menu bar shows the keys in force. A key the settings give one command takes it from another's own, so a settings file from before a new own key still starts. Tab, Shift-Tab, F6 and Shift-F6 stay Ely's and the program's.
+- Every shortcut may be changed, in Settings › Shortcuts or in `shortcuts` in the settings; the menu bar shows the keys in force. A key the settings give one command takes it from another's own, so a settings file from before a new own key still starts. Tab, Shift-Tab, F6 and Shift-F6 stay Ely's and the program's.
 - Edit › Clear clears the terminal.
 - Reset input modes has a key and a row in Shortcuts, as any command.
 

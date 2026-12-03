@@ -9,16 +9,25 @@ use ely_gpui_component::{
     settings::{SettingsRow, SettingsSection},
     theme::{ActiveTheme, ControlSize},
 };
-use gpui::{App, Context, Div, Entity, ParentElement, SharedString, Styled, Window, div};
+use gpui::{
+    App, Context, Div, Entity, ParentElement, SharedString, Styled, Window, div,
+    prelude::FluentBuilder,
+};
 
 use super::{SettingsWindow, choice, set, switch};
 use crate::{
-    settings::{OptionAsAlt, SCROLLBACK, SettingsStore, StartIn},
+    settings::{Language, OptionAsAlt, SCROLLBACK, SettingsStore, StartIn},
     updates::{self, Updates, VERSION},
 };
 
 pub(super) mod profiles;
 pub(super) mod snippets;
+
+/// Each language, its key, and its own name's key.
+const LANGUAGES: [(Language, &str, &str); 2] = [
+    (Language::English, "en-US", "et.language.english"),
+    (Language::SimplifiedChinese, "zh-CN", "et.language.chinese"),
+];
 
 /// Each way Option types Alt, its key and name's key.
 const OPTIONS: [(OptionAsAlt, &str, &str); 4] = [
@@ -29,8 +38,8 @@ const OPTIONS: [(OptionAsAlt, &str, &str); 4] = [
 ];
 
 impl SettingsWindow {
-    /// The terminal's settings in order, then the shortcuts.
-    pub(super) fn terminal(&self, cx: &Context<Self>) -> Div {
+    /// Language, where sessions start, updates and Ely; the terminal's own rows, profiles and snippets under Advanced.
+    pub(super) fn general(&self, cx: &Context<Self>) -> Div {
         let settings = SettingsStore::get(cx);
         let this = cx.entity();
         let word = |key: &str| text(cx, key, &[]);
@@ -41,10 +50,13 @@ impl SettingsWindow {
             .on_choose(chosen(&this, "start_folder"));
         let folder = path_field(folder, self.refused_folder.clone(), cx);
         let start = match settings.start_in {
+            _ if self.folder_waits => "folder",
             StartIn::Home => "home",
             StartIn::Session => "session",
             StartIn::Folder => "folder",
         };
+        // A saved folder keeps its row, so it can be cleared under Home or Session too.
+        let folder_row = start == "folder" || !settings.start_folder.is_empty();
         let start = SegmentedControl::new("settings-start-in", start)
             .segment("home", word("et.start.home"), None)
             .segment("session", word("et.start.session"), None)
@@ -67,14 +79,53 @@ impl SettingsWindow {
                     });
                 }
             });
-        let mut section = SettingsSection::new(word("et.settings.terminal"))
+        let language = choice(
+            &this,
+            "language",
+            &LANGUAGES,
+            settings.language,
+            |settings, language| settings.language = language,
+            cx,
+        );
+        let restore = switch(
+            &this,
+            "restore_sessions",
+            settings.restore_sessions,
+            |settings, on| settings.restore_sessions = on,
+        );
+        let ely = switch(&this, "ely", settings.ely, |settings, on| settings.ely = on);
+        let general = SettingsSection::new(word("et.settings.general"))
+            .row(SettingsRow::new(word("et.appearance.language")).control(language))
             .row(SettingsRow::new(word("et.terminal.shell")).control(shell))
             .row(SettingsRow::new(word("et.terminal.start_in")).control(start))
+            .when(folder_row, |general| {
+                general.row(
+                    SettingsRow::new(word("et.terminal.start_folder"))
+                        .description(word("et.terminal.start_folder_hint"))
+                        .control(folder),
+                )
+            })
             .row(
-                SettingsRow::new(word("et.terminal.start_folder"))
-                    .description(word("et.terminal.start_folder_hint"))
-                    .control(folder),
+                SettingsRow::new(word("et.terminal.restore"))
+                    .description(word("et.terminal.restore_hint"))
+                    .control(restore),
             )
+            .row(
+                SettingsRow::new(word("et.terminal.ely"))
+                    .description(word("et.terminal.ely_hint"))
+                    .control(ely),
+            )
+            .row(
+                SettingsRow::new(word("et.terminal.auto_updates"))
+                    .description(word("et.terminal.auto_updates_hint"))
+                    .control(auto_check(&this, settings.check_updates)),
+            )
+            .row(updates_row(cx));
+        #[cfg(windows)]
+        let general = general
+            .row(super::explorer::row(&cx.entity(), cx))
+            .row(super::defterm::row(&cx.entity(), cx));
+        let mut section = SettingsSection::new(word("et.settings.terminal"))
             .row(SettingsRow::new(word("et.terminal.scrollback")).control(lines));
         // Off macOS, Alt is always Alt.
         if cfg!(target_os = "macos") {
@@ -124,13 +175,6 @@ impl SettingsWindow {
             settings.confirm_quit,
             |settings, on| settings.confirm_quit = on,
         );
-        let restore = switch(
-            &this,
-            "restore_sessions",
-            settings.restore_sessions,
-            |settings, on| settings.restore_sessions = on,
-        );
-        let ely = switch(&this, "ely", settings.ely, |settings, on| settings.ely = on);
         let low = switch(&this, "ely_low", settings.ely_low, |settings, on| {
             settings.ely_low = on
         });
@@ -158,31 +202,15 @@ impl SettingsWindow {
                     .control(quit),
             )
             .row(
-                SettingsRow::new(word("et.terminal.restore"))
-                    .description(word("et.terminal.restore_hint"))
-                    .control(restore),
-            )
-            .row(
                 SettingsRow::new(word("et.terminal.middle_close"))
                     .description(word("et.terminal.middle_close_hint"))
                     .control(middle),
-            )
-            .row(
-                SettingsRow::new(word("et.terminal.ely"))
-                    .description(word("et.terminal.ely_hint"))
-                    .control(ely),
             )
             .row(
                 SettingsRow::new(word("et.terminal.ely_low"))
                     .description(word("et.terminal.ely_low_hint"))
                     .control(low),
             )
-            .row(
-                SettingsRow::new(word("et.terminal.auto_updates"))
-                    .description(word("et.terminal.auto_updates_hint"))
-                    .control(auto_check(&this, settings.check_updates)),
-            )
-            .row(updates_row(cx))
             .row(
                 SettingsRow::new(word("et.terminal.control"))
                     .description(word("et.terminal.control_hint"))
@@ -193,21 +221,19 @@ impl SettingsWindow {
                         |settings, on| settings.control = on,
                     )),
             );
-        #[cfg(windows)]
-        let section = section
-            .row(super::explorer::row(&cx.entity(), cx))
-            .row(super::defterm::row(&cx.entity(), cx));
-        let keys = self.shortcuts(cx);
-        let profiles = self.profiles_section(cx);
-        let snippets = self.snippets_section(cx);
-        div()
+        let advanced = div()
             .flex()
             .flex_col()
             .gap_6()
             .child(section)
-            .child(profiles)
-            .child(snippets)
-            .child(keys)
+            .child(self.profiles_section(cx))
+            .child(self.snippets_section(cx));
+        div()
+            .flex()
+            .flex_col()
+            .gap_6()
+            .child(general)
+            .child(self.fold(advanced, cx))
     }
 }
 
@@ -293,6 +319,16 @@ fn start_in(this: &Entity<SettingsWindow>, value: &SharedString, cx: &mut App) {
         "folder" => StartIn::Folder,
         other => unreachable!("settings: no start {other}"),
     };
+    // Folder with none saved waits for one: its row shows, and the folder saved sets Start in.
+    let waiting = start == StartIn::Folder && SettingsStore::get(cx).start_folder.is_empty();
+    this.update(cx, |this, cx| {
+        this.folder_waits = waiting;
+        cx.notify();
+    });
+    if waiting {
+        log::info!("settings: Start in waits for a folder");
+        return;
+    }
     set(
         this,
         format!("new sessions start in {start:?}"),

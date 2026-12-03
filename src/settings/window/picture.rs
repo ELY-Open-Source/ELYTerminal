@@ -16,8 +16,9 @@ use gpui::{
 };
 
 use super::{
-    SettingsWindow, choice, set, switch,
-    terminal::{chosen, path_field},
+    SettingsWindow, choice,
+    general::{chosen, path_field},
+    set, switch,
 };
 use crate::settings::{
     BackgroundScope, GRADIENT_ANGLE, OPACITY, PictureRepeat, Settings, SettingsStore,
@@ -259,13 +260,13 @@ impl Fields {
         ));
     }
 
-    /// The rows the picture fills: its file, scope, size, position and repeat.
+    /// The picture's file row, then the rows that place, tint and mask it.
     pub(super) fn rows(
         &self,
         this: &Entity<SettingsWindow>,
         settings: &Settings,
         cx: &App,
-    ) -> Vec<SettingsRow> {
+    ) -> (SettingsRow, Vec<SettingsRow>) {
         let word = |key: &str| text(cx, key, &[]);
         let image = PathInput::new("settings-background-image", &self.image)
             .on_choose(chosen(this, "background_image"));
@@ -349,10 +350,10 @@ impl Fields {
             self.refused_mask_position.clone(),
             cx,
         );
-        vec![
-            SettingsRow::new(word("et.appearance.image"))
-                .description(word("et.appearance.image_hint"))
-                .control(image),
+        let image = SettingsRow::new(word("et.appearance.image"))
+            .description(word("et.appearance.image_hint"))
+            .control(image);
+        let details = vec![
             SettingsRow::new(word("et.appearance.scope")).control(choice(
                 this,
                 "background_scope",
@@ -409,7 +410,8 @@ impl Fields {
             SettingsRow::new(word("et.appearance.mask_stops"))
                 .description(word("et.appearance.mask_stops_hint"))
                 .control(stops),
-        ]
+        ];
+        (image, details)
     }
 }
 
