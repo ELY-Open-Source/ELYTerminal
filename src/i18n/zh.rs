@@ -228,23 +228,8 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.terminal.restore_hint",
         "下次启动时打开上次留下的会话、窗格、目录、名称和分组；指定了目录或程序时除外。",
     ),
-    ("et.terminal.drag_sessions", "拖动会话以排序"),
-    (
-        "et.terminal.drag_sessions_hint",
-        "拖动一行，把它移到列表的其他位置",
-    ),
-    ("et.terminal.session_menu", "会话菜单"),
-    (
-        "et.terminal.session_menu_hint",
-        "右键点按可复制或关闭这一行",
-    ),
     ("et.terminal.middle_close", "中键关闭会话"),
     ("et.terminal.middle_close_hint", "中键点按一行可关闭它"),
-    ("et.terminal.files_menu", "文件菜单"),
-    (
-        "et.terminal.files_menu_hint",
-        "右键名称可打开或复制；右键“文件”标签可展开新建会话选项",
-    ),
     ("et.terminal.ely", "Ely"),
     (
         "et.terminal.ely_hint",

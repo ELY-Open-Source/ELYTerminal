@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use ely_gpui_component::{lists::List, motion::Reorder};
+use ely_gpui_component::motion::Reorder;
 use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div};
 
 use crate::sessions;
@@ -21,13 +21,8 @@ pub fn after_move(active: usize, from: usize, to: usize) -> usize {
 }
 
 impl Workspace {
-    /// The sessions' rows, block by block under each group's header; only a drag needs Reorder, which moves a row inside its block, and List keeps its own gap.
-    pub(super) fn session_list(
-        &self,
-        drag: bool,
-        now: Instant,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// The sessions' rows, block by block under each group's header; Reorder moves a row inside its block.
+    pub(super) fn session_list(&self, now: Instant, cx: &mut Context<Self>) -> AnyElement {
         let workspace = cx.entity();
         let home = dirs::home_dir();
         let groups: Vec<(u64, String)> = (self.groups.iter())
@@ -49,23 +44,15 @@ impl Workspace {
                     (session.id.to_string(), row.into_any_element())
                 })
                 .collect();
-            let block = if drag {
-                let key = format!("session-rows-{}", group.unwrap_or(0));
-                let workspace = workspace.clone();
-                let reorder =
-                    Reorder::new(SharedString::from(key)).on_reorder(move |from, to, _, cx| {
-                        workspace.update(cx, |this, cx| this.reorder(start + from, start + to, cx))
-                    });
-                rows.into_iter()
-                    .fold(reorder, |list, (key, row)| {
-                        list.row(key, div().pb_0p5().child(row))
-                    })
-                    .into_any_element()
-            } else {
-                List::new()
-                    .children(rows.into_iter().map(|(_, row)| row))
-                    .into_any_element()
-            };
+            let key = format!("session-rows-{}", group.unwrap_or(0));
+            let workspace = workspace.clone();
+            let reorder =
+                Reorder::new(SharedString::from(key)).on_reorder(move |from, to, _, cx| {
+                    workspace.update(cx, |this, cx| this.reorder(start + from, start + to, cx))
+                });
+            let block = rows.into_iter().fold(reorder, |list, (key, row)| {
+                list.row(key, div().pb_0p5().child(row))
+            });
             list = list.child(block);
         }
         list.into_any_element()

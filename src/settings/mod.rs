@@ -215,14 +215,23 @@ pub struct Settings {
     /// Whether `elyterminal ctl` may read and type into sessions.
     pub control: bool,
     pub show_sessions: bool,
-    /// A drag moves a session's row in the list.
-    pub drag_sessions: bool,
-    /// A right press on a session's row opens its menu.
-    pub session_menu: bool,
+    /// 0.2.8's switches, in their old places, read as 0.2.8 read them so its file loads; `store::load` drops them.
+    #[serde(
+        rename = "drag_sessions",
+        skip_serializing,
+        deserialize_with = "dropped"
+    )]
+    pub(crate) dropped_drag_sessions: Option<bool>,
+    #[serde(
+        rename = "session_menu",
+        skip_serializing,
+        deserialize_with = "dropped"
+    )]
+    pub(crate) dropped_session_menu: Option<bool>,
     /// A middle press on a session's row closes it.
     pub middle_close: bool,
-    /// A right press on a Files name opens its menu.
-    pub files_menu: bool,
+    #[serde(rename = "files_menu", skip_serializing, deserialize_with = "dropped")]
+    pub(crate) dropped_files_menu: Option<bool>,
     pub show_panel: bool,
     pub panel: PanelTab,
     /// The sessions and right columns' widths, in pixels, as their borders were dragged.
@@ -245,6 +254,11 @@ pub struct Place {
     pub display: String,
     pub x: f32,
     pub y: f32,
+}
+
+/// A dropped switch reads as a bool, as 0.2.8 read it.
+fn dropped<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(reader).map(Some)
 }
 
 impl Default for Settings {
@@ -309,10 +323,10 @@ impl Default for Settings {
             check_updates: true,
             control: false,
             show_sessions: true,
-            drag_sessions: true,
-            session_menu: true,
             middle_close: true,
-            files_menu: false,
+            dropped_drag_sessions: None,
+            dropped_session_menu: None,
+            dropped_files_menu: None,
             show_panel: true,
             panel: PanelTab::Git,
             sessions_width: 240.0,

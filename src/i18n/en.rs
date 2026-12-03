@@ -240,25 +240,10 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.terminal.restore_hint",
         "The next start opens the sessions, panes, folders, names and groups left, unless it is given a folder or a program.",
     ),
-    ("et.terminal.drag_sessions", "Drag sessions to reorder"),
-    (
-        "et.terminal.drag_sessions_hint",
-        "A drag moves a row to another place in the list",
-    ),
-    ("et.terminal.session_menu", "Session menu"),
-    (
-        "et.terminal.session_menu_hint",
-        "A right press duplicates the row or closes it",
-    ),
     ("et.terminal.middle_close", "Close session on middle press"),
     (
         "et.terminal.middle_close_hint",
         "A middle press on a row closes it",
-    ),
-    ("et.terminal.files_menu", "Files menu"),
-    (
-        "et.terminal.files_menu_hint",
-        "Right-click a name for actions, or the Files tab for a new session",
     ),
     ("et.terminal.ely", "Ely"),
     (

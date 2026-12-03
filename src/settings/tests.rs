@@ -8,10 +8,8 @@ fn defaults_are_valid() {
 }
 
 #[test]
-fn a_file_without_the_session_switches_leaves_them_on() {
+fn a_file_without_middle_close_leaves_it_on() {
     let settings: Settings = serde_json::from_str("{}").expect("every field has a default");
-    assert!(settings.drag_sessions, "a drag reorders a row by default");
-    assert!(settings.session_menu, "a right press opens the menu");
     assert!(settings.middle_close, "a middle press closes a row");
 }
 
@@ -20,15 +18,6 @@ fn edge_grounds_extend_unless_a_file_says_false() {
     let read = |json: &str| serde_json::from_str::<Settings>(json).expect("a switch reads");
     assert!(read("{}").extend_padding_background);
     assert!(!read(r#"{"extend_padding_background": false}"#).extend_padding_background);
-}
-
-#[test]
-fn a_file_without_files_menu_leaves_it_off() {
-    let settings: Settings = serde_json::from_str("{}").expect("every field has a default");
-    assert!(
-        !settings.files_menu,
-        "a right press on Files opens nothing by default"
-    );
 }
 
 #[test]

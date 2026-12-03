@@ -134,27 +134,12 @@ impl SettingsWindow {
         let low = switch(&this, "ely_low", settings.ely_low, |settings, on| {
             settings.ely_low = on
         });
-        let drag = switch(
-            &this,
-            "drag_sessions",
-            settings.drag_sessions,
-            |settings, on| settings.drag_sessions = on,
-        );
-        let menu = switch(
-            &this,
-            "session_menu",
-            settings.session_menu,
-            |settings, on| settings.session_menu = on,
-        );
         let middle = switch(
             &this,
             "middle_close",
             settings.middle_close,
             |settings, on| settings.middle_close = on,
         );
-        let files_menu = switch(&this, "files_menu", settings.files_menu, |settings, on| {
-            settings.files_menu = on
-        });
         let section = section
             .row(SettingsRow::new(word("et.terminal.copy_on_select")).control(copy))
             .row(
@@ -178,24 +163,9 @@ impl SettingsWindow {
                     .control(restore),
             )
             .row(
-                SettingsRow::new(word("et.terminal.drag_sessions"))
-                    .description(word("et.terminal.drag_sessions_hint"))
-                    .control(drag),
-            )
-            .row(
-                SettingsRow::new(word("et.terminal.session_menu"))
-                    .description(word("et.terminal.session_menu_hint"))
-                    .control(menu),
-            )
-            .row(
                 SettingsRow::new(word("et.terminal.middle_close"))
                     .description(word("et.terminal.middle_close_hint"))
                     .control(middle),
-            )
-            .row(
-                SettingsRow::new(word("et.terminal.files_menu"))
-                    .description(word("et.terminal.files_menu_hint"))
-                    .control(files_menu),
             )
             .row(
                 SettingsRow::new(word("et.terminal.ely"))

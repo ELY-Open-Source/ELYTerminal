@@ -162,8 +162,7 @@ impl Workspace {
             _settings: cx.observe_global_in::<SettingsStore>(window, |this, window, cx| {
                 this.background.follow(window, SettingsStore::get(cx));
                 let settings = SettingsStore::get(cx);
-                if !settings.files_menu || !settings.show_panel || settings.panel != PanelTab::Files
-                {
+                if !settings.show_panel || settings.panel != PanelTab::Files {
                     this.folder_actions = false;
                 }
                 cx.notify();
@@ -381,7 +380,7 @@ impl Render for Workspace {
                     .child(wallpaper::ruler()),
             );
         if settings.show_sessions {
-            let list = self.session_list(settings.drag_sessions, now, cx);
+            let list = self.session_list(now, cx);
             let new = IconButton::new("new-session", IconName::Plus)
                 .variant(ButtonVariant::Ghost)
                 .size(ControlSize::Sm)

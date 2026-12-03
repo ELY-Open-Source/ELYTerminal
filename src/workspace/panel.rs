@@ -23,7 +23,7 @@ impl Workspace {
             .size(ControlSize::Sm)
             .on_change(|value, _, cx| show_tab(value, cx))
             .on_context(move |value, _, _, cx| {
-                if value == "files" && SettingsStore::get(cx).files_menu {
+                if value == "files" {
                     workspace.update(cx, |this, cx| this.flip_folder_actions(cx));
                 }
             })
@@ -47,7 +47,7 @@ impl Workspace {
 
     pub(super) fn folder_actions(&self, cx: &Context<Self>) -> Collapsible {
         let settings = SettingsStore::get(cx);
-        let shown = self.folder_actions && settings.files_menu && settings.panel == PanelTab::Files;
+        let shown = self.folder_actions && settings.panel == PanelTab::Files;
         let workspace = cx.entity();
         let choose = Button::new(
             "choose-session-folder",

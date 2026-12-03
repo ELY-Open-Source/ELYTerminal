@@ -467,9 +467,6 @@ impl Render for Files {
             }
             None => log::warn!("files: {key} to open is gone"),
         });
-        if !SettingsStore::get(cx).files_menu {
-            return tree.size_full().into_any_element();
-        }
         let tree = tree
             .on_context(move |key, at, _, cx| asked.update(cx, |files, cx| files.ask(key, at, cx)));
         let items = match &self.menu {

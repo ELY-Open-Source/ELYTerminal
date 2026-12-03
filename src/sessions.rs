@@ -181,16 +181,11 @@ pub fn row(
         )
     };
     let settings = SettingsStore::get(cx);
-    let row = match settings.session_menu {
-        false => item.into_any_element(),
-        true => {
-            let offered = menu::row(workspace, (session.id, session.group), groups, cx);
-            ContextMenu::new(("session-menu", pid), offered)
-                .w_full()
-                .child(item)
-                .into_any_element()
-        }
-    };
+    let offered = menu::row(workspace, (session.id, session.group), groups, cx);
+    let row = ContextMenu::new(("session-menu", pid), offered)
+        .w_full()
+        .child(item)
+        .into_any_element();
     if !settings.middle_close || editing {
         return row;
     }
