@@ -8,8 +8,9 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize},
 };
 use gpui::{
-    AnyElement, App, Context, Div, FocusHandle, InteractiveElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, WindowHandle, div,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, InteractiveElement,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window, WindowHandle,
+    div,
 };
 
 use super::{
@@ -47,6 +48,13 @@ impl Workspace {
             .flex_col()
             .size_full()
             .child(rows)
+            // A line above the foot; its clip is its bounds.
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .h(gpui::px(1.))
+                    .bg(cx.theme().colors.border),
+            )
             .child(self.foot(cx))
     }
 
@@ -75,37 +83,63 @@ impl Workspace {
                     })
             })
             .collect();
+        let snippets = self.snippet_buttons(1 + buttons.len(), cx);
         // At most half the column, scrolling, so the sessions' rows keep the rest.
         div()
             .id("pinned")
             .flex_shrink_0()
             .max_h(gpui::relative(0.5))
             .overflow_y_scroll()
+            .track_scroll(&self.foot_scroll)
             .flex()
             .flex_wrap()
             .gap_1()
             .p_2()
-            .border_t_1()
-            .border_color(cx.theme().colors.border)
             .child(self.commands_button(cx))
             .children(buttons)
-            .children(self.snippet_buttons(cx))
+            .children(snippets)
+            .child(self.foot_ruler())
     }
 
-    /// A button per snippet, run by a pointer press alone.
-    fn snippet_buttons(&self, cx: &mut Context<Self>) -> Vec<Button> {
+    /// Notes the foot's scroll as each frame draws it.
+    fn foot_ruler(&self) -> impl gpui::IntoElement {
+        let (scroll, drawn) = (self.foot_scroll.clone(), self.foot_drawn.clone());
+        let note = move |_, _, _: &mut Window, _: &mut App| {
+            let now = scroll.offset();
+            if drawn.replace(Some(now)) != Some(now) {
+                log::debug!("app: the foot shows its scroll at {:?}", now.y);
+            }
+        };
+        gpui::canvas(|_, _, _| (), note).absolute().size_0()
+    }
+
+    /// A button per snippet, the foot's children from `first` on.
+    fn snippet_buttons(&self, first: usize, cx: &mut Context<Self>) -> Vec<Button> {
         let snippets = SettingsStore::get(cx).snippets.clone();
         let this = cx.entity();
-        let button = |snippet: crate::settings::Snippet| {
+        let button = |(index, snippet): (usize, crate::settings::Snippet)| {
             let this = this.clone();
+            let scroll = self.foot_scroll.clone();
+            let drawn = self.foot_drawn.clone();
             let id = gpui::ElementId::Name(format!("snippet {}", snippet.name).into());
             Button::new(id, snippet.name.clone())
-                .focus_handle(&self.foot_focus)
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
                 .on_click(move |event, window, cx| {
-                    if event.is_keyboard() {
-                        return log::debug!("app: snippet {} takes presses alone", snippet.name);
+                    // A key runs only a snippet drawn whole.
+                    if let ClickEvent::Keyboard(key) = event {
+                        if drawn.get() != Some(scroll.offset()) {
+                            window.refresh();
+                            return log::info!(
+                                "app: snippet {} waits for its scroll",
+                                snippet.name
+                            );
+                        }
+                        if !inside(scroll.bounds(), key.bounds, window.scale_factor()) {
+                            scroll.scroll_to_item(first + index);
+                            window.refresh();
+                            return log::info!("app: snippet {} asks to scroll", snippet.name);
+                        }
                     }
                     let workspace = this.read(cx);
                     let Some(session) = workspace.sessions.get(workspace.active) else {
@@ -121,7 +155,7 @@ impl Workspace {
                     terminal.update(cx, |terminal, cx| terminal.typed(&snippet.text, cx));
                 })
         };
-        snippets.into_iter().map(button).collect()
+        snippets.into_iter().enumerate().map(button).collect()
     }
 
     /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.
@@ -247,9 +281,40 @@ fn settings_window(cx: &App) -> Option<WindowHandle<SettingsWindow>> {
         .find_map(|window| window.downcast::<SettingsWindow>())
 }
 
+/// Whether `item` lies within `view`, edges in device pixels.
+fn inside(view: Bounds<Pixels>, item: Bounds<Pixels>, scale: f32) -> bool {
+    let edges = |bounds: Bounds<Pixels>| {
+        let device = |at: Pixels| (f32::from(at) * scale).round() as i32;
+        let (start, end) = (bounds.origin, bounds.bottom_right());
+        (
+            device(start.x),
+            device(start.y),
+            device(end.x),
+            device(end.y),
+        )
+    };
+    let ((left, top, right, bottom), (x, y, far_x, far_y)) = (edges(view), edges(item));
+    left <= x && top <= y && far_x <= right && far_y <= bottom
+}
+
 #[cfg(test)]
 mod tests {
+    use gpui::{point, px, size};
+
     use super::*;
+
+    #[test]
+    fn a_button_whole_at_125_percent_is_inside() {
+        let at = |x: f32, width: f32| {
+            Bounds::new(point(px(x / 1.25), px(0.)), size(px(width / 1.25), px(20.)))
+        };
+        let view = at(0., 400.);
+        assert!(
+            inside(view, at(10., 71.), 1.25),
+            "whole, 10 and 71 device pixels"
+        );
+        assert!(!inside(view, at(380., 71.), 1.25), "cut at the right");
+    }
 
     #[test]
     fn each_command_runs_where_its_keys_would_and_only_there() {
