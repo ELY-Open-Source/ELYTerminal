@@ -37,7 +37,7 @@ impl Palettes {
                 &focus[palette as usize],
                 window,
                 move |this, _, window, cx| {
-                    this.close_palette(palette, window, cx);
+                    this.close_palette(palette, true, window, cx);
                     // Focus out runs while drawing, so redraw after it.
                     cx.defer_in(window, |_, window, _| window.refresh());
                 },
@@ -65,7 +65,7 @@ fn from_shown<T: Clone>(rows: &[T], active: usize) -> Vec<T> {
     [after, before].concat()
 }
 
-/// Whether owed keys go to the terminal: not when focus left for another.
+/// Owed keys go on, unless a dialog took the focus.
 fn owed(owed: bool, elsewhere: bool) -> bool {
     owed && !elsewhere
 }
@@ -99,10 +99,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes `palette` if it is the open one.
+    /// Closes `palette` if open; `left` when its focus went elsewhere.
     pub(super) fn close_palette(
         &mut self,
         palette: Palette,
+        left: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -113,7 +114,7 @@ impl Workspace {
         self.palette.open = None;
         self.palette.rows.clear();
         let held = &self.palette.focus[palette as usize];
-        let elsewhere = window.focused(cx).is_some() && !held.contains_focused(window, cx);
+        let elsewhere = left && window.focused(cx).is_some() && !held.contains_focused(window, cx);
         if owed(std::mem::take(&mut self.palette.owed), elsewhere) {
             self.hand_keys(window, cx);
         } else if elsewhere {
@@ -144,7 +145,7 @@ impl Workspace {
         let (closer, this) = (cx.entity(), cx.entity());
         let switcher = QuickSwitcher::new("switch-session", items, move |window, cx| {
             closer.update(cx, |this, cx| {
-                this.close_palette(Palette::Sessions, window, cx)
+                this.close_palette(Palette::Sessions, false, window, cx)
             })
         });
         Some(switcher.on_switch(move |id: &SharedString, window, cx| {

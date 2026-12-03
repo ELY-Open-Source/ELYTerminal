@@ -167,7 +167,7 @@ impl Workspace {
         let (closer, this) = (cx.entity(), cx.entity());
         let mut palette = CommandPalette::new("commands", move |window, cx| {
             closer.update(cx, |this, cx| {
-                this.close_palette(super::switch::Palette::Commands, window, cx)
+                this.close_palette(super::switch::Palette::Commands, false, window, cx)
             })
         });
         for group in all.chunk_by(|a, b| a.group == b.group) {
