@@ -106,6 +106,10 @@ impl Workspace {
             self.sessions[index].focused = at;
             cx.activate(true);
             window.activate_window();
+            // A press that asks for focus closes an open palette.
+            if let Some(open) = self.palette.open {
+                self.close_palette(open, cx);
+            }
             self.select(index, window, cx);
         }
         true
