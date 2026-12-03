@@ -33,7 +33,7 @@ pub const MODIFIERS: [&str; 5] = ["shift", "control", "alt", "platform", "functi
 /// Ely's focus keys, which the terminal hands its program: bound deeper than any command, so none takes them.
 const FOCUS_KEYS: [&str; 4] = ["tab", "shift-tab", "f6", "shift-f6"];
 
-/// Where an app-wide key that types runs: outside Ely's text fields, the palettes' among them.
+/// Where a key that types runs: outside Ely's text fields, the palettes' among them.
 const OUTSIDE_FIELDS: &str = "!ElyInput";
 
 /// The keys the user chose, by command; a command it leaves out keeps its own.
@@ -65,10 +65,15 @@ impl Command {
             .is_none_or(|context| context != input::FIND_INPUT && context != window::CONTEXT)
     }
 
-    /// The context `key` binds in: its own, or outside text fields for an app-wide key that types.
-    fn binds(&self, key: &str) -> Option<&'static str> {
-        self.context
-            .or_else(|| types(key).then_some(OUTSIDE_FIELDS))
+    /// The context `key` binds in: its own, and outside text fields for a key that types, but the find box's own.
+    fn binds(&self, key: &str) -> Option<String> {
+        let own = self.context.map(str::to_string);
+        if !types(key) || self.context == Some(input::FIND_INPUT) {
+            return own;
+        }
+        Some(own.map_or(OUTSIDE_FIELDS.to_string(), |own| {
+            format!("{own} && {OUTSIDE_FIELDS}")
+        }))
     }
 
     /// What it runs.
@@ -239,12 +244,13 @@ pub fn apply(cx: &mut App) {
             }
         }
         for key in command.keys(&shortcuts, &commands) {
-            let context = command.binds(&key).map(|context| {
+            let binds = command.binds(&key);
+            let context = binds.as_deref().map(|context| {
                 KeyBindingContextPredicate::parse(context)
                     .expect("a command's context parses")
                     .into()
             });
-            if command.context.is_none() && context.is_some() {
+            if binds.as_deref() != command.context {
                 log::info!(
                     "keymap: {}'s {key} types, so it runs outside text fields",
                     command.name

@@ -134,20 +134,35 @@ fn a_button_pins_a_command_the_terminal_runs_once() {
 }
 
 #[test]
-fn an_app_wide_key_that_types_runs_outside_text_fields_alone() {
+fn a_key_that_types_runs_outside_text_fields_alone() {
     use gpui::{KeyContext, Keymap};
     let commands = commands();
     let named = |name: &str| commands.iter().find(|c| c.name == name).expect("a command");
     let settings = named("settings");
     for key in ["s", "shift-s", "space", "1", "shift-/"] {
-        assert_eq!(settings.binds(key), Some(OUTSIDE_FIELDS), "{key}");
+        assert_eq!(
+            settings.binds(key).as_deref(),
+            Some(OUTSIDE_FIELDS),
+            "{key}"
+        );
     }
     for key in ["cmd-s", "ctrl-s", "alt-s", "ctrl-shift-s", "f11", "escape"] {
         assert_eq!(settings.binds(key), None, "{key}");
     }
-    assert_eq!(named("new_session").binds("n"), Some(workspace::CONTEXT));
-    let binding = |key: &'static str| KeyBinding::new(key, OpenSettings, settings.binds(key));
-    let keymap = Keymap::new(vec![binding("s"), binding("ctrl-s")]);
+    let new = named("new_session");
+    assert_eq!(new.binds("cmd-t").as_deref(), Some(workspace::CONTEXT));
+    let find = named("find_newer");
+    assert_eq!(
+        find.binds("n").as_deref(),
+        Some(input::FIND_INPUT),
+        "the find box's own"
+    );
+    let binding =
+        |key: &'static str| KeyBinding::new(key, OpenSettings, settings.binds(key).as_deref());
+    let opens = |key: &'static str| {
+        KeyBinding::new(key, crate::workspace::NewSession, new.binds(key).as_deref())
+    };
+    let keymap = Keymap::new(vec![binding("s"), binding("ctrl-s"), opens("n")]);
     let runs = |key: &str, stack: &[&str]| {
         let stack: Vec<_> = stack
             .iter()
@@ -161,4 +176,9 @@ fn an_app_wide_key_that_types_runs_outside_text_fields_alone() {
     assert!(!runs("s", &["ElyInput"]), "the palette's field types");
     assert!(!runs("s", &[workspace::CONTEXT, "ElyInput"]));
     assert!(runs("ctrl-s", &["ElyInput"]), "a held Ctrl still runs");
+    assert!(runs("n", &[workspace::CONTEXT, input::CONTEXT]));
+    assert!(
+        !runs("n", &[workspace::CONTEXT, "ElyInput"]),
+        "a rename field types"
+    );
 }
