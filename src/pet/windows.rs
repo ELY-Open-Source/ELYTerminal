@@ -82,12 +82,20 @@ impl Glue {
         self.put(main.scale_factor(), pane(main), at)
     }
 
-    /// The pointer's x on the screen, in points at `scale`.
-    pub fn pointer(&self, scale: f32) -> anyhow::Result<f32> {
+    /// The pointer's screen x in pixels, and the main scale.
+    pub fn pointer(&self, _: f32) -> anyhow::Result<(f32, f32)> {
         let mut at = POINT::default();
         let read = unsafe { GetCursorPos(&mut at) };
         anyhow::ensure!(read != 0, "pet: the pointer's place does not read");
-        Ok(at.x as f32 / scale)
+        Ok((at.x as f32, self.scale()?))
+    }
+
+    /// The main window's scale.
+    fn scale(&self) -> anyhow::Result<f32> {
+        match unsafe { GetDpiForWindow(self.main) } {
+            0 => bail!("pet: the main window's DPI does not read"),
+            dpi => Ok(dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32),
+        }
     }
 
     /// Posts her bottom left corner on an edge of `pane` at `scale`, `at` points in, in the main window's points; her window sizes her at the DPI it has when the place lands, as gpui did not when it opened her off the display.
