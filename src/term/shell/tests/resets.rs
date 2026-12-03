@@ -12,7 +12,7 @@ fn a_command_s_modes_go_at_its_end(shell: &str, marks: &[Mark], resets: bool) {
     }
     assert_eq!(mode.contains(TermMode::SHOW_CURSOR), resets, "{mode:?}");
     // fish asks for kitty's keys from 4.0; older ones, as Ubuntu 24.04's 3.7, ask none.
-    if shell == "fish" && fish_major() >= 4 {
+    if shell == "fish" && fish_version() >= (4, 0) {
         run.until("fish's own kitty flags", |run| {
             let mode = *run.pty.term.lock().mode();
             mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL)
@@ -21,17 +21,20 @@ fn a_command_s_modes_go_at_its_end(shell: &str, marks: &[Mark], resets: bool) {
     run.finish();
 }
 
-/// The installed fish's major version.
-fn fish_major() -> u32 {
+/// The installed fish's major and minor version.
+fn fish_version() -> (u32, u32) {
     let version = std::process::Command::new(installed("fish"))
         .args(["--no-config", "-c", "string split . $version"])
         .output()
         .expect("fish runs");
     let text = String::from_utf8(version.stdout).expect("utf-8");
-    text.lines()
-        .next()
-        .and_then(|major| major.trim().parse().ok())
-        .expect("a version")
+    let mut parts = text
+        .lines()
+        .map(|part| part.trim().parse().expect("a version"));
+    (
+        parts.next().expect("a major"),
+        parts.next().expect("a minor"),
+    )
 }
 
 #[test]
@@ -91,11 +94,17 @@ fn the_first_of_two_commands_sent_at_once_resets_before_the_second_ends() {
 
 #[test]
 fn a_nested_fish_s_command_end_leaves_zsh_s_line_its_reset() {
+    // fish marks its own prompts' ends from 4.3; Ubuntu 24.04's 3.7 marks none.
+    let (major, minor) = fish_version();
+    if (major, minor) < (4, 3) {
+        eprintln!("fish {major}.{minor} marks no prompt of its own; nothing to nest");
+        return;
+    }
     let mut run = Run::start(&installed("zsh"), &[]);
     let prompt = [Mark::Prompt(Click::Arrows), Mark::Input];
     run.until("the first prompt", |run| ends_like(&run.marks, &prompt));
     let from = run.marks.len();
-    run.send("fish --no-config; printf '\\033[?1003h'; sleep 1");
+    run.send("fish --no-config; printf '\\033[?1003h'; read -r line");
     run.until("fish's prompt", |run| {
         run.marks.len() > from + 1 && ends_like(&run.marks, &prompt)
     });
@@ -107,6 +116,7 @@ fn a_nested_fish_s_command_end_leaves_zsh_s_line_its_reset() {
     run.send("exit");
     run.lines -= 2;
     run.until("the rest of zsh's line", tracks);
+    run.pty.write(b"done\r".to_vec());
     run.until("zsh's reset", |run| !tracks(run));
     run.finish();
 }
