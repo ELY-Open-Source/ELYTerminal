@@ -81,7 +81,7 @@ Windows 10 or later, x86_64, or Windows 11 on ARM64. Run
 `ELYTerminal-VERSION-windows-x86_64-setup.exe`, or `-windows-aarch64-setup.exe`: it installs for your account alone, under
 `%LOCALAPPDATA%\Programs\ELYTerminal` unless you choose elsewhere, adds a Start menu entry, and uninstalls from Settings › Apps, your settings kept. Or unzip
 `ELYTerminal-VERSION-windows-x86_64.zip`, or `-windows-aarch64.zip`, anywhere and run `elyterminal.exe`; keep `conpty.dll`, `OpenConsole.exe` and `OpenConsoleProxy.dll`
-beside it. Settings › Terminal › Explorer menu adds Open in ELYTerminal to a
+beside it. Settings › General › Explorer menu adds Open in ELYTerminal to a
 folder's right-click menu. With winget, once Microsoft's catalog holds it:
 
 ```powershell

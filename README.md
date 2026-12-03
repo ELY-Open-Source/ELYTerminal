@@ -35,7 +35,7 @@ The rest is in [docs/en_us/features.md](docs/en_us/features.md).
 
 ## Keys
 
-Settings › Terminal lists them all, as this platform binds them. The table is in [docs/en_us/keys.md](docs/en_us/keys.md).
+Settings › Shortcuts lists them all, as this platform binds them. The table is in [docs/en_us/keys.md](docs/en_us/keys.md).
 
 ## Settings
 
@@ -47,9 +47,9 @@ The settings window saves each change at once to `settings.json` in the platform
 
 A file that does not parse, or holds a value out of range, stops the start with an error naming the file and the field. The app never overwrites it.
 
-Settings › Appearance › Language shows the interface in English or 简体中文.
+Settings › General › Language shows the interface in English or 简体中文.
 
-Settings › Terminal checks for a newer release at start and once a day, or at once with Check now; a newer one shows Update, which downloads and installs it in the app, its SHA-256 checked, then Restart. The check and the download run `curl`, which macOS and Windows ship.
+Settings › General checks for a newer release at start and once a day, or at once with Check now; a newer one shows Update, which downloads and installs it in the app, its SHA-256 checked, then Restart. The check and the download run `curl`, which macOS and Windows ship.
 
 ## Build
 
