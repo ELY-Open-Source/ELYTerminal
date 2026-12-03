@@ -54,6 +54,15 @@ pub(super) const GROWTH: usize = SLACK / 8 + 1;
 
 const ESC: u8 = 0x1b;
 
+/// PSReadLine 2.0.0 to 2.0.2's return to plain text: the console's white on black, two sequences.
+const LEGACY: &[u8] = b"\x1b[37m\x1b[40m";
+
+/// What 2.0.3 writes there, which takes the second sequence's place: the first passes, and this undoes it.
+const PLAIN: &[u8] = b"\x1b[39m\x1b[49m";
+
+/// The bytes of `LEGACY`'s first sequence, passed on whole once read.
+const FIRST: usize = 5;
+
 /// Controls vte skips inside an OSC.
 fn ignored(byte: u8) -> bool {
     matches!(byte, 0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1c..=0x1f)
@@ -105,17 +114,25 @@ pub(crate) struct Prompts {
     shells: VecDeque<bool>,
     /// Resets written at the shell's prompts, for the tap to log.
     pub(crate) resets: usize,
+    /// The shell reads a line, as `click` reads the marks: B or I to A, N or C.
+    reading: bool,
+    /// The bytes of `LEGACY` read; those after a sequence's ESC are held.
+    colors: usize,
+    /// `LEGACY` has become `PLAIN` in this session.
+    recolored: bool,
+    /// Set at the session's first such rewrite, for the tap to log.
+    pub(crate) first_recolor: bool,
 }
 
 impl Prompts {
     /// Whether no sequence is under way.
     pub(crate) fn ground(&self) -> bool {
-        self.state == State::Ground
+        matches!(self.colors, 0 | FIRST) && self.state == State::Ground
     }
 
     /// The bytes held from earlier reads.
     pub fn held(&self) -> usize {
-        self.held.len()
+        self.held.len() + self.aside()
     }
 
     /// Notes whether the next command end the rewrite meets is the session's shell's.
@@ -129,7 +146,7 @@ impl Prompts {
         let mut rest = read;
         while !rest.is_empty() {
             // Ground passes on whole, up to the next ESC.
-            if self.state == State::Ground {
+            if self.state == State::Ground && self.colors == 0 {
                 let run = memchr::memchr(ESC, rest).unwrap_or(rest.len());
                 self.out.extend_from_slice(&rest[..run]);
                 rest = &rest[run..];
@@ -137,12 +154,66 @@ impl Prompts {
                     break;
                 }
             }
-            self.step(rest[0]);
+            self.take(rest[0]);
             rest = &rest[1..];
         }
         // A start the scanner saw that this read did not end stays with its read.
         self.shells.clear();
         &self.out
+    }
+
+    /// The bytes held after the ESC of the sequence `colors` is in.
+    fn aside(&self) -> usize {
+        match self.colors {
+            0 | FIRST => 0,
+            colors if colors < FIRST => colors - 1,
+            colors => colors - FIRST - 1,
+        }
+    }
+
+    /// On Windows, while the shell reads a line, the ten bytes of `LEGACY` in a row, whatever came before, end in default colors.
+    fn take(&mut self, byte: u8) {
+        if matches!(self.colors, 0 | FIRST) {
+            if self.colors == FIRST && byte != ESC {
+                self.colors = 0;
+            }
+            let second = self.colors == FIRST;
+            self.step(byte);
+            // vte starts an escape at every ESC; `reading` stands as the OSC it ended left it.
+            if byte == ESC && cfg!(windows) && self.reading {
+                self.colors = if second { FIRST + 1 } else { 1 };
+            } else {
+                self.colors = 0;
+            }
+            return;
+        }
+        if LEGACY[self.colors] == byte {
+            self.colors += 1;
+            if self.colors == FIRST {
+                // The first sequence goes on whole, so the parser and the tap stand in ground.
+                self.release();
+                self.out.extend_from_slice(&LEGACY[1..FIRST]);
+                self.state = State::Ground;
+            } else if self.colors == LEGACY.len() {
+                self.colors = 0;
+                self.held.clear();
+                self.out.extend_from_slice(PLAIN);
+                self.state = State::Ground;
+                self.first_recolor = !std::mem::replace(&mut self.recolored, true);
+            }
+            return;
+        }
+        // Not the pair: what was held goes on as it came; a second sequence's ESC may start the pair again.
+        let (start, from) = if self.colors > FIRST {
+            (1, FIRST + 1)
+        } else {
+            (0, 1)
+        };
+        let held = std::mem::replace(&mut self.colors, start);
+        for &again in &LEGACY[from..held] {
+            self.take(again);
+        }
+        self.take(byte);
     }
 
     fn step(&mut self, byte: u8) {
@@ -275,6 +346,14 @@ impl Prompts {
             && mark(self.body.strip_prefix(b"133;").unwrap_or_default()) == Some(Edge::End)
             && self.body.starts_with(b"133;D")
             && self.shells.pop_front().unwrap_or(false);
+        if !self.overflow {
+            match self.body.strip_prefix(b"133;").and_then(mark) {
+                Some(Edge::Input) => self.reading = true,
+                Some(Edge::Prompt) => self.reading = false,
+                Some(Edge::End) if self.body.starts_with(b"133;C") => self.reading = false,
+                _ => {}
+            }
+        }
         let rewrite = if self.overflow {
             None
         } else if let Some(edge) = self.body.strip_prefix(b"133;").and_then(mark) {
