@@ -248,12 +248,9 @@ impl SettingsWindow {
             *refused = Some(why.into());
             return cx.notify();
         };
-        if text.contains(['\n', '\r']) {
-            let why = format!(
-                "{field} is {text:?}, with a line break, which a one-line field cannot show"
-            );
+        if let Err(why) = crate::settings::one_line(field, text) {
             log::error!("settings: {why}");
-            *refused = Some(why.into());
+            *refused = Some(why.to_string().into());
             return cx.notify();
         }
         input.update(cx, |input, cx| input.set_text(text, cx));

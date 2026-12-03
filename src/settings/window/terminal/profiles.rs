@@ -133,10 +133,10 @@ impl SettingsWindow {
 /// Browse's pick into the field, which saves it; one not in UTF-8 or holding a line break stays out, logged.
 fn chosen(input: Entity<TextInput>) -> impl Fn(PathBuf, &mut Window, &mut App) + 'static {
     move |path, _, cx| match path.to_str() {
-        Some(folder) if folder.contains(['\n', '\r']) => {
-            log::error!("settings: {folder:?} holds a line break, which one line cannot show")
-        }
-        Some(folder) => input.update(cx, |input, cx| input.set_text(folder, cx)),
+        Some(folder) => match crate::settings::one_line("a profile's folder", folder) {
+            Ok(()) => input.update(cx, |input, cx| input.set_text(folder, cx)),
+            Err(why) => log::error!("settings: {why}"),
+        },
         None => log::error!("settings: {} is not in UTF-8", path.display()),
     }
 }

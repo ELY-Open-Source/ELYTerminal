@@ -170,8 +170,20 @@ pub fn load(path: &Path) -> anyhow::Result<Option<Saved>> {
     };
     let saved = serde_json::from_str(&text)
         .with_context(|| format!("sessions: {} does not read", path.display()))?;
+    names(&saved).with_context(|| format!("sessions: {} does not read", path.display()))?;
     log::info!("sessions: loaded {}", path.display());
     Ok(Some(saved))
+}
+
+/// Each session's and group's name, which a one-line field shows.
+fn names(saved: &Saved) -> anyhow::Result<()> {
+    for session in &saved.sessions {
+        crate::settings::one_line("a session's name", &session.name)?;
+    }
+    for group in &saved.groups {
+        crate::settings::one_line("a group's name", &group.name)?;
+    }
+    Ok(())
 }
 
 /// A folder as text, or on Unix its bytes where they are no UTF-8.
@@ -311,6 +323,24 @@ mod tests {
                 .expect("text"),
             pane("/a")
         );
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_does_not_read() {
+        let mut saved = Saved {
+            sessions: vec![session(None, 0, pane("/"))],
+            groups: vec![SavedGroup {
+                id: 1,
+                name: "g".into(),
+            }],
+            shown: 0,
+        };
+        names(&saved).expect("one-line names");
+        saved.sessions[0].name = "a\nb".into();
+        assert!(names(&saved).is_err(), "a session's name");
+        saved.sessions[0].name = "a".into();
+        saved.groups[0].name = "a\rb".into();
+        assert!(names(&saved).is_err(), "a group's name");
     }
 
     #[test]

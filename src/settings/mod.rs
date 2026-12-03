@@ -342,6 +342,7 @@ pub const GRADIENT_ANGLE: RangeInclusive<f32> = 0.0..=360.0;
 impl Settings {
     /// Every value inside its range, every theme built in; the error names the field.
     pub fn validate(&self) -> anyhow::Result<()> {
+        lines::check(self)?;
         within("interface_size", self.interface_size, &INTERFACE_SIZE)?;
         crate::keymap::check(&self.shortcuts)?;
         crate::keymap::check_pinned(&self.pinned)?;
@@ -475,9 +476,11 @@ fn within<T: PartialOrd + std::fmt::Display>(
 }
 
 mod cells;
+mod lines;
 mod program;
 
 pub use cells::{COLUMNS, ROWS};
+pub use lines::one_line;
 #[cfg(windows)]
 pub use program::{alias, console};
 #[cfg(test)]
