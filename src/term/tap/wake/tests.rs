@@ -3,26 +3,14 @@ use std::{collections::VecDeque, sync::Arc};
 use alacritty_terminal::{
     event::VoidListener,
     index::{Column, Line},
-    term::{Config, Term, test::TermSize},
+    term::{Config, Term, TermMode, test::TermSize},
     tty::EventedReadWrite,
     vte::ansi::Processor,
 };
 use polling::{Event, PollMode, Poller};
 
 use super::*;
-use crate::term::{
-    mouse::{Format, Tracking},
-    tap::Tapped,
-};
-
-/// Modes as nothing left them.
-const BEFORE: Before = (
-    MouseMode {
-        tracking: Tracking::Off,
-        format: Format::X10,
-    },
-    TermMode::empty(),
-);
+use crate::term::tap::Tapped;
 
 /// A pty reading `chunks`, one a read, each followed by an answer that it would block, as a nonblocking pty's.
 struct Silent {
@@ -97,7 +85,7 @@ fn read(tapped: &mut Tapped<Silent>) -> Option<Vec<u8>> {
 fn a_reset_leads_the_next_read_in_ground() {
     let (mut tapped, wake) = pair(&[b"$ ", b"x"]);
     assert_eq!(read(&mut tapped).as_deref(), Some(&b"$ "[..]));
-    wake.ask(BEFORE, 1);
+    wake.ask(1);
     let led = read(&mut tapped).expect("the reset and the program's byte");
     assert_eq!(led, [RESET, b"x"].concat());
     assert_eq!(read(&mut tapped), None, "once");
@@ -106,7 +94,7 @@ fn a_reset_leads_the_next_read_in_ground() {
 #[test]
 fn a_silent_program_s_reset_comes_alone() {
     let (mut tapped, wake) = pair(&[]);
-    wake.ask(BEFORE, 1);
+    wake.ask(1);
     assert_eq!(read(&mut tapped).as_deref(), Some(RESET));
 }
 
@@ -114,7 +102,7 @@ fn a_silent_program_s_reset_comes_alone() {
 fn a_reset_waits_out_a_sequence_and_split_characters() {
     let (mut tapped, wake) = pair(&[b"\x1b]0;ti", b"tle\x07"]);
     read(&mut tapped).expect("an open title");
-    wake.ask(BEFORE, 1);
+    wake.ask(1);
     let held = read(&mut tapped).expect("the title's end");
     assert!(
         !held.windows(RESET.len()).any(|run| run == RESET),
@@ -124,10 +112,13 @@ fn a_reset_waits_out_a_sequence_and_split_characters() {
     for chunks in [
         &[&b"\xe4"[..], b"\xb8", b"\xad"][..],
         &[&b"\x1b("[..], b"0q"][..],
+        // vte skips DEL and high bytes inside an escape.
+        &[&b"\x1b(\x7f"[..], b"0q"][..],
+        &[&b"\x1b(\xc3"[..], b"0q"][..],
     ] {
         let (mut split, wake) = pair(chunks);
         read(&mut split).expect("the first part");
-        wake.ask(BEFORE, 1);
+        wake.ask(1);
         for part in &chunks[1..] {
             assert_eq!(read(&mut split).as_deref(), Some(*part), "{chunks:?}");
         }
@@ -139,7 +130,7 @@ fn a_reset_waits_out_a_sequence_and_split_characters() {
 fn a_program_silent_inside_a_sequence_gets_it_cancelled_past_the_quiet() {
     let (mut tapped, wake) = pair(&[b"\x1b[31"]);
     read(&mut tapped).expect("half a CSI");
-    wake.ask(BEFORE, 1);
+    wake.ask(1);
     assert_eq!(read(&mut tapped), None, "nothing cut into it yet");
     std::thread::sleep(QUIET);
     let cancelled = read(&mut tapped).expect("a cancel and the reset");
@@ -147,11 +138,58 @@ fn a_program_silent_inside_a_sequence_gets_it_cancelled_past_the_quiet() {
 }
 
 #[test]
+fn a_program_writing_in_pieces_past_the_ask_s_quiet_is_not_cancelled() {
+    let (mut tapped, wake) = pair(&[b"\x1b]0;a", b"b"]);
+    read(&mut tapped).expect("an open title");
+    wake.ask(1);
+    std::thread::sleep(QUIET / 2);
+    let last = std::time::Instant::now();
+    assert_eq!(read(&mut tapped).as_deref(), Some(&b"b"[..]));
+    // Past the ask's quiet, within the last byte's.
+    std::thread::sleep(QUIET * 5 / 8);
+    let mut cancelled = read(&mut tapped);
+    // A slow scheduler may pass the last byte's quiet.
+    if last.elapsed() < QUIET {
+        assert_eq!(cancelled, None, "the title goes on");
+        assert!(wake.pending());
+        std::thread::sleep(QUIET / 2);
+        cancelled = read(&mut tapped);
+    }
+    // Preempted before the byte, the quiet may still run.
+    if cancelled.is_none() {
+        std::thread::sleep(QUIET);
+        cancelled = read(&mut tapped);
+    }
+    let cancelled = cancelled.expect("a cancel and the reset");
+    assert_eq!(cancelled, [&[CAN][..], RESET].concat());
+    assert!(!wake.pending());
+}
+
+#[test]
+fn a_cancel_inside_an_escape_ends_it_for_the_reset() {
+    let (mut tapped, wake) = pair(&[b"\x1b(\x18"]);
+    read(&mut tapped).expect("a cancelled escape");
+    wake.ask(1);
+    assert_eq!(read(&mut tapped).as_deref(), Some(RESET));
+}
+
+#[test]
 fn an_interrupted_read_keeps_the_reset_it_led() {
     let (mut tapped, wake) = pair(&[]);
     tapped.inner.interrupt = true;
-    wake.ask(BEFORE, 1);
+    wake.ask(1);
     assert_eq!(read(&mut tapped).as_deref(), Some(RESET));
+}
+
+#[test]
+fn an_interrupted_read_inside_a_sequence_is_no_silence() {
+    let (mut tapped, wake) = pair(&[b"\x1b]0;ti", b"tle\x07"]);
+    read(&mut tapped).expect("an open title");
+    tapped.spoke -= QUIET;
+    wake.ask(1);
+    tapped.inner.interrupt = true;
+    assert_eq!(read(&mut tapped).as_deref(), Some(&b"tle\x07"[..]));
+    assert_eq!(read(&mut tapped).as_deref(), Some(RESET), "no CAN");
 }
 
 #[test]
