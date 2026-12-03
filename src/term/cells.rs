@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn a_split_snapped_on_both_edges_shrinks_on() {
-        // Review 5's three panes: 880, 875 and 870 px windows, grids 210, 210, 208.
+        // Review 5's three panes, a grid snapped on both edges.
         let mut opening = Opening::new((20, 5));
         let grid = size(px(210.), px(110.));
         let first = steps(&mut opening, size(px(880.), px(120.)), grid, None);
