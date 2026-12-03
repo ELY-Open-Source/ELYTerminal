@@ -9,7 +9,7 @@ use ely_gpui_component::{
     typography::Caption,
 };
 use gpui::{
-    Action, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, StyleRefinement, Styled, Subscription, Task, Window, actions, div,
     prelude::FluentBuilder,
 };
@@ -227,11 +227,16 @@ impl Workspace {
         });
     }
 
-    /// Shows session `index`, clears its bell and its waiting mark, and gives its terminal the keys.
+    /// Shows session `index` and gives its terminal the keys.
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.sessions.len() {
-            return;
+        if index < self.sessions.len() {
+            self.show(index, window, cx);
+            self.hand_keys(window, cx);
         }
+    }
+
+    /// Shows session `index` and clears its marks; keys stay.
+    fn show(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index != self.active
             && let Some(hidden) = self.sessions.get(self.active)
         {
@@ -249,7 +254,6 @@ impl Workspace {
             pane.terminal
                 .update(cx, |view, _| view.set_front(true, window));
         }
-        window.focus(&session.terminal().focus_handle(cx), cx);
         self.active = index;
         self.show_folder(cx);
         log::debug!("app: session {} shown", index + 1);
@@ -279,7 +283,8 @@ impl Workspace {
         self.active = sessions::after_close(self.active, index, self.sessions.len());
         self.prune_groups(window, cx);
         if shown {
-            self.select(self.active, window, cx);
+            // Its keys go on once the frame drops its focus.
+            self.show(self.active, window, cx);
         } else {
             cx.notify();
         }
@@ -311,6 +316,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.watch_keys(false, window, cx);
         self.background.fit(window);
         let now = Instant::now();
         self.tick(now, cx);

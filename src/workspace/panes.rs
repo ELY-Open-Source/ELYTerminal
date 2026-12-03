@@ -122,10 +122,8 @@ impl Workspace {
             index + 1,
             session.panes.len()
         );
-        // Only the focused pane's keys move; a find box keeps its own.
+        // Its keys go on once the frame drops its focus.
         if index == self.active && had_keys {
-            let focus = self.sessions[index].terminal().focus_handle(cx);
-            window.focus(&focus, cx);
             self.show_folder(cx);
             self.retitle(window);
         }
