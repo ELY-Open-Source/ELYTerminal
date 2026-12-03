@@ -132,13 +132,13 @@ fn step(
     }
     let device = 1. / scale;
     let moved = opening.moved.get_or_insert((viewport, grid));
-    // A grid snaps to device pixels, so a small shrink may not move it.
+    // Each grid edge snaps apart; two device pixels pass.
     let held = |at: &mut Pixels, was: &mut Pixels, viewport: Pixels, grid: Pixels| {
         if (*was - grid).abs() >= px(0.01) {
             (*at, *was) = (viewport, grid);
             return false;
         }
-        *at - viewport >= px(device * (viewport / grid))
+        *at - viewport >= px(2. * device * (viewport / grid))
     };
     let (at, was) = moved;
     let across = held(&mut at.width, &mut was.width, viewport.width, grid.width);
@@ -343,6 +343,36 @@ mod tests {
         assert_eq!(
             step(&mut opening, viewport, grid, cell, None, 1.),
             Step::Fits
+        );
+    }
+
+    #[test]
+    fn a_split_snapped_on_both_edges_shrinks_on() {
+        // Review 5's three panes, a grid snapped on both edges.
+        let mut opening = Opening::new((20, 5));
+        let grid = size(px(210.), px(110.));
+        let first = steps(&mut opening, size(px(880.), px(120.)), grid, None);
+        assert_eq!(first, Step::Ask(size(px(875.), px(120.))));
+        let again = steps(&mut opening, size(px(875.), px(120.)), grid, None);
+        assert_eq!(again, Step::Ask(size(px(870.), px(120.))));
+        let grid = size(px(208.), px(110.));
+        assert_eq!(
+            steps(&mut opening, size(px(870.), px(120.)), grid, None),
+            Step::Fits
+        );
+    }
+
+    #[test]
+    fn a_grid_held_past_both_edges_snaps_ends() {
+        let mut opening = Opening::new((20, 5));
+        let grid = size(px(210.), px(110.));
+        for width in [880., 875.] {
+            let asks = steps(&mut opening, size(px(width), px(120.)), grid, None);
+            assert!(matches!(asks, Step::Ask(_)), "{asks:?}");
+        }
+        assert_eq!(
+            steps(&mut opening, size(px(870.), px(120.)), grid, None),
+            Step::Held("the layout")
         );
     }
 
