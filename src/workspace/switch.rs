@@ -22,10 +22,9 @@ pub(super) struct Palettes {
     pub(super) open: Option<Palette>,
     /// The switcher's rows, kept as it opened.
     rows: Vec<(EntityId, SharedString)>,
-    /// An exit's keys wait for the palette's close.
-    owed: bool,
     focus: [FocusHandle; 2],
     _left: [Subscription; 2],
+    _lost: Subscription,
 }
 
 impl Palettes {
@@ -37,18 +36,22 @@ impl Palettes {
                 &focus[palette as usize],
                 window,
                 move |this, _, window, cx| {
-                    this.close_palette(palette, true, window, cx);
+                    this.close_palette(palette, cx);
                     // Focus out runs while drawing, so redraw after it.
                     cx.defer_in(window, |_, window, _| window.refresh());
                 },
             )
         });
+        // Ely's root takes lost focus first; then the terminal.
+        let lost = cx.on_focus_lost(window, |this, window, cx| {
+            this.watch_keys(true, window, cx);
+        });
         Self {
             open: None,
             rows: Vec::new(),
-            owed: false,
             focus,
             _left: left,
+            _lost: lost,
         }
     }
 
@@ -65,9 +68,25 @@ fn from_shown<T: Clone>(rows: &[T], active: usize) -> Vec<T> {
     [after, before].concat()
 }
 
-/// Owed keys go on, unless a dialog took the focus.
-fn owed(owed: bool, elsewhere: bool) -> bool {
-    owed && !elsewhere
+/// Where the window's focus stands once a frame is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Held {
+    /// On nothing, or on an element the frame lacks.
+    Nowhere,
+    /// On the workspace's root, as after Ely's root took it.
+    Root,
+    /// On an element drawn: a terminal, a field, a dialog.
+    Elsewhere,
+}
+
+/// Whether the shown terminal takes keys nothing else holds; `lost` after the focused element left.
+fn takes(palette: bool, held: Held, lost: bool) -> bool {
+    !palette
+        && match held {
+            Held::Nowhere => true,
+            Held::Root => lost,
+            Held::Elsewhere => false,
+        }
 }
 
 /// A kept row's place among `live` now, or a cross.
@@ -99,46 +118,53 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes `palette` if open; `left` when its focus went elsewhere.
-    pub(super) fn close_palette(
-        &mut self,
-        palette: Palette,
-        left: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Closes `palette` if open.
+    pub(super) fn close_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         if self.palette.open != Some(palette) {
             return;
         }
         log::info!("app: a palette closes");
         self.palette.open = None;
         self.palette.rows.clear();
-        let held = &self.palette.focus[palette as usize];
-        let elsewhere = left && window.focused(cx).is_some() && !held.contains_focused(window, cx);
-        if owed(self.palette.owed, elsewhere) {
-            self.owed_keys(window, cx);
-        } else if elsewhere && self.palette.owed {
-            log::info!("app: owed keys wait for the dialog that took the focus");
-        }
         cx.notify();
     }
 
-    /// Hands on keys an exit under a palette owes.
-    pub(super) fn owed_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.palette.owed) {
-            self.hand_keys(window, cx);
-        }
-    }
-
-    /// Gives the shown terminal the keys, after an open palette.
+    /// Gives the shown terminal the keys, unless a palette holds them.
     pub(super) fn hand_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.open.is_some() {
             log::info!("app: the open palette keeps the keys until it closes");
-            self.palette.owed = true;
         } else if let Some(session) = self.sessions.get(self.active) {
             let focus = gpui::Focusable::focus_handle(session.terminal(), cx);
             window.focus(&focus, cx);
         }
+    }
+
+    /// Once this frame is drawn, settles keys nothing holds.
+    pub(super) fn watch_keys(&self, lost: bool, window: &Window, cx: &mut Context<Self>) {
+        cx.defer_in(window, move |this, window, cx| {
+            this.settle_keys(lost, window, cx)
+        });
+    }
+
+    /// Gives the shown terminal keys no drawn element holds.
+    fn settle_keys(&mut self, lost: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let held = match window.focused(cx) {
+            Some(focused) if focused == self.focus => Held::Root,
+            Some(focused) if focused.is_rendered(window) => Held::Elsewhere,
+            _ => Held::Nowhere,
+        };
+        if !takes(self.palette.open.is_some(), held, lost) {
+            return;
+        }
+        let Some(session) = self.sessions.get(self.active) else {
+            return;
+        };
+        let focus = gpui::Focusable::focus_handle(session.terminal(), cx);
+        if focus.is_focused(window) {
+            return;
+        }
+        log::info!("app: the keys were held {held:?}; the shown terminal takes them");
+        window.focus(&focus, cx);
     }
 
     /// The switcher over the rows kept as it opened.
@@ -150,10 +176,8 @@ impl Workspace {
         let items = (self.palette.rows.iter())
             .map(|(id, name)| Choice::new(id.to_string(), name.clone()).note(note(id, &live)));
         let (closer, this) = (cx.entity(), cx.entity());
-        let switcher = QuickSwitcher::new("switch-session", items, move |window, cx| {
-            closer.update(cx, |this, cx| {
-                this.close_palette(Palette::Sessions, false, window, cx)
-            })
+        let switcher = QuickSwitcher::new("switch-session", items, move |_, cx| {
+            closer.update(cx, |this, cx| this.close_palette(Palette::Sessions, cx))
         });
         Some(switcher.on_switch(move |id: &SharedString, window, cx| {
             this.update(cx, |this, cx| {
@@ -190,9 +214,28 @@ mod tests {
     }
 
     #[test]
-    fn owed_keys_stay_with_a_dialog_the_focus_went_to() {
-        assert!(owed(true, false), "focus inside the palette or nowhere");
-        assert!(!owed(true, true), "a quit's dialog took the focus");
-        assert!(!owed(false, false), "nothing owed");
+    fn keys_nothing_holds_go_to_the_shown_terminal() {
+        // A dialog's close gave the focus back to a gone palette.
+        assert!(takes(false, Held::Nowhere, false));
+        assert!(takes(false, Held::Nowhere, true));
+        // The focused pane exited, and Ely's root took the focus.
+        assert!(takes(false, Held::Root, true));
+    }
+
+    #[test]
+    fn keys_an_element_holds_stay_there() {
+        // A press on the chrome left the focus on the root.
+        assert!(!takes(false, Held::Root, false));
+        // A dialog or a field: an exit takes nothing from it.
+        assert!(!takes(false, Held::Elsewhere, false));
+        assert!(!takes(false, Held::Elsewhere, true));
+    }
+
+    #[test]
+    fn an_open_palette_keeps_the_keys() {
+        for held in [Held::Nowhere, Held::Root, Held::Elsewhere] {
+            assert!(!takes(true, held, false), "{held:?}");
+            assert!(!takes(true, held, true), "{held:?} after a loss");
+        }
     }
 }
