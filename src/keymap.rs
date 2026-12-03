@@ -33,7 +33,7 @@ pub const MODIFIERS: [&str; 5] = ["shift", "control", "alt", "platform", "functi
 /// Ely's focus keys, which the terminal hands its program: bound deeper than any command, so none takes them.
 const FOCUS_KEYS: [&str; 4] = ["tab", "shift-tab", "f6", "shift-f6"];
 
-/// Where a key that types runs: outside Ely's text fields, the palettes' among them.
+/// Where typing keys bind: outside Ely's text fields.
 const OUTSIDE_FIELDS: &str = "!ElyInput";
 
 /// The keys the user chose, by command; a command it leaves out keeps its own.
@@ -65,7 +65,7 @@ impl Command {
             .is_none_or(|context| context != input::FIND_INPUT && context != window::CONTEXT)
     }
 
-    /// The context `key` binds in: its own, and outside text fields for a key that types, but the find box's own.
+    /// The context `key` binds in; typing keys skip text fields.
     fn binds(&self, key: &str) -> Option<String> {
         let own = self.context.map(str::to_string);
         if !types(key) || self.context == Some(input::FIND_INPUT) {
@@ -129,7 +129,7 @@ impl Command {
     }
 }
 
-/// Whether `key` types into a text field: a character, alone or with Shift.
+/// Whether `key` types a character, alone or with Shift.
 fn types(key: &str) -> bool {
     Keystroke::parse_with_os(key, OS).is_ok_and(|stroke| {
         let held = stroke.modifiers;
