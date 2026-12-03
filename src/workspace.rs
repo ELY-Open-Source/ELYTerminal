@@ -9,7 +9,7 @@ use ely_gpui_component::{
     typography::Caption,
 };
 use gpui::{
-    Action, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    Action, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, StyleRefinement, Styled, Subscription, Task, Window, actions, div,
     prelude::FluentBuilder,
 };
@@ -98,8 +98,10 @@ pub struct Workspace {
     choosing_folder: bool,
     folder_actions: bool,
     palette: switch::Palettes,
-    /// The foot's scroll, which a key reads to run only a snippet in view.
+    /// The foot's scroll, so keys run only snippets in view.
     foot_scroll: gpui::ScrollHandle,
+    /// The foot's scroll as the last frame drew it.
+    foot_drawn: std::rc::Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,
     /// The sessions' groups, in the order their rows show.
@@ -153,6 +155,7 @@ impl Workspace {
             folder_actions: false,
             palette: switch::Palettes::new(window, cx),
             foot_scroll: gpui::ScrollHandle::new(),
+            foot_drawn: Default::default(),
             leaving: None,
             groups: Vec::new(),
             kept: restore::Kept::at_quit(cx),
@@ -224,11 +227,16 @@ impl Workspace {
         });
     }
 
-    /// Shows session `index`, clears its bell and its waiting mark, and gives its terminal the keys.
+    /// Shows session `index` and gives its terminal the keys.
     pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.sessions.len() {
-            return;
+        if index < self.sessions.len() {
+            self.show(index, window, cx);
+            self.hand_keys(window, cx);
         }
+    }
+
+    /// Shows session `index` and clears its marks; keys stay.
+    fn show(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index != self.active
             && let Some(hidden) = self.sessions.get(self.active)
         {
@@ -246,7 +254,6 @@ impl Workspace {
             pane.terminal
                 .update(cx, |view, _| view.set_front(true, window));
         }
-        window.focus(&session.terminal().focus_handle(cx), cx);
         self.active = index;
         self.show_folder(cx);
         log::debug!("app: session {} shown", index + 1);
@@ -276,7 +283,8 @@ impl Workspace {
         self.active = sessions::after_close(self.active, index, self.sessions.len());
         self.prune_groups(window, cx);
         if shown {
-            self.select(self.active, window, cx);
+            // Its keys go on once the frame drops its focus.
+            self.show(self.active, window, cx);
         } else {
             cx.notify();
         }
@@ -308,6 +316,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.watch_keys(false, window, cx);
         self.background.fit(window);
         let now = Instant::now();
         self.tick(now, cx);
