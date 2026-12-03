@@ -33,6 +33,9 @@ pub const MODIFIERS: [&str; 5] = ["shift", "control", "alt", "platform", "functi
 /// Ely's focus keys, which the terminal hands its program: bound deeper than any command, so none takes them.
 const FOCUS_KEYS: [&str; 4] = ["tab", "shift-tab", "f6", "shift-f6"];
 
+/// Where typing keys bind: outside Ely's text fields.
+const OUTSIDE_FIELDS: &str = "!ElyInput";
+
 /// The keys the user chose, by command; a command it leaves out keeps its own.
 pub type Shortcuts = BTreeMap<String, Vec<String>>;
 
@@ -60,6 +63,17 @@ impl Command {
     pub fn pinnable(&self) -> bool {
         self.context
             .is_none_or(|context| context != input::FIND_INPUT && context != window::CONTEXT)
+    }
+
+    /// The context `key` binds in; typing keys skip text fields.
+    fn binds(&self, key: &str) -> Option<String> {
+        let own = self.context.map(str::to_string);
+        if !types(key) || self.context == Some(input::FIND_INPUT) {
+            return own;
+        }
+        Some(own.map_or(OUTSIDE_FIELDS.to_string(), |own| {
+            format!("{own} && {OUTSIDE_FIELDS}")
+        }))
     }
 
     /// What it runs.
@@ -113,6 +127,15 @@ impl Command {
         let settings = |command: &Self| command.context == Some(window::CONTEXT);
         self.context.is_none() || other.context.is_none() || settings(self) == settings(other)
     }
+}
+
+/// Whether `key` types a character, alone or with Shift.
+fn types(key: &str) -> bool {
+    Keystroke::parse_with_os(key, OS).is_ok_and(|stroke| {
+        let held = stroke.modifiers;
+        let typed = stroke.key == "space" || stroke.key.chars().count() == 1;
+        typed && !(held.control || held.alt || held.platform || held.function)
+    })
 }
 
 /// Refuses a command no table names, a key that does not read, and a key two commands of one window hold.
@@ -220,14 +243,21 @@ pub fn apply(cx: &mut App) {
                 );
             }
         }
-        let context = command.context.map(|context| {
-            KeyBindingContextPredicate::parse(context)
-                .expect("a command's context parses")
-                .into()
-        });
         for key in command.keys(&shortcuts, &commands) {
+            let binds = command.binds(&key);
+            let context = binds.as_deref().map(|context| {
+                KeyBindingContextPredicate::parse(context)
+                    .expect("a command's context parses")
+                    .into()
+            });
+            if binds.as_deref() != command.context {
+                log::info!(
+                    "keymap: {}'s {key} types, so it runs outside text fields",
+                    command.name
+                );
+            }
             let action = command.action.boxed_clone();
-            let binding = KeyBinding::load(&key, action, context.clone(), false, None, cx)
+            let binding = KeyBinding::load(&key, action, context, false, None, cx)
                 .expect("the settings checked the key");
             bindings.push(binding);
         }
