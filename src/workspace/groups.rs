@@ -179,7 +179,7 @@ impl Workspace {
             return;
         };
         let held = input.focus_handle(cx).is_focused(window);
-        let name = input.read(cx).text().trim().to_string();
+        let name = super::rename::named(input.read(cx).text());
         match (keep, name.is_empty()) {
             (true, false) => {
                 log::info!("app: group {:?} is named {name:?}", found.name);

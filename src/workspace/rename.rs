@@ -97,7 +97,7 @@ impl Workspace {
         if !keep {
             log::debug!("app: session {pid} keeps its name");
         } else {
-            session.name = input.read(cx).text().trim().to_string();
+            session.name = named(input.read(cx).text());
             if session.name.is_empty() {
                 log::info!("app: session {pid} takes its program's title again");
             } else {
@@ -109,5 +109,19 @@ impl Workspace {
         }
         self.retitle(window);
         cx.notify();
+    }
+}
+
+/// What a rename field's text names: trimmed, each line break a space, as the field shows it.
+pub(super) fn named(text: &str) -> String {
+    crate::settings::flat(text).trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_name_holds_no_line_break() {
+        assert_eq!(super::named(" a\nb\r "), "a b");
+        assert_eq!(super::named("plain"), "plain");
     }
 }
