@@ -1,14 +1,9 @@
 //! The private modes the tap follows before the parser.
 
-use std::time::{Duration, Instant};
-
 use futures::channel::mpsc::UnboundedSender;
 
 use super::PARAMS;
 use crate::term::{mouse::MouseMode, pty::PtyEvent};
-
-/// How long vte holds synchronized output unended.
-const SYNC: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Csi {
@@ -29,8 +24,6 @@ pub(crate) struct Modes {
     /// Past a `:`, whose subparameters the parser's mode sets skip.
     sub: bool,
     pub(super) mode: MouseMode,
-    /// When mode 2026 was last set and not ended.
-    sync: Option<Instant>,
     /// Keys go as Windows' records, as ConPTY asks; a full reset ends it, as in Windows Terminal.
     #[cfg(windows)]
     pub(super) win32: bool,
@@ -40,11 +33,6 @@ impl Modes {
     /// Whether no sequence is under way.
     pub(crate) fn ground(&self) -> bool {
         self.state == Csi::Ground
-    }
-
-    /// Whether the parser buffers what it meets, under synchronized output.
-    pub(super) fn held(&self) -> bool {
-        self.sync.is_some_and(|since| since.elapsed() < SYNC)
     }
 
     /// Scans `read` and reports each change.
@@ -121,9 +109,6 @@ impl Modes {
                 (Csi::Private, b'h' | b'l') => {
                     for &mode in &self.params {
                         self.mode.apply(mode, byte == b'h');
-                        if mode == 2026 {
-                            self.sync = (byte == b'h').then(Instant::now);
-                        }
                         #[cfg(windows)]
                         if mode == crate::term::win32::MODE {
                             self.win32 = byte == b'h';

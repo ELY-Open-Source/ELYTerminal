@@ -35,8 +35,6 @@ pub enum PtyEvent {
     /// A folder, and the host it lies on when another.
     Folder(PathBuf, Option<String>),
     Mouse(MouseMode),
-    /// The parser met the view's reset, held by a sync or not.
-    ModesReset(bool),
     /// An OSC 133 mark, and who held the terminal then.
     Mark(Mark, Holder),
     /// OSC 7501 status, with the group holding the terminal then.
@@ -235,7 +233,7 @@ pub fn adopt(
     Ok((pty, events, launch))
 }
 
-/// Runs the grid and its event loop on a started pty; `login` names the tap's shell on Unix, `shell` whether it is one and its marks' token.
+/// Runs the grid and its event loop on `raw`.
 #[cfg_attr(windows, allow(unused_variables))]
 fn run(
     raw: Raw,

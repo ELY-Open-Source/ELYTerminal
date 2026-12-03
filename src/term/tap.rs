@@ -40,8 +40,6 @@ pub(crate) struct Tapped<P> {
     wake: Arc<Wake>,
     /// What the parser holds that the scanners do not, which a reset would split.
     edge: Edge,
-    /// A reset went on, held or not; the next read reports it.
-    landed: Option<bool>,
     /// When the program last wrote.
     spoke: Instant,
     last: Option<PathBuf>,
@@ -65,7 +63,6 @@ impl<P> Tapped<P> {
             pid,
             wake,
             edge: Edge::default(),
-            landed: None,
             spoke: Instant::now(),
             last: None,
             shell: Shell::default(),
@@ -83,7 +80,7 @@ impl<P> Tapped<P> {
         self
     }
 
-    /// Marks that the session started an interactive shell, whose command ends reset, and the token its marks carry.
+    /// The session's shell, started or not, and its token.
     pub fn started(mut self, (shell, token): (bool, Option<&str>)) -> Self {
         self.shell.started = shell;
         self.shell.token = token.map(|token| token.as_bytes().to_vec());
@@ -123,6 +120,7 @@ impl<P: EventedReadWrite> Tapped<P> {
             match io::Read::read(self.inner.reader(), &mut buf[count..]) {
                 Ok(0) => return Ok((count, true)),
                 Ok(got) => count += got,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if count == 0 => return Err(error),
                 // The error comes again at the next read.
                 Err(_) => return Ok((count, true)),
@@ -490,4 +488,4 @@ use holder::{idle, nested};
 pub(crate) use modes::Modes;
 use wake::Edge;
 pub(crate) use wake::RESET;
-pub use wake::{Before, QUIET, Wake};
+pub use wake::{QUIET, Wake};

@@ -105,7 +105,7 @@ fn tokened() -> Shell {
     }
 }
 
-/// Reads `body` as its mark while `group` holds the terminal of pty 10.
+/// Reads `body` as a mark while `group` holds.
 fn hear(body: &[u8], group: i32, shell: &mut Shell, nested: bool) -> (Holder, Option<bool>) {
     let mark = marks::read(&body[4..]).expect("a mark");
     let lone = move |_: Option<i32>, _: Click| nested;
@@ -189,7 +189,7 @@ fn a_nested_shell_s_d_leaves_the_session_s_own_command_open() {
         (Holder::Shell, Some(true))
     );
     assert_eq!(hear(D, 10, &mut shell, false), (Holder::Shell, Some(true)));
-    // An unnamed outer shell, fish's own marks, keeps its command too.
+    // An unnamed outer shell keeps its command too.
     let mut fish = Shell {
         started: true,
         ..Shell::default()

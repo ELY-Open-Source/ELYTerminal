@@ -2,12 +2,11 @@
 
 #[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::Mutex;
 use std::{
     io,
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 #[cfg(unix)]
@@ -16,12 +15,11 @@ use std::{
     os::unix::net::UnixStream,
 };
 
-use alacritty_terminal::{term::TermMode, tty::EventedReadWrite};
+use alacritty_terminal::tty::EventedReadWrite;
 #[cfg(windows)]
 use polling::Poller;
 
 use super::Tapped;
-use crate::term::{mouse::MouseMode, pty::PtyEvent};
 
 /// What a program that died left on, turned off: mouse tracking and its formats, focus reporting off Windows, every kitty flag; and the cursor shown.
 #[cfg(not(windows))]
@@ -35,17 +33,12 @@ pub(crate) const RESET: &[u8] =
 /// Cancels a sequence a program died inside.
 const CAN: u8 = 0x18;
 
-/// How long past its last byte a program stays silent inside a sequence before the reset cancels it.
+/// Silence past the pty's last byte that cancels.
 pub const QUIET: Duration = Duration::from_millis(300);
-
-/// The modes as a reset was asked: the view's mouse mode and the parser's.
-pub type Before = (MouseMode, TermMode);
 
 /// A reset the view asked for, and how it wakes the pty's loop.
 pub struct Wake {
     pending: AtomicBool,
-    /// The modes as it was asked.
-    asked: Mutex<Option<Before>>,
     /// A pipe registered beside the pty: a byte written makes the loop read.
     #[cfg(unix)]
     pipe: (UnixStream, UnixStream),
@@ -90,7 +83,6 @@ impl Wake {
     pub fn new() -> io::Result<Self> {
         Ok(Self {
             pending: AtomicBool::new(false),
-            asked: Mutex::new(None),
             #[cfg(unix)]
             pipe: {
                 let (ear, bell) = UnixStream::pair()?;
@@ -103,16 +95,10 @@ impl Wake {
         })
     }
 
-    /// Asks the tap's next read to carry the reset, keeping `before` to tell what changed, and makes the loop read now.
-    pub fn ask(&self, before: Before, pid: u32) {
-        *self.asked.lock().expect("the wake's ask") = Some(before);
+    /// Asks the next read to carry the reset.
+    pub fn ask(&self, pid: u32) {
         self.pending.store(true, Ordering::Relaxed);
         self.ring(pid);
-    }
-
-    /// The modes as the reset that landed was asked.
-    pub fn before(&self) -> Option<Before> {
-        *self.asked.lock().expect("the wake's ask")
     }
 
     /// Makes alacritty's loop read: a byte into the pipe on Unix, its pty token's packet on Windows.
@@ -150,7 +136,7 @@ impl Wake {
         &self.pipe.0
     }
 
-    /// Whether a reset asked for has yet to reach the stream.
+    /// Whether a reset has yet to reach the stream.
     pub fn pending(&self) -> bool {
         self.pending.load(Ordering::Relaxed)
     }
@@ -178,7 +164,12 @@ impl<P: EventedReadWrite> Tapped<P> {
         self.scanner.ground() && self.modes.ground() && self.prompts.ground() && self.edge.ground()
     }
 
-    /// Fills `buf[..take]`: the reset leads the program's bytes when one is asked and the parser stands in ground, or comes alone after CAN once a program inside a sequence wrote nothing for `QUIET`.
+    /// Whether a reset waits past a program's `QUIET` silence.
+    fn silent(&self) -> bool {
+        self.wake.pending() && self.spoke.elapsed() >= QUIET
+    }
+
+    /// Fills `buf[..take]`, a reset asked for leading or cancelling.
     pub(super) fn fill_resetting(
         &mut self,
         buf: &mut [u8],
@@ -190,17 +181,6 @@ impl<P: EventedReadWrite> Tapped<P> {
             let mut drained = [0; 64];
             while matches!((&self.wake.pipe.0).read(&mut drained), Ok(got) if got > 0) {}
         }
-        // The parser met a reset the last read carried.
-        if let Some(held) = self.landed.take()
-            && self
-                .events
-                .unbounded_send(PtyEvent::ModesReset(held))
-                .is_err()
-        {
-            log::debug!("pty {}: a reset after its session closed", self.pid);
-        }
-        // The reset leads, so the parser meets it now.
-        let held = self.modes.held();
         let mut led = 0;
         if self.ground() {
             led = self.wake.write(&mut buf[..take], false, self.pid);
@@ -213,23 +193,22 @@ impl<P: EventedReadWrite> Tapped<P> {
             Ok((count, dry)) if led + count > 0 => (led + count, dry),
             // The error comes again at the next read.
             Err(_) if led > 0 => (led, true),
-            Ok(_) | Err(_) if self.wake.pending() && self.spoke.elapsed() >= QUIET => {
-                led = self.wake.write(&mut buf[..take], true, self.pid);
-                (led, true)
+            Ok((0, _)) if self.silent() => {
+                (self.wake.write(&mut buf[..take], true, self.pid), true)
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && self.silent() => {
+                (self.wake.write(&mut buf[..take], true, self.pid), true)
             }
             Ok(nothing) => nothing,
             Err(error) => return Err(error),
         };
-        if led > 0 {
-            self.landed = Some(held);
-        }
         Ok((count, dry))
     }
 
-    /// Follows what the parser holds after `passed`, and wakes the loop again when a reset landed, to report it, or waits for a stream now in ground.
+    /// Follows the parser past `passed`; wakes a grounded reset.
     pub(super) fn settle(&mut self, passed: &[u8]) {
         self.edge.feed(passed);
-        if self.landed.is_some() || (self.wake.pending() && self.ground()) {
+        if self.wake.pending() && self.ground() {
             self.wake.ring(self.pid);
         }
     }

@@ -26,19 +26,19 @@ pub(super) fn held(
             (Holder::Shell, None)
         }
         Mark::Prompt(click) => (prompter(click, holder(), pid, shell.named, prompts), None),
-        // The token names the shell's own C, whoever holds the terminal.
+        // The token names the shell's own C, whoever holds.
         Mark::Output if shell.owns(body) => {
             shell.open = true;
             (Holder::Unknown, None)
         }
-        // An unnamed shell's command may hold the terminal already, so any C counts.
+        // An unnamed shell's command may hold already: any C counts.
         Mark::Output => {
             shell.ran = true;
             shell.spent.clear();
             shell.open |= shell.token.is_none();
             (Holder::Unknown, None)
         }
-        // The shell's own D, read late or not, ends its own C alone.
+        // The shell's own D ends its own C alone.
         Mark::Done(_) if shell.owns(body) => {
             shell.ran = false;
             (Holder::Shell, Some(std::mem::take(&mut shell.open)))
@@ -266,16 +266,16 @@ pub(super) struct Shell {
     pub started: bool,
     /// A C came since the session's shell's D.
     pub ran: bool,
-    /// Groups whose D ended a command since the last C.
+    /// Groups whose D came since the last C.
     pub spent: Vec<i32>,
-    /// The session's shell's command is open, which its own D ends.
+    /// The session's shell's command is open.
     pub open: bool,
-    /// What the shell's integration writes on its own C and D.
+    /// What the shell's integration writes on its marks.
     pub token: Option<Vec<u8>>,
 }
 
 impl Shell {
-    /// Whether a C or D body carries the session's token.
+    /// Whether a mark's body carries the session's token.
     fn owns(&self, body: &[u8]) -> bool {
         self.token
             .as_deref()

@@ -61,7 +61,7 @@ pub(crate) fn ours(body: &[u8]) -> bool {
         .any(|option| option == b"aid=elyterminal")
 }
 
-/// The session's token a C or D of its own shell carries, `ely=TOKEN`.
+/// The session's token its shell's marks carry, `ely=TOKEN`.
 pub(crate) fn token(body: &[u8]) -> Option<&[u8]> {
     body.split(|&byte| byte == b';')
         .skip(1)

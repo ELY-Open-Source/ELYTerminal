@@ -156,10 +156,10 @@ fn unc(folder: &Path) -> bool {
     matches!(first, Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::UNC(..)))
 }
 
-/// The variable that hands zsh and bash their session's token.
+/// The variable handing zsh and bash their session's token.
 const TOKEN: &str = "ELY_MARK";
 
-/// A session's token, which its shell writes on its own C and D.
+/// A session's token, written on its shell's own marks.
 fn fresh() -> anyhow::Result<String> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes)
