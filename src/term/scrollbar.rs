@@ -80,15 +80,22 @@ fn thumb(span: Span, height: Pixels, min_thumb: Pixels) -> (Pixels, Pixels) {
 /// The pointer in the terminals' window, as last heard.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Pointer {
+    /// Whether a move or an exit was heard yet.
+    heard: bool,
     inside: bool,
     released: bool,
+    /// Released while the window did not hover, as Windows' file drop.
+    dropped: bool,
 }
 
 /// What a window hears of the pointer.
 #[derive(Clone, Copy, Debug)]
 enum Heard {
     Moved,
-    Released,
+    /// A release, and whether the window hovered then.
+    Released {
+        hovered: bool,
+    },
     Left,
     /// A file drag's exit, which macOS also sends after a drop.
     DragLeft,
@@ -98,19 +105,25 @@ impl Pointer {
     fn after(self, heard: Heard) -> Self {
         match heard {
             Heard::Moved => Self {
+                heard: true,
                 inside: true,
                 released: false,
+                dropped: false,
             },
-            Heard::Released => Self {
+            Heard::Released { hovered } => Self {
                 released: true,
+                dropped: !hovered,
                 ..self
             },
             Heard::Left => Self {
+                heard: true,
                 inside: false,
+                dropped: false,
                 ..self
             },
             // A drop is a release, and leaves the pointer inside.
             Heard::DragLeft => Self {
+                heard: true,
                 inside: self.inside && self.released,
                 ..self
             },
@@ -120,12 +133,34 @@ impl Pointer {
 
 thread_local! {
     /// Outlives each bar, so a new bar knows it.
-    static POINTER: Cell<Pointer> = const { Cell::new(Pointer { inside: false, released: false }) };
+    static POINTER: Cell<Pointer> = const {
+        Cell::new(Pointer { heard: false, inside: false, released: false, dropped: false })
+    };
 }
 
-/// Whether the pointer is in the window; Windows sends no exit.
-fn present(window: &Window, cx: &App) -> bool {
-    POINTER.get().inside && (!cfg!(windows) || window.is_window_hovered() || cx.has_active_drag())
+/// Whether the pointer is in the window, on Windows' rule or the others'.
+fn present(pointer: Pointer, windows: bool, hovered: bool, dragging: bool) -> bool {
+    if !pointer.heard {
+        // Unheard of: the window's own hover, on macOS its activation.
+        return hovered;
+    }
+    // Windows sends no exit; an OLE drop's moves set no hover.
+    pointer.inside && (!windows || hovered || dragging || pointer.dropped)
+}
+
+/// Whether the pointer is in this window now.
+fn here(window: &Window, cx: &App) -> bool {
+    present(
+        POINTER.get(),
+        cfg!(windows),
+        window.is_window_hovered(),
+        cx.has_active_drag(),
+    )
+}
+
+/// Whether the thumb draws wide in a frame.
+fn wide(held: bool, present: bool, pointed: bool) -> bool {
+    held || (present && pointed)
 }
 
 /// Whether this frame's bar holds the pointer; keyboard modality hides hover.
@@ -142,14 +177,18 @@ pub(super) fn watch(view: EntityId) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |_, _, window, cx| {
-            let was = present(window, cx);
+            let was = here(window, cx);
             let hear = move |heard: Heard, window: &Window, cx: &mut App| {
                 let before = POINTER.get();
                 POINTER.set(before.after(heard));
-                if before.inside != POINTER.get().inside {
-                    log::trace!("scrollbar: the pointer in the window: {}", !before.inside);
+                let now = POINTER.get();
+                if before.inside != now.inside {
+                    log::trace!("scrollbar: the pointer in the window: {}", now.inside);
                 }
-                if present(window, cx) != was {
+                if before.dropped != now.dropped {
+                    log::trace!("scrollbar: released without hover: {}", now.dropped);
+                }
+                if here(window, cx) != was {
                     cx.notify(view);
                 }
             };
@@ -160,7 +199,8 @@ pub(super) fn watch(view: EntityId) -> impl IntoElement {
             });
             window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
-                    hear(Heard::Released, window, cx);
+                    let hovered = window.is_window_hovered();
+                    hear(Heard::Released { hovered }, window, cx);
                 }
             });
             window.on_mouse_event(move |_: &MouseExitEvent, phase, window, cx| {
@@ -222,7 +262,7 @@ pub(super) fn bar(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |bounds, hitbox, window, cx| {
             let pointed = over(&hitbox, window);
-            let wide = HELD.get() == Some(owner) || (present(window, cx) && pointed);
+            let wide = wide(HELD.get() == Some(owner), here(window, cx), pointed);
             let (top, length) = thumb(span, bounds.size.height, min_thumb);
             let width = if wide { thickness } else { thin };
             let origin = point(bounds.right() - thin - width, bounds.top() + top);
@@ -307,6 +347,12 @@ impl TerminalView {
 mod tests {
     use super::*;
 
+    fn after(heard: &[Heard]) -> Pointer {
+        heard
+            .iter()
+            .fold(Pointer::default(), |pointer, heard| pointer.after(*heard))
+    }
+
     #[test]
     fn the_thumb_stands_where_the_view_stands_in_the_history() {
         let span = |offset| Span {
@@ -357,22 +403,18 @@ mod tests {
 
     #[test]
     fn the_pointer_stays_inside_after_a_drop_and_leaves_with_a_drag() {
-        let at = |heard: &[Heard]| {
-            heard
-                .iter()
-                .fold(Pointer::default(), |pointer, heard| pointer.after(*heard))
-                .inside
-        };
+        const RELEASED: Heard = Heard::Released { hovered: true };
+        let at = |heard: &[Heard]| after(heard).inside;
         assert!(!at(&[]), "unheard of");
         assert!(at(&[Heard::Moved]));
         assert!(!at(&[Heard::Moved, Heard::Left]));
         assert!(at(&[Heard::Moved, Heard::Left, Heard::Moved]));
         assert!(
-            at(&[Heard::Moved, Heard::Released, Heard::DragLeft]),
+            at(&[Heard::Moved, RELEASED, Heard::DragLeft]),
             "a dropped file's exit"
         );
         assert!(
-            !at(&[Heard::Moved, Heard::Released, Heard::Moved, Heard::DragLeft]),
+            !at(&[Heard::Moved, RELEASED, Heard::Moved, Heard::DragLeft]),
             "a file drag that left after a click"
         );
         assert!(
@@ -380,9 +422,58 @@ mod tests {
             "a file drag that left"
         );
         assert!(
-            !at(&[Heard::Left, Heard::Released, Heard::DragLeft]),
+            !at(&[Heard::Left, RELEASED, Heard::DragLeft]),
             "a release outside brings nothing in"
         );
+    }
+
+    #[test]
+    fn windows_keeps_a_dropped_file_s_pointer_on_the_track_wide() {
+        // The paint's choice on Windows' rule, the track hit.
+        let paint = |heard: &[Heard], hovered, dragging| {
+            wide(false, present(after(heard), true, hovered, dragging), true)
+        };
+        let drop = [Heard::Moved, Heard::Released { hovered: false }];
+        assert!(paint(&[Heard::Moved], false, true), "an OLE drag over it");
+        assert!(paint(&drop, false, false), "dropped, no hover set");
+        assert!(
+            paint(&[drop[0], drop[1], Heard::Moved], true, false),
+            "then a move of the mouse's own"
+        );
+        assert!(
+            !paint(&[drop[0], drop[1], Heard::Moved], false, false),
+            "which then left the window"
+        );
+        let click = [Heard::Moved, Heard::Released { hovered: true }];
+        assert!(paint(&click, true, false), "a click on the track");
+        assert!(!paint(&click, false, false), "left after the click");
+        assert!(
+            !wide(false, present(after(&drop), true, false, false), false),
+            "dropped off the track"
+        );
+        assert!(
+            !wide(false, present(after(&click), false, false, false), false),
+            "elsewhere, off the track"
+        );
+    }
+
+    #[test]
+    fn a_pointer_unheard_of_is_where_the_window_s_hover_says() {
+        let unheard = Pointer::default();
+        for windows in [false, true] {
+            assert!(present(unheard, windows, true, false), "hovered");
+            assert!(!present(unheard, windows, false, false), "not hovered");
+            assert!(wide(false, present(unheard, windows, true, false), true));
+            assert!(!wide(false, present(unheard, windows, true, false), false));
+        }
+        let clicked = unheard.after(Heard::Released { hovered: true });
+        assert!(
+            present(clicked, false, true, false),
+            "a click tells no move"
+        );
+        let left = unheard.after(Heard::Left);
+        assert!(!present(left, false, true, false), "an exit is heard");
+        assert!(wide(true, false, false), "a held thumb, wherever");
     }
 
     #[test]
