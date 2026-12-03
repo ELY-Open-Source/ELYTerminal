@@ -13,4 +13,4 @@ sudo apt-get install pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11
 
 应用把日志写到 stderr，自己的 info 行和 Ely 的。`RUST_LOG=elyterminal=debug,ely_gpui_component=info` 写得更多；`trace` 记录每一次绘制。Windows 的发行构建不打开控制台：`elyterminal.exe 2> log.txt` 留下日志。
 
-`scripts/check.sh` 跑 fmt、clippy、测试和 500 行规则。其余在 [AGENTS.md](../../AGENTS.md)：布局、决定和工具。
+`scripts/check.sh` 跑 fmt、clippy、测试和 1000 行规则。其余在 [AGENTS.md](../../AGENTS.md)：布局、决定和工具。

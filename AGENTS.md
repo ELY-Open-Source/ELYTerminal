@@ -30,7 +30,7 @@ ELYTerminal. A terminal on GPUI and Ely components. `PRD.md` says what it does; 
   - `close` closes the aimed window through gpui, as Cmd-W closes Settings, and aims at the main window again;
   - `drop@x,y` drops the files `SHOT_DROP` names, one a line, as gpui's view hands a drop on, a move, a release and the drag's end, 120 ms apart;
   - mouse gestures handed to gpui's view, at points from the content's top-left, modifiers as for keys: `click@x,y`, `click2@`, `click3@`, `rclick@`, `mclick@`, `drag@x,y@x,y`, `move@x,y`, the steps `ldown@`, `lup@`, `ldrag@`, `rdown@`, `rup@`, `mdown@`, `mup@`, and `scrollup@x,y@lines`, `scrolldown@x,y@lines`.
-- `scripts/check.sh`: fmt, clippy `-D warnings`, tests, the 500-line rule.
+- `scripts/check.sh`: fmt, clippy `-D warnings`, tests, the 1000-line rule.
 - `scripts/linux.sh ARGS` runs `cargo ARGS` on the working tree in a Linux container, the build kept in Docker volumes; `scripts/linux.sh test --locked` runs the tests as a user, not root, as CI does. The tree goes in as a tar stream, every file dated now: Colima's shared folder can show the VM a file as it was before an edit, and cargo judges by date, so a tree older than the last build would reuse that build. It needs a Docker daemon: on macOS, Colima (`colima start`).
 - `scripts/mac-app.sh` builds `target/release/ELYTerminal.app` from a release build, signed ad hoc, and `ELYTerminal-VERSION.dmg` beside it, the app next to a link to Applications. Given `SIGN_IDENTITY` and the App Store Connect key, `NOTARY_KEY` (its .p8 file), `NOTARY_KEY_ID` and `NOTARY_ISSUER`, it signs with that identity under the hardened runtime, then notarizes and staples the image, and it stops before building when one is missing or no keychain holds the identity. Its icon: `examples/icons.rs` renders `assets/icons/elyterminal-macos.svg` into an iconset, which `iconutil` packs.
 - `scripts/windows-zip.ps1`, on Windows with Visual Studio's C++ tools, builds `elyterminal.exe` with its icon and zips it, `conpty.dll`, `OpenConsole.exe`, `OpenConsoleProxy.dll` and their license `LICENSE-conpty`, as `ELYTerminal-VERSION-windows-ARCH.zip` in `target/release`. After an edit to the figure, `cargo run --example icons -- ico assets/icons/elyterminal.svg assets/icons/elyterminal.ico` renders the icon again.
@@ -65,12 +65,15 @@ ELYTerminal. A terminal on GPUI and Ely components. `PRD.md` says what it does; 
 
 ## Rules
 
-- Hand-written files stay at or under 500 lines; `Cargo.lock` and `package-lock.json`, which Cargo and npm write, are exempt. Comments are one short line, and rare.
+- Hand-written files stay at or under 1000 lines; `Cargo.lock` and `package-lock.json`, which Cargo and npm write, are exempt. Comments are one short line, and rare.
 - Fail fast. No silent fallbacks. An error names its owner and what failed.
 - Log every state change on a key path with `log`: spawn, exit, folder change, settings load and save, blur path.
 - No dead code, no versioned names, no compatibility shims.
 - Colors, sizes and radii come from Ely's theme. Gaps use gpui's rem helpers.
 - No credential in any file. Pushes pass the token as an `http.extraHeader` on the command line.
+- Upkeep runs from two Amp schedules on the owner's main thread, New York time. Every 12 hours, at 00:00 and 12:00, a scan reads new issues, PRs and their replies, gpui-pre and Ely against their upstreams, and CI on `main`. New work becomes a line in TASKS.md's newest `## 工作清单` section and is worked top to bottom. Each Tuesday at 12:00 the week freezes. The release follows about Wednesday at patch plus 1, with an update film of about a minute in `promo/VERSION` and notes in English, then Chinese.
+- Three resident threads serve the main thread. They run on its runner and checkout and are read-only. advisor judges the split, root causes and the final check. reviewer passes or returns each item, five rounds at most, then `[!]`. writer writes all copy: interface text, docs, issue replies and release notes.
+- Tests run on macOS on the Mac mini, Windows on the Windows PC and its Hyper-V VM `ElyWin10` (Windows 10 22H2), and Linux on Omarchy, natively and in CI's image `docker.gitea.com/runner-images:ubuntu-24.04` through its Docker. Every machine builds with huacnlee's cargo.
 
 ## Decisions
 

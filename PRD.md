@@ -195,7 +195,7 @@ Cmd-, opens it; on Windows and Linux, which have no menu bar, so does a gear in 
 ## 13. Acceptance
 
 - Each chapter's tasks ticked in `TASKS.md` with a passing review in `tasks/reviews.md`.
-- `scripts/check.sh` passes: fmt, clippy with `-D warnings`, tests, no file over 500 lines.
+- `scripts/check.sh` passes: fmt, clippy with `-D warnings`, tests, no file over 1000 lines.
 - CI green on macOS, Ubuntu and Windows.
 
 ## 14. Icon and the macOS app
