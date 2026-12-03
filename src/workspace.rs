@@ -98,7 +98,7 @@ pub struct Workspace {
     choosing_folder: bool,
     folder_actions: bool,
     palette: switch::Palettes,
-    /// The foot's scroll, which a key reads to run only a snippet in view.
+    /// The foot's scroll, so keys run only snippets in view.
     foot_scroll: gpui::ScrollHandle,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,

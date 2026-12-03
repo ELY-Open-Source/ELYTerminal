@@ -8,8 +8,9 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize},
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FocusHandle, InteractiveElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, WindowHandle, div,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, InteractiveElement,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window, WindowHandle,
+    div,
 };
 
 use super::{
@@ -108,9 +109,10 @@ impl Workspace {
                 .on_click(move |event, window, cx| {
                     // A key runs only a snippet in view.
                     if let ClickEvent::Keyboard(key) = event
-                        && scroll.bounds().intersect(&key.bounds) != key.bounds
+                        && !inside(scroll.bounds(), key.bounds, window.scale_factor())
                     {
                         scroll.scroll_to_item(first + index);
+                        window.refresh();
                         return log::info!("app: snippet {} scrolled into view", snippet.name);
                     }
                     let workspace = this.read(cx);
@@ -253,9 +255,40 @@ fn settings_window(cx: &App) -> Option<WindowHandle<SettingsWindow>> {
         .find_map(|window| window.downcast::<SettingsWindow>())
 }
 
+/// Whether `item` lies within `view`, edges in device pixels.
+fn inside(view: Bounds<Pixels>, item: Bounds<Pixels>, scale: f32) -> bool {
+    let edges = |bounds: Bounds<Pixels>| {
+        let device = |at: Pixels| (f32::from(at) * scale).round() as i32;
+        let (start, end) = (bounds.origin, bounds.bottom_right());
+        (
+            device(start.x),
+            device(start.y),
+            device(end.x),
+            device(end.y),
+        )
+    };
+    let ((left, top, right, bottom), (x, y, far_x, far_y)) = (edges(view), edges(item));
+    left <= x && top <= y && far_x <= right && far_y <= bottom
+}
+
 #[cfg(test)]
 mod tests {
+    use gpui::{point, px, size};
+
     use super::*;
+
+    #[test]
+    fn a_button_whole_at_125_percent_is_inside() {
+        let at = |x: f32, width: f32| {
+            Bounds::new(point(px(x / 1.25), px(0.)), size(px(width / 1.25), px(20.)))
+        };
+        let view = at(0., 400.);
+        assert!(
+            inside(view, at(10., 71.), 1.25),
+            "whole, 10 and 71 device pixels"
+        );
+        assert!(!inside(view, at(380., 71.), 1.25), "cut at the right");
+    }
 
     #[test]
     fn each_command_runs_where_its_keys_would_and_only_there() {
