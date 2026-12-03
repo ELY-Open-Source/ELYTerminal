@@ -17,10 +17,10 @@ use windows_sys::Win32::{
         HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::{
             CallWindowProcW, GWL_STYLE, GWLP_HWNDPARENT, GWLP_WNDPROC, GetCursorPos, GetWindowInfo,
-            GetWindowLongPtrW, HWND_NOTOPMOST, MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW,
-            PostMessageW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-            SendMessageW, SetWindowLongPtrW, SetWindowPos, USER_DEFAULT_SCREEN_DPI, WINDOWINFO,
-            WM_APP, WM_DPICHANGED, WM_MOUSEACTIVATE, WNDPROC, WS_CAPTION, WS_POPUP,
+            GetWindowLongPtrW, HWND_NOTOPMOST, MA_NOACTIVATE, PostMessageW, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+            USER_DEFAULT_SCREEN_DPI, WINDOWINFO, WM_APP, WM_DPICHANGED, WM_MOUSEACTIVATE, WNDPROC,
+            WS_CAPTION, WS_POPUP,
         },
     },
 };
@@ -95,18 +95,6 @@ impl Glue {
         match unsafe { GetDpiForWindow(self.main) } {
             0 => bail!("pet: the main window's DPI does not read"),
             dpi => Ok(dpi as f32 / USER_DEFAULT_SCREEN_DPI as f32),
-        }
-    }
-
-    /// Lands at once the last place still queued.
-    pub fn settle(&self) {
-        let (mut message, mut last) = (MSG::default(), None);
-        while unsafe { PeekMessageW(&mut message, self.pet, PLACE, PLACE, PM_REMOVE) } != 0 {
-            last = Some(message.wParam);
-        }
-        if let Some(place) = last {
-            unsafe { SendMessageW(self.pet, PLACE, place, 0) };
-            log::debug!("pet: a queued place lands at a press");
         }
     }
 
