@@ -51,7 +51,12 @@ pub fn fields(window: &mut Window, cx: &mut Context<SettingsWindow>) -> Vec<Fiel
     let mut made = Vec::new();
     for (at, profile) in profiles.into_iter().enumerate() {
         let name = input(profile.name, "et.profile.name", 1, cx);
-        let command = input(profile.command, "et.profile.command", 4, cx);
+        let command = input(
+            profile.command,
+            "et.profile.command",
+            crate::settings::COMMAND_ROWS,
+            cx,
+        );
         let folder = input(profile.folder, "et.profile.folder", 1, cx);
         let _typed = [&name, &command, &folder].map(|input| watch(input, at, cx));
         let refused = None;

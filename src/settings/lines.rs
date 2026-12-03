@@ -18,13 +18,20 @@ pub fn flat(value: &str) -> String {
     value.replace(['\n', '\r'], " ")
 }
 
-/// Text the settings window shows in a field of several lines: a profile's command line and a snippet's text.
-const LINES: [(&str, &str); 2] = [("profiles", "command"), ("snippets", "text")];
+/// Text the settings window shows in a field of several lines: a snippet's text, and off Windows a profile's command line.
+#[cfg(not(windows))]
+const LINES: &[(&str, &str)] = &[("profiles", "command"), ("snippets", "text")];
+/// On Windows `CommandLineToArgvW` keeps a line break inside a word, so a command line takes one line.
+#[cfg(windows)]
+const LINES: &[(&str, &str)] = &[("snippets", "text")];
+
+/// The rows a profile's command line field takes.
+pub const COMMAND_ROWS: usize = if cfg!(windows) { 1 } else { 4 };
 
 /// Every text value the settings hold but `LINES`, each named by its path in the file.
 pub fn check(settings: &Settings) -> anyhow::Result<()> {
     let mut value = serde_json::to_value(settings).expect("the settings serialize");
-    for (list, field) in LINES {
+    for &(list, field) in LINES {
         let items = value[list].as_array_mut().expect("a list");
         items.iter_mut().for_each(|item| item[field] = Value::Null);
     }
@@ -103,11 +110,12 @@ mod tests {
     }
 
     #[test]
-    fn a_command_line_and_a_snippet_s_text_keep_their_lines() {
+    fn a_snippet_s_text_keeps_its_lines_and_a_command_line_off_windows() {
+        let script = "/bin/sh -c '# prepare\nexec /bin/sh'";
         let settings = Settings {
             profiles: vec![Profile {
                 name: "p".into(),
-                command: "/bin/sh -c '# prepare\nexec /bin/sh'".into(),
+                command: script.into(),
                 folder: String::new(),
             }],
             snippets: vec![Snippet {
@@ -116,7 +124,7 @@ mod tests {
             }],
             ..Settings::default()
         };
-        check(&settings).expect("their own checks decide");
+        assert_eq!(check(&settings).is_ok(), !cfg!(windows), "{script:?}");
     }
 
     #[test]

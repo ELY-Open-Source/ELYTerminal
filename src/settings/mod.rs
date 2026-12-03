@@ -480,7 +480,7 @@ mod lines;
 mod program;
 
 pub use cells::{COLUMNS, ROWS};
-pub use lines::{flat, one_line};
+pub use lines::{COMMAND_ROWS, flat, one_line};
 #[cfg(windows)]
 pub use program::{alias, console};
 #[cfg(test)]
