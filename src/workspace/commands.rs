@@ -48,7 +48,7 @@ impl Workspace {
             .flex_col()
             .size_full()
             .child(rows)
-            // A line above the foot, so its clip is its bounds.
+            // A line above the foot; its clip is its bounds.
             .child(
                 div()
                     .flex_shrink_0()
@@ -101,7 +101,7 @@ impl Workspace {
             .child(self.foot_ruler())
     }
 
-    /// Notes the foot's scroll each frame draws, so keys run only what shows.
+    /// Notes the foot's scroll as each frame draws it.
     fn foot_ruler(&self) -> impl gpui::IntoElement {
         let (scroll, drawn) = (self.foot_scroll.clone(), self.foot_drawn.clone());
         let note = move |_, _, _: &mut Window, _: &mut App| {
@@ -126,7 +126,7 @@ impl Workspace {
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
                 .on_click(move |event, window, cx| {
-                    // A key runs only a snippet the last frame showed whole.
+                    // A key runs only a snippet drawn whole.
                     if let ClickEvent::Keyboard(key) = event {
                         if drawn.get() != Some(scroll.offset()) {
                             window.refresh();
