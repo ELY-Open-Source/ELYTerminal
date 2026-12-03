@@ -100,6 +100,8 @@ pub struct Workspace {
     palette: switch::Palettes,
     /// The foot's scroll, so keys run only snippets in view.
     foot_scroll: gpui::ScrollHandle,
+    /// The snippet scrolled to, until a frame shows it.
+    foot_pending: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,
     /// The sessions' groups, in the order their rows show.
@@ -153,6 +155,7 @@ impl Workspace {
             folder_actions: false,
             palette: switch::Palettes::new(window, cx),
             foot_scroll: gpui::ScrollHandle::new(),
+            foot_pending: Default::default(),
             leaving: None,
             groups: Vec::new(),
             kept: restore::Kept::at_quit(cx),

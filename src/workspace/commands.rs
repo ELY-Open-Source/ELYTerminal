@@ -102,18 +102,26 @@ impl Workspace {
         let button = |(index, snippet): (usize, crate::settings::Snippet)| {
             let this = this.clone();
             let scroll = self.foot_scroll.clone();
+            let pending = self.foot_pending.clone();
             let id = gpui::ElementId::Name(format!("snippet {}", snippet.name).into());
             Button::new(id, snippet.name.clone())
                 .size(ControlSize::Sm)
                 .variant(ButtonVariant::Ghost)
                 .on_click(move |event, window, cx| {
-                    // A key runs only a snippet in view.
-                    if let ClickEvent::Keyboard(key) = event
-                        && !inside(scroll.bounds(), key.bounds, window.scale_factor())
-                    {
-                        scroll.scroll_to_item(first + index);
-                        window.refresh();
-                        return log::info!("app: snippet {} scrolled into view", snippet.name);
+                    // A key runs only a snippet shown in view.
+                    if let ClickEvent::Keyboard(key) = event {
+                        if pending.get() == Some(first + index) {
+                            return log::info!("app: snippet {} is still scrolling", snippet.name);
+                        }
+                        if !inside(scroll.bounds(), key.bounds, window.scale_factor()) {
+                            scroll.scroll_to_item(first + index);
+                            pending.set(Some(first + index));
+                            let shown = pending.clone();
+                            // Cleared once a frame drawn after the scroll shows.
+                            window.on_next_frame(move |_, _| shown.set(None));
+                            window.refresh();
+                            return log::info!("app: snippet {} scrolled into view", snippet.name);
+                        }
                     }
                     let workspace = this.read(cx);
                     let Some(session) = workspace.sessions.get(workspace.active) else {
