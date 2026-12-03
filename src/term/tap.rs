@@ -1,4 +1,4 @@
-use std::{io, path::PathBuf, sync::Arc};
+use std::{io, path::PathBuf, sync::Arc, time::Instant};
 
 use alacritty_terminal::{
     event::{OnResize, WindowSize},
@@ -42,6 +42,8 @@ pub(crate) struct Tapped<P> {
     edge: Edge,
     /// A reset went to the parser, which the next read reports.
     landed: bool,
+    /// When the program last wrote.
+    spoke: Instant,
     last: Option<PathBuf>,
     /// What the session's shell is known to do.
     shell: Shell,
@@ -64,6 +66,7 @@ impl<P> Tapped<P> {
             wake,
             edge: Edge::default(),
             landed: false,
+            spoke: Instant::now(),
             last: None,
             shell: Shell::default(),
             #[cfg(windows)]
@@ -80,9 +83,10 @@ impl<P> Tapped<P> {
         self
     }
 
-    /// Marks that the session started an interactive shell, whose command ends reset.
-    pub fn started(mut self, shell: bool) -> Self {
+    /// Marks that the session started an interactive shell, whose command ends reset, and the token its marks carry.
+    pub fn started(mut self, (shell, token): (bool, Option<&str>)) -> Self {
         self.shell.started = shell;
+        self.shell.token = token.map(|token| token.as_bytes().to_vec());
         self
     }
 }
@@ -486,4 +490,4 @@ use holder::{idle, nested};
 pub(crate) use modes::Modes;
 use wake::Edge;
 pub(crate) use wake::RESET;
-pub use wake::{QUIET, Wake};
+pub use wake::{Before, QUIET, Wake};

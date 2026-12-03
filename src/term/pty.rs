@@ -191,6 +191,7 @@ pub fn spawn(
     let shell = launch.reports
         || (launch.program.as_ref())
             .is_none_or(|(program, args)| super::shell::starts(program, args));
+    let shell = (shell, super::shell::token(&launch.env));
     run(raw, pid, (launch.quote, login, shell), size, cell, config)
 }
 
@@ -225,7 +226,7 @@ pub fn adopt(
     let (mut pty, events) = run(
         raw,
         pid,
-        (launch.quote, false, false),
+        (launch.quote, false, (false, None)),
         fit(80, 24, (8, 16)),
         (8, 16),
         config,
@@ -234,12 +235,12 @@ pub fn adopt(
     Ok((pty, events, launch))
 }
 
-/// Runs the grid and its event loop on a started pty; `login` names the tap's shell on Unix, `shell` whether it is one.
+/// Runs the grid and its event loop on a started pty; `login` names the tap's shell on Unix, `shell` whether it is one and its marks' token.
 #[cfg_attr(windows, allow(unused_variables))]
 fn run(
     raw: Raw,
     pid: u32,
-    (quote, login, shell): (Quote, bool, bool),
+    (quote, login, shell): (Quote, bool, (bool, Option<&str>)),
     size: WindowSize,
     cell: (u16, u16),
     config: Config,

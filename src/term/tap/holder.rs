@@ -26,10 +26,21 @@ pub(super) fn held(
             (Holder::Shell, None)
         }
         Mark::Prompt(click) => (prompter(click, holder(), pid, shell.named, prompts), None),
-        // The command may hold the terminal by the time the tap reads its C, so any C counts.
+        // The token names the shell's own C, whoever holds the terminal.
+        Mark::Output if shell.owns(body) => {
+            shell.open = true;
+            (Holder::Unknown, None)
+        }
+        // An unnamed shell's command may hold the terminal already, so any C counts.
         Mark::Output => {
             shell.ran = true;
+            shell.open |= shell.token.is_none();
             (Holder::Unknown, None)
+        }
+        // The shell's own D, read late or not, ends its own C alone.
+        Mark::Done(_) if shell.owns(body) => {
+            shell.ran = false;
+            (Holder::Shell, Some(std::mem::take(&mut shell.open)))
         }
         Mark::Done(_) => {
             let ours = marks::ours(body);
@@ -243,8 +254,21 @@ pub(super) struct Shell {
     pub named: bool,
     /// The session started one, its program read at the start.
     pub started: bool,
-    /// A C came, whose command the shell's D ends.
+    /// A C came since a shell's D, which a nested shell's D ends.
     pub ran: bool,
+    /// The session's shell's command is open, which its own D ends.
+    pub open: bool,
+    /// What the shell's integration writes on its own C and D.
+    pub token: Option<Vec<u8>>,
+}
+
+impl Shell {
+    /// Whether a C or D body carries the session's token.
+    fn owns(&self, body: &[u8]) -> bool {
+        self.token
+            .as_deref()
+            .is_some_and(|token| marks::token(body) == Some(token))
+    }
 }
 
 /// A D's holder, the session's own read by `own` with whether it is ours, and whether it ends a command a C started.
@@ -256,19 +280,27 @@ fn ender(
     own: &dyn Fn(bool) -> bool,
     prompts: &dyn Fn(Option<i32>, Click) -> bool,
 ) -> (Holder, bool) {
-    let holder = match group {
-        Some(group) if u32::try_from(group) != Ok(pid) && ours => Holder::Group(group),
-        Some(group) if u32::try_from(group) != Ok(pid) => {
-            prompter(Click::Arrows, Some(group), pid, shell.named, prompts)
-        }
+    let (holder, nested) = match group {
+        Some(group) if u32::try_from(group) != Ok(pid) && ours => (Holder::Group(group), true),
+        Some(group) if u32::try_from(group) != Ok(pid) => (
+            prompter(Click::Arrows, Some(group), pid, shell.named, prompts),
+            true,
+        ),
         // A program's under a shell that names its own, as PowerShell's group holds both.
-        _ if !ours && shell.named => Holder::Unknown,
-        _ if shell.started && own(ours) => Holder::Shell,
-        _ => Holder::Unknown,
+        _ if !ours && shell.named => (Holder::Unknown, false),
+        _ if shell.started && own(ours) => (Holder::Shell, false),
+        _ => (Holder::Unknown, false),
     };
+    if holder != Holder::Shell {
+        return (holder, false);
+    }
+    // A nested shell's D leaves the session's own command open.
+    if nested || shell.token.is_some() {
+        return (holder, std::mem::take(&mut shell.ran));
+    }
     // A D at a prompt, a background job's, ends no command.
-    let ends = holder == Holder::Shell && std::mem::take(&mut shell.ran);
-    (holder, ends)
+    shell.ran = false;
+    (holder, std::mem::take(&mut shell.open))
 }
 
 /// An unnamed prompt's holder, by its click and `group`, or none.
