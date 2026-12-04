@@ -538,4 +538,6 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
   - Review 1 passed.
 - Scan 2026-12-04 17:00Z: no issue or PR updated since #135 closed; no open issue; CI green on main; crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `ef90e59`, 2026-12-04 14:16Z, three commits past our `5bd1d99`, still gpui-pre =0.3.15, each in `ely-documents`' Markdown formulas, which ELYTerminal does not draw. The scan prompt named Ely's repository `ely-gpui-component`, a 404; it now names `Ely-GPUI-Components`, as Cargo.toml does.
 - Assumption: Ely's pin follows its `main` though the change reaches no code ELYTerminal runs, as T265 moved it; it joins 0.2.9, before the freeze; recommended.
-- [ ] T277 Ely's `main` `ef90e59`: the pin moves from `5bd1d99`, the same gpui-pre 0.3.15; AGENTS.md's stack names the rev; tests on macOS, with CI's Linux and Windows jobs.
+- [x] T277 Ely's `main` `ef90e59`: the pin moves from `5bd1d99`, the same gpui-pre 0.3.15; AGENTS.md's stack names the rev; tests on macOS, with CI's Linux and Windows jobs.
+  - The lockfile changed only Ely's sources; on macOS `scripts/check.sh` passed, 624 tests, clippy clean.
+  - Review 1 passed.
