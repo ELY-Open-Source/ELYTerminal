@@ -1,7 +1,7 @@
 # Tasks
 
 Worker 线程 (Amp, runner leidianyayis-mac-mini-amp-app, /Users/zacharyzhang/Documents/GitHub/ELYTerminal), main thread T-01a241f8-c84c-73f6-aa0a-3eb84efc4581 since 2026-12-04 17:00Z:
-- ELYTerminal-advisor: T-01a2419b-c40b-75d7-8818-e8706e271a9b
+- ELYTerminal-advisor: T-01a24234-5796-7123-9110-6023528aed63
 - ELYTerminal-reviewer: T-01a241fd-df68-77bd-a488-3a215b92014e
 - ELYTerminal-writer: T-01a241fd-f4d6-7080-a5de-1f2faa286cab
 
@@ -540,4 +540,8 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
 - Assumption: Ely's pin follows its `main` though the change reaches no code ELYTerminal runs, as T265 moved it; it joins 0.2.9, before the freeze; recommended.
 - [x] T277 Ely's `main` `ef90e59`: the pin moves from `5bd1d99`, the same gpui-pre 0.3.15; AGENTS.md's stack names the rev; tests on macOS, with CI's Linux and Windows jobs.
   - The lockfile changed only Ely's sources; on macOS `scripts/check.sh` passed, 624 tests, clippy clean.
+  - Review 1 passed.
+- Fact: the advisor T-01a2419b-c40b-… stayed a child of the archived old main thread, so the owner's sidebar did not list it under this thread, even after a move of its parent; at the owner's word a new advisor stands.
+- Assumption: the new advisor uses the effort the goal names, medium; recommended.
+- [x] T278 A new advisor, T-01a24234-5796-7123-9110-6023528aed63, under this main thread; the Tuesday freeze schedule `6d7fa552` on it, the same rule and prompt as `8cda5ddf`, which is deleted; the old advisor archived; this file's Worker record names it.
   - Review 1 passed.
