@@ -1,9 +1,11 @@
 # Tasks
 
-Machine: Macmini. Lody sessions since 2026-12-04 18:40Z, main session lody://session/25103063-0688-432e-a831-d5bb4a1cd8cb?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp:
-- advisor-Macmini: ADVISOR_PENDING
-- reviewer-Macmini: lody://session/c454ce06-1b77-44e1-9434-abfc41798f1e?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
-- writer-Macmini: lody://session/66795523-2a59-4da0-849e-1391e69db90f?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+Machine: Macmini. Lody sessions since 2026-12-04 18:46Z, main session lody://session/3a8042d4-18e3-42e9-aebb-bf4aae0da747?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp:
+- advisor-Macmini: lody://session/1558f52f-b601-4ca4-8a5d-786f8049407c?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+- reviewer-Macmini: lody://session/c40cd4e5-c01b-450d-851f-881c02549985?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+- writer-Macmini: lody://session/5e06e456-f109-4129-8087-0b8b98af4093?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+
+Lody sessions of 2026-12-04 18:40Z, gone: main 25103063-0688-432e-a831-d5bb4a1cd8cb (history unreadable, `unsealed_foreign_primary`), reviewer c454ce06-1b77-44e1-9434-abfc41798f1e and writer 66795523-2a59-4da0-849e-1391e69db90f (archived).
 
 Amp threads, 2026-12-04 only, ended at the owner's word: main T-01a241f8-c84c-73f6-aa0a-3eb84efc4581, advisor T-01a24234-5796-7123-9110-6023528aed63, reviewer T-01a241fd-df68-77bd-a488-3a215b92014e, writer T-01a241fd-f4d6-7080-a5de-1f2faa286cab.
 
@@ -554,3 +556,7 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
 - [ ] T279 Upkeep on Lody: three Macmini Role sessions, their links at this file's top; the scan and freeze schedules proposed on the main session; AGENTS.md's upkeep rule names Lody and three rounds.
 - [ ] T280 Ely's `main` `c735f82`: the pin moves from `ef90e59`, as T277 moved it; AGENTS.md's stack names the rev; tests on macOS, with CI's Linux and Windows jobs.
 - Fact: schedules `ely-scan-12h-noon-20261204` (daily 12:00) and `ely-freeze-tue-20261204` (Tuesdays 12:00), New York, run on the main session; the 00:00 scan's card `ely-scan-12h-20261204` waits for Create. The advisor's session create failed 8 times with `INVOKING_INPUT_NOT_READY`, retryable; T279 waits for it.
+- Fact: at 18:46Z the main session 25103063 returns `unsealed_foreign_primary` and its reviewer and writer are archived; Lody's schedule catalog lists no ELYTerminal schedule. A new main session 3a8042d4 takes over with three new Macmini Role sessions, all answering `ready`, linked at this file's top.
+- Fact: Lody creates a schedule only when the owner presses Create on its card; an agent cannot. Cards proposed on the new main session: `elyterm-scan-12h-20261204b` (every 12 hours, on the clock, 00:00 and 12:00) and `elyterm-freeze-tue-20261204b` (Tuesdays 12:00 New York), both posting into the main session. Assumption: they run once pressed; until then this session scans by hand; recommended.
+- Fact: AGENTS.md held an uncommitted rewrite at 18:42Z, 304 KB to 60 KB: Decisions keep each rule and drop its history to git. Author not readable. Assumption: it is the old main session's T279 work; it is kept and committed with T279, the reviewer reading it whole; recommended.
+- Scan 2026-12-04 18:46Z: no issue or PR updated since 18:35Z; none open; CI and Linux packages green on `a9615ef`; crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `c735f82`, T280.
