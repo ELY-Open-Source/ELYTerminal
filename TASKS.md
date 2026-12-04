@@ -1,11 +1,16 @@
 # Tasks
 
-Machine: Macmini. Lody sessions, section 50 on:
+Worker 线程 (Amp, runner leidianyayis-mac-mini-amp-app, /Users/zacharyzhang/Documents/GitHub/ELYTerminal), main thread T-01a24198-c664-744f-b76e-1cd47e104f71:
+- ELYTerminal-advisor: T-01a2419b-c40b-75d7-8818-e8706e271a9b
+- ELYTerminal-reviewer: T-01a2419b-d236-7563-bb46-a185c0508dbd
+- ELYTerminal-writer: T-01a2419b-dc1b-7375-9968-2382bce37c8f
+
+Machine: Macmini. Lody sessions, section 50 to the 2026-12-03 work list, replaced by the Amp Workers above:
 - advisor-Macmini: lody://session/790490fe-fedf-412d-8599-4a16de14b69f?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 - reviewer-Macmini: lody://session/3e68bd73-3f40-4c17-b415-9f44f84e72a0?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 - writer-Macmini: lody://session/2963aa4d-f832-4950-bedf-16430a02ace9?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 
-Progress truth. Top to bottom, one at a time. A task is ticked only after its codex review passes; rounds go in `tasks/reviews.md`, three at most.
+Progress truth. Top to bottom, one at a time. A task is ticked only after the reviewer passes it; five rounds at most, then `[!]` with what stays unresolved, its rounds noted under the item. Sections up to 45 kept three rounds in `tasks/reviews.md`.
 
 ## 2. Foundation
 
@@ -514,3 +519,15 @@ Automation at the owner's word of 2026-12-03: every 12 hours a scan of new issue
 - [ ] T269 0.2.9 draft and builds: freeze at Tuesday 2026-12-08 12:00 New York; once every item before it is [x] or [!], set version 0.2.9; draft v0.2.9; build Windows x86_64 and aarch64 zips and installers, the Linux packages, and macOS through the Release workflow, signed and notarized; check the installed builds by hand, and `cargo run --example update` from 0.2.8 to 0.2.9 on each system.
 - [ ] T270 0.2.9 update film, shot after T273 when it shows the settings window, about a minute, in `promo/0.2.9`, in the style of `promo/0.2.8` and `promo/0.2.7/BRIEF.md`, with captions from the writer, uploaded to the draft.
 - [ ] T271 Release 0.2.9: notes from the writer, English then Chinese, as v0.2.8's, saying that a 0.2.8 settings file holding a line break stops 0.2.9 from starting (T265); publish around Wednesday 2026-12-09 with CI green; `scripts/package-managers.sh --tap` and `--winget`; the Website workflow deployed. The notes name T272 and T273: three pages with Advanced, Files' menus and the session row's drag and menu always on, an old settings file loading as it was. #135, answered after T268 in the writer's words, closes once 0.2.9 is published, as that reply says.
+
+## 工作清单 2026-12-04
+
+At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place of Cindy's and Lody's. Open items T269, T270 and T271 above stay in order and run after Tuesday's freeze.
+- Assumption: the goal names a 12-hour and a 2-hour scan; commit 2746b52 records the owner's word for 12 hours, so the scan runs every 12 hours, author replies and upstream with it; recommended.
+- Assumption: an Amp thread holds one schedule, and only the main thread and the three Workers may exist, so the scan's schedule sits on the main thread and the Tuesday 12:00 freeze's on the advisor, whose run only sends the main thread the freeze; recommended.
+- Assumption: advisor, reviewer and writer use their model's default effort; they were created with `features=[]`.
+- Assumption: the skills hai-razor, senior-architect, karpathy-guidelines, clean-code, e2e-testing-patterns and devops-engineer are loaded only where an item needs them; one missing is skipped and noted here.
+- Fact: #135 closed 2026-12-03 19:06Z, before 0.2.9; T271's step to close it at release is moot.
+- Assumption: new work goes into the newest work list; before Tuesday 12:00 New York it joins that week's release, after it the next week's, and the release items wait for every open item of their week, whichever section holds it; recommended. So T269 waits for open items of this section too.
+- Information insufficient: Cindy's two schedules and the Lody sessions cannot be read or stopped from Amp, and the rules forbid changes outside this folder. Assumption: the owner stops them; until then a Cindy scan or freeze may run beside the Amp ones; recommended.
+- [x] T275 Upkeep on Amp: the scan schedule `dc6e612a` on the main thread (`FREQ=DAILY;BYHOUR=0,12` in New York time, so it keeps 00:00 and 12:00 across daylight saving), its prompt holding the item process whole; the freeze schedule `8cda5ddf` on the advisor (Tuesdays 12:00 New York); Worker IDs at the top of this file, the Lody line marked ended; AGENTS.md's upkeep rule names Amp schedules and where new items land. Advisor (a): split and order right; items 1, 2 and the small ones folded in. The freeze schedule's first run, 12-08, comes after this item. Review 1: the scan's step 4 left a CI failure out of the numbered items, and this file's head said three rounds; both now say a CI failure becomes an item and five rounds. Review 2 passed.
