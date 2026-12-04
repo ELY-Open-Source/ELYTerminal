@@ -1,9 +1,11 @@
 # Tasks
 
-Machine: Macmini. Lody sessions since 2026-12-04 18:46Z, main session lody://session/3a8042d4-18e3-42e9-aebb-bf4aae0da747?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp:
-- advisor-Macmini: lody://session/1558f52f-b601-4ca4-8a5d-786f8049407c?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
-- reviewer-Macmini: lody://session/c40cd4e5-c01b-450d-851f-881c02549985?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
-- writer-Macmini: lody://session/5e06e456-f109-4129-8087-0b8b98af4093?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+Machine: Windows. Lody sessions since 2026-12-04 22:28Z, main session lody://session/01551a56-3b52-4102-995a-cd55a6a7a26c?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp:
+- advisor-Windows: lody://session/49e2b5f5-bff0-496d-9d9b-6b738db3b945?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+- reviewer-Windows: lody://session/15354971-c80d-4fb9-8d76-78757fc256f0?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+- writer-Windows: lody://session/810e494d-4fa1-43fb-9fde-560b96e97b5d?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+
+Lody sessions of 2026-12-04 18:46Z, gone: main 3a8042d4-18e3-42e9-aebb-bf4aae0da747 (status unreadable, `historyFailure`), Macmini advisor 1558f52f, reviewer c40cd4e5 and writer 5e06e456 (archived).
 
 Lody sessions of 2026-12-04 18:40Z, gone: main 25103063-0688-432e-a831-d5bb4a1cd8cb (history unreadable, `unsealed_foreign_primary`), reviewer c454ce06-1b77-44e1-9434-abfc41798f1e and writer 66795523-2a59-4da0-849e-1391e69db90f (archived).
 
@@ -562,3 +564,8 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
 - Fact: Lody creates a schedule only when the owner presses Create on its card; an agent cannot. Cards proposed on the new main session: `elyterm-scan-12h-20261204b` (every 12 hours, on the clock, 00:00 and 12:00) and `elyterm-freeze-tue-20261204b` (Tuesdays 12:00 New York), both posting into the main session. Assumption: they run once pressed; until then this session scans by hand; recommended.
 - Fact: AGENTS.md held an uncommitted rewrite at 18:42Z, 304 KB to 60 KB: Decisions keep each rule and drop its history to git. Author not readable. Assumption: it is the old main session's T279 work; it was committed with T279 (c195347). Review 1 found it dropped hundreds of rules (28 defects), so AGENTS.md returns to 6337986's text, which already names Lody upkeep and three rounds; recommended.
 - Scan 2026-12-04 18:46Z: no issue or PR updated since 18:35Z; none open; CI and Linux packages green on `a9615ef`; crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `c735f82`, T280.
+- Fact: at 22:22Z the owner restarted upkeep from a session on the Windows PC, 01551a56; the Macmini main session 3a8042d4 answers historyFailure and its Role sessions are archived. Lody's schedule catalog lists no ELYTerminal schedule.
+- Assumption: the goal names this machine's Roles, so the main session and its Role sessions run on Windows; macOS and Linux tests go through the ssh Mac and Omarchy, as section 工作清单 2026-12-03 names them; recommended.
+- Fact: Lody creates a schedule only when the owner presses Create on its card. Cards proposed on 01551a56: `elyterm-scan-12h-win-20261204` (every 12 hours, on the clock) and `elyterm-freeze-tue-win-20261204` (Tuesdays 12:00 New York), both posting into it; the 20261204b cards on 3a8042d4 are superseded.
+- Scan 2026-12-04 22:27Z: no issue or PR updated since #135 closed; none open; CI and Linux packages green on `3ae34f2`; crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `c735f82`, ours.
+- [ ] T281 Upkeep on the Windows PC: three Windows Role sessions, their links at this file's top; the scan and freeze cards proposed on 01551a56; AGENTS.md's upkeep rule names the Windows PC and its Roles.
