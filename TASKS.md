@@ -1,16 +1,18 @@
 # Tasks
 
-Worker 线程 (Amp, runner leidianyayis-mac-mini-amp-app, /Users/zacharyzhang/Documents/GitHub/ELYTerminal), main thread T-01a241f8-c84c-73f6-aa0a-3eb84efc4581 since 2026-12-04 17:00Z:
-- ELYTerminal-advisor: T-01a24234-5796-7123-9110-6023528aed63
-- ELYTerminal-reviewer: T-01a241fd-df68-77bd-a488-3a215b92014e
-- ELYTerminal-writer: T-01a241fd-f4d6-7080-a5de-1f2faa286cab
+Machine: Macmini. Lody sessions since 2026-12-04 18:40Z, main session lody://session/25103063-0688-432e-a831-d5bb4a1cd8cb?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp:
+- advisor-Macmini: ADVISOR_PENDING
+- reviewer-Macmini: lody://session/c454ce06-1b77-44e1-9434-abfc41798f1e?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
+- writer-Macmini: lody://session/66795523-2a59-4da0-849e-1391e69db90f?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 
-Machine: Macmini. Lody sessions, section 50 to the 2026-12-03 work list, replaced by the Amp Workers above and gone since 2026-12-04:
+Amp threads, 2026-12-04 only, ended at the owner's word: main T-01a241f8-c84c-73f6-aa0a-3eb84efc4581, advisor T-01a24234-5796-7123-9110-6023528aed63, reviewer T-01a241fd-df68-77bd-a488-3a215b92014e, writer T-01a241fd-f4d6-7080-a5de-1f2faa286cab.
+
+Lody sessions, section 50 to the 2026-12-03 work list, archived:
 - advisor-Macmini: lody://session/790490fe-fedf-412d-8599-4a16de14b69f?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 - reviewer-Macmini: lody://session/3e68bd73-3f40-4c17-b415-9f44f84e72a0?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 - writer-Macmini: lody://session/2963aa4d-f832-4950-bedf-16430a02ace9?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 
-Progress truth. Top to bottom, one at a time. A task is ticked only after the reviewer passes it; five rounds at most, then `[!]` with what stays unresolved, its rounds noted under the item. Sections up to 45 kept three rounds in `tasks/reviews.md`.
+Progress truth. Top to bottom, one at a time. A task is ticked only after the reviewer passes it; three rounds at most from 2026-12-04 18:40Z, five before, then `[!]` with what stays unresolved, its rounds noted under the item. Sections up to 45 kept three rounds in `tasks/reviews.md`.
 
 ## 2. Foundation
 
@@ -545,3 +547,9 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
 - Assumption: the new advisor uses the effort the goal names, medium; recommended.
 - [x] T278 A new advisor, T-01a24234-5796-7123-9110-6023528aed63, under this main thread; the Tuesday freeze schedule `6d7fa552` on it, the same rule and prompt as `8cda5ddf`, which is deleted; the old advisor archived; this file's Worker record names it.
   - Review 1 passed.
+- Fact: at the owner's word of 2026-12-04 18:40Z, the Amp schedules and threads are off and upkeep moves to Lody: the main session above holds both schedules, a 12-hour scan and the Tuesday freeze, and three Macmini Role sessions serve it. Reviews take three rounds at most, as the goal says.
+- Assumption: Lody schedules are created only when the owner presses Create on their cards; until then no scan runs on its own; recommended.
+- Assumption: both schedules post into the main session, `existing_session`, so each run reads this file and the session's history; recommended.
+- Scan 2026-12-04 18:35Z: no issue or PR updated since 17:00Z; none open; CI and Linux packages green on `a9615ef`; crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `c735f82`, 17:30Z, one commit past our `ef90e59`, in `ely-documents` alone (ElyOffice #203), which ELYTerminal does not draw.
+- [ ] T279 Upkeep on Lody: three Macmini Role sessions, their links at this file's top; the scan and freeze schedules proposed on the main session; AGENTS.md's upkeep rule names Lody and three rounds.
+- [ ] T280 Ely's `main` `c735f82`: the pin moves from `ef90e59`, as T277 moved it; AGENTS.md's stack names the rev; tests on macOS, with CI's Linux and Windows jobs.
