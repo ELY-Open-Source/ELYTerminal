@@ -5,7 +5,7 @@ Worker 线程 (Amp, runner leidianyayis-mac-mini-amp-app, /Users/zacharyzhang/Do
 - ELYTerminal-reviewer: T-01a2419b-d236-7563-bb46-a185c0508dbd
 - ELYTerminal-writer: T-01a2419b-dc1b-7375-9968-2382bce37c8f
 
-Machine: Macmini. Lody sessions, section 50 to the 2026-12-03 work list, replaced by the Amp Workers above:
+Machine: Macmini. Lody sessions, section 50 to the 2026-12-03 work list, replaced by the Amp Workers above and gone since 2026-12-04:
 - advisor-Macmini: lody://session/790490fe-fedf-412d-8599-4a16de14b69f?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 - reviewer-Macmini: lody://session/3e68bd73-3f40-4c17-b415-9f44f84e72a0?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
 - writer-Macmini: lody://session/2963aa4d-f832-4950-bedf-16430a02ace9?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
@@ -530,4 +530,5 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
 - Fact: #135 closed 2026-12-03 19:06Z, before 0.2.9; T271's step to close it at release is moot.
 - Assumption: new work goes into the newest work list; before Tuesday 12:00 New York it joins that week's release, after it the next week's, and the release items wait for every open item of their week, whichever section holds it; recommended. So T269 waits for open items of this section too.
 - Information insufficient: Cindy's two schedules and the Lody sessions cannot be read or stopped from Amp, and the rules forbid changes outside this folder. Assumption: the owner stops them; until then a Cindy scan or freeze may run beside the Amp ones; recommended.
+- Fact: the owner said on 2026-12-04 that Cindy's schedules and the Lody sessions are all gone; only the Amp schedules run.
 - [x] T275 Upkeep on Amp: the scan schedule `dc6e612a` on the main thread (`FREQ=DAILY;BYHOUR=0,12` in New York time, so it keeps 00:00 and 12:00 across daylight saving), its prompt holding the item process whole; the freeze schedule `8cda5ddf` on the advisor (Tuesdays 12:00 New York); Worker IDs at the top of this file, the Lody line marked ended; AGENTS.md's upkeep rule names Amp schedules and where new items land. Advisor (a): split and order right; items 1, 2 and the small ones folded in. The freeze schedule's first run, 12-08, comes after this item. Review 1: the scan's step 4 left a CI failure out of the numbered items, and this file's head said three rounds; both now say a CI failure becomes an item and five rounds. Review 2 passed.
