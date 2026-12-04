@@ -32,6 +32,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Windows PowerShell warm-up failed with exit code $LASTEXITCODE"
           }
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: sh scripts/lint.sh
+        shell: bash
       - run: cargo test --locked --quiet
       - run: cargo build --locked
       - name: Build Windows ARM64 package
@@ -62,6 +65,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --no-self-update
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: sh scripts/lint.sh
+        shell: bash
       - run: cargo test --locked --quiet
       - run: cargo build --locked
 
@@ -91,5 +97,7 @@ jobs:
           useradd --create-home ci
           chmod o+x "$HOME"
           chown -R ci "$GITHUB_WORKSPACE" "$HOME/.cargo" "$HOME/.rustup"
+          runuser -u ci -- env HOME=/home/ci CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" PATH="$PATH" cargo clippy --locked --all-targets -- -D warnings
           runuser -u ci -- env HOME=/home/ci CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" PATH="$PATH" cargo test --locked --quiet
+          runuser -u ci -- sh scripts/lint.sh
       - run: cargo build --locked
