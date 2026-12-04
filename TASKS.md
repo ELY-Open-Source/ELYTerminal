@@ -568,4 +568,5 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
 - Assumption: the goal names this machine's Roles, so the main session and its Role sessions run on Windows; macOS and Linux tests go through the ssh Mac and Omarchy, as section 工作清单 2026-12-03 names them; recommended.
 - Fact: Lody creates a schedule only when the owner presses Create on its card. Cards proposed on 01551a56: `elyterm-scan-12h-win-20261204` (`0 */12 * * *`, New York) and `elyterm-freeze-tue-win-20261204` (`0 12 * * 2`, New York), both posting into it; the owner enabled them at 22:28:48Z and 22:28:49Z. The 20261204b cards on 3a8042d4 are superseded.
 - Scan 2026-12-04 22:27Z: no issue or PR updated since #135 closed; none open; CI and Linux packages green on `3ae34f2`; crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `c735f82`, ours.
-- [ ] T281 Upkeep on the Windows PC: three Windows Role sessions, their links at this file's top; the scan and freeze cards proposed on 01551a56; AGENTS.md's upkeep rule names the Windows PC and its Roles.
+- [x] T281 Upkeep on the Windows PC: three Windows Role sessions, their links at this file's top; the scan and freeze cards proposed on 01551a56; AGENTS.md's upkeep rule names the Windows PC and its Roles.
+  - Review 1: the restart's time and the schedules' state; fixed. Review 2 passed.
