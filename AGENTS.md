@@ -5,7 +5,7 @@ ELYTerminal. A terminal on GPUI and Ely components. `PRD.md` says what it does; 
 ## Stack
 
 - Rust 1.100.1, pinned with clippy, rustfmt and llvm-tools in `rust-toolchain.toml` (macOS's `rust-objcopy` loads its `libLLVM`), edition 2024. One binary crate, `elyterminal`.
-- Ely (`ely-gpui-component`) from github.com/ELY-Open-Source, pinned by rev `ef90e59` on Ely's `main`, which holds every change ELYTerminal asked of Ely. The interface's words go through Ely's `I18n`. gpui and gpui_platform are crates.io's `gpui-pre` 0.3.15, the version Ely pins, under their crate names through `package`.
+- Ely (`ely-gpui-component`) from github.com/ELY-Open-Source, pinned by rev `c735f82` on Ely's `main`, which holds every change ELYTerminal asked of Ely. The interface's words go through Ely's `I18n`. gpui and gpui_platform are crates.io's `gpui-pre` 0.3.15, the version Ely pins, under their crate names through `package`.
 - `alacritty_terminal` 0.26 for the grid, parser, pty and event loop. `[patch.crates-io]` takes it by rev from the org's fork, `ELY-Open-Source/alacritty`, branch `elyterminal-0.26.0`. The fork adds:
   - wide characters cleared whole when an edit splits them;
   - a `Graphics` hook for kitty graphics, which also hears scrolls, clears, screen swaps, resets and resizes;
