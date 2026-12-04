@@ -1,9 +1,9 @@
 # Tasks
 
-Worker 线程 (Amp, runner leidianyayis-mac-mini-amp-app, /Users/zacharyzhang/Documents/GitHub/ELYTerminal), main thread T-01a24198-c664-744f-b76e-1cd47e104f71:
+Worker 线程 (Amp, runner leidianyayis-mac-mini-amp-app, /Users/zacharyzhang/Documents/GitHub/ELYTerminal), main thread T-01a241f8-c84c-73f6-aa0a-3eb84efc4581 since 2026-12-04 17:00Z:
 - ELYTerminal-advisor: T-01a2419b-c40b-75d7-8818-e8706e271a9b
-- ELYTerminal-reviewer: T-01a2419b-d236-7563-bb46-a185c0508dbd
-- ELYTerminal-writer: T-01a2419b-dc1b-7375-9968-2382bce37c8f
+- ELYTerminal-reviewer: T-01a241fd-df68-77bd-a488-3a215b92014e
+- ELYTerminal-writer: T-01a241fd-f4d6-7080-a5de-1f2faa286cab
 
 Machine: Macmini. Lody sessions, section 50 to the 2026-12-03 work list, replaced by the Amp Workers above and gone since 2026-12-04:
 - advisor-Macmini: lody://session/790490fe-fedf-412d-8599-4a16de14b69f?workspace=jh71be4pk121wbs3k3kjczzbdd8k53jp
@@ -532,3 +532,10 @@ At the owner's word of 2026-12-04: Amp schedules and Amp Workers take the place 
 - Information insufficient: Cindy's two schedules and the Lody sessions cannot be read or stopped from Amp, and the rules forbid changes outside this folder. Assumption: the owner stops them; until then a Cindy scan or freeze may run beside the Amp ones; recommended.
 - Fact: the owner said on 2026-12-04 that Cindy's schedules and the Lody sessions are all gone; only the Amp schedules run.
 - [x] T275 Upkeep on Amp: the scan schedule `dc6e612a` on the main thread (`FREQ=DAILY;BYHOUR=0,12` in New York time, so it keeps 00:00 and 12:00 across daylight saving), its prompt holding the item process whole; the freeze schedule `8cda5ddf` on the advisor (Tuesdays 12:00 New York); Worker IDs at the top of this file, the Lody line marked ended; AGENTS.md's upkeep rule names Amp schedules and where new items land. Advisor (a): split and order right; items 1, 2 and the small ones folded in. The freeze schedule's first run, 12-08, comes after this item. Review 1: the scan's step 4 left a CI failure out of the numbered items, and this file's head said three rounds; both now say a CI failure becomes an item and five rounds. Review 2 passed.
+- Fact: on 2026-12-04 the main thread T-01a24198-c664-744f-b76e-1cd47e104f71 left and its scan schedule `dc6e612a` with it; the reviewer T-01a2419b-d236-… and the writer T-01a2419b-dc1b-… were archived, so they count as absent; the advisor stayed unarchived, local-client, in this folder.
+- Assumption: the new reviewer and writer use the effort the goal names, high and medium; the advisor keeps its own; recommended.
+- [x] T276 Upkeep on the new main thread T-01a241f8-c84c-73f6-aa0a-3eb84efc4581: the scan schedule `abaaa73f` on it, the same prompt as `dc6e612a`, daily at 00:00 and 12:00 New York; the advisor's freeze schedule `8cda5ddf` now messages it; a new reviewer and writer; this file's Worker record names them.
+  - Review 1 passed.
+- Scan 2026-12-04 17:00Z: no issue or PR updated since #135 closed; no open issue; CI green on main; crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `ef90e59`, 2026-12-04 14:16Z, three commits past our `5bd1d99`, still gpui-pre =0.3.15, each in `ely-documents`' Markdown formulas, which ELYTerminal does not draw. The scan prompt named Ely's repository `ely-gpui-component`, a 404; it now names `Ely-GPUI-Components`, as Cargo.toml does.
+- Assumption: Ely's pin follows its `main` though the change reaches no code ELYTerminal runs, as T265 moved it; it joins 0.2.9, before the freeze; recommended.
+- [ ] T277 Ely's `main` `ef90e59`: the pin moves from `5bd1d99`, the same gpui-pre 0.3.15; AGENTS.md's stack names the rev; tests on macOS, with CI's Linux and Windows jobs.
