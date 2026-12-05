@@ -592,5 +592,22 @@ At the owner's word of 2026-12-05 (Cindy session): audit every agent-facing text
 - [!] T286 Run the ablation: 3 runs a condition a task, one at a time, transcripts kept for the leak audit (files opened against files only in the prompt), diffs blinded (no branch, SHA or notes) and scored by probe tests and the judge.
   - Unresolved after round 3: Results said the Points column came from the post-stop judging rerun; Points come from the probes. Fixed after the round, unreviewed. Registered result: stopped at the second T272 judge void, nothing scored; post-hoc figures favour C but decide no text.
 - [x] T287 Report the scorecard in `tasks/ablation.md`: docs never opened, where extra text hurt or helped; delete what fails the rule; a recurring failure becomes a test or check, not text.
-- [ ] T288 Upkeep as Cindy automations: a scan every 12 hours (issues, PRs, the owner's and authors' replies, gpui-pre and Ely against upstream, CI) and the Tuesday 12:00 New York freeze, each running the item process; AGENTS.md's upkeep and Roles lines name them and the Cindy Orca Workers.
+- [!] T288 Upkeep as Cindy automations: a scan every 12 hours (issues, PRs, the owner's and authors' replies, gpui-pre and Ely against upstream, CI) and the Tuesday 12:00 New York freeze, each running the item process; AGENTS.md's upkeep and Roles lines name them and the Cindy Orca Workers.
+  - Run states, read from TASKS.md lines written by either session (Cindy or Lody). A scan slot is a date plus 00:00 or 12:00 New York; a freeze week is its Tuesday.
+
+    | State found | Scan does | Freeze does |
+    |---|---|---|
+    | Slot is Tuesday 12:00, the freeze's minute | stop; the next slot's cutoff reaches back | — |
+    | Scan line for this slot, started or done | stop | — |
+    | Scan line of an earlier slot, started, no done (interrupted) | ignore: blocks nothing, gives no cutoff; its open lines are worked in step 5 | — |
+    | Scan line done, with its start time | cutoff = start time of the newest done line | — |
+    | Own claim push rejected | pull; the other session's line for this slot: stop; else retry once, then report the error | pull; the other session's line for this week: stop; else retry once, then report the error |
+    | Freeze line started, no release (any week, either session) | stop | Cindy's: resume at the first step not done, release, stop; Lody's for this week: stop |
+    | Freeze line released for this week | new lines go to next week's section | stop |
+    | Freeze recorded for this week, not released, scan due | stop (row above) | — |
+    | No freeze line for this week | — | claim with its target version (patch plus 1), freeze, finish, release in the same run |
+    | Scan line marked waiting on its author | author replied since the cutoff: remove the mark, work it; else leave it, ask nothing | — |
+    | Freeze line's target already in Cargo.toml, or a Release run for it exists | — | no second bump; wait for that run, no second dispatch |
+  - Limits: two sessions share one checkout without locks; the pushed line is the only claim. A scan still working its lines when the freeze starts runs beside it in the same checkout. A scan interrupted after its claim leaves its slot unscanned until the next slot, whose cutoff reaches back past it. An interrupted freeze stops every scan until the next Tuesday's freeze resumes it, or the owner does; that week's items wait for the following release. The release happens in the freeze run when ready, Tuesday or Wednesday.
+  - Unresolved after round 3: a line waiting on its author was still worked by step 5; a freeze interrupted after its bump had no recorded target, so a resume could bump or dispatch twice. Both fixed after the round, unreviewed: step 5 skips waiting lines; the freeze line records its target version, the bump and the dispatch are skipped once done.
 - Assumption, 2026-12-04 22:50Z, Lody main session 01551a56: section 工作清单 2026-12-05 belongs to the Cindy session that opened it at the owner's word and works it (T282 at e30672f); this session neither works its items nor races its commits. This session keeps the Lody scan and the Tuesday freeze, whose release items T269 to T271 wait for every open item of the week, T283 to T288 among them. If T288's Cindy automations go live, both sessions would scan and release; the first to start a run records it here and the other skips that run; recommended.
