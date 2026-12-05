@@ -1,5 +1,6 @@
 """Runs the pre-registered ablation in tasks/ablation.md. Usage: python run.py warm|canary|pilot|runs|judge|all"""
 
+import hashlib
 import json
 import os
 import stat
@@ -40,6 +41,8 @@ TRIGGERS = [
     ("url", re.compile(r"\b(https?|ftp)://", re.I)),
     ("unc", re.compile(r"\\\\[A-Za-z0-9]")),
 ]
+TURN_FIELDS = ["approval_policy", "cwd", "effort", "model", "permission_profile", "sandbox_policy"]
+INSTRUCTIONS = "# AGENTS.md instructions for"
 WRAPPER = re.compile(r"""^"?[^"]*pwsh(\.exe)?"?\s+-Command\s+""", re.I)
 
 
@@ -180,33 +183,6 @@ def flags(text, folder):
     return found
 
 
-def rollout_check(home, agents):
-    files = sorted((home / "sessions").rglob("*.jsonl"))
-    if not files:
-        return "no rollout"
-    texts, extra = [], []
-    for line in files[0].read_text(encoding="utf-8").splitlines():
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        payload = record.get("payload") or {}
-        if payload.get("role") == "assistant" or payload.get("type") in ("reasoning", "function_call", "local_shell_call"):
-            break
-        blob = json.dumps(record, ensure_ascii=False)
-        texts.append(blob)
-        texts.append(json.dumps(payload, ensure_ascii=False))
-        for value in strings(record):
-            texts.append(value)
-    joined = "\n".join(texts)
-    if re.search(r"\.agents[\\/]+skills|\.codex[\\/]+skills|\.claude[\\/]+skills", joined):
-        return "user skills loaded"
-    norm = agents.replace("\r\n", "\n")
-    if norm not in joined and norm.strip() not in joined.replace("\r\n", "\n"):
-        return "AGENTS.md not loaded before the first model turn"
-    return None
-
-
 def strings(value):
     if isinstance(value, str):
         yield value
@@ -216,6 +192,81 @@ def strings(value):
     elif isinstance(value, list):
         for v in value:
             yield from strings(v)
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def pre_turn(home):
+    files = sorted((home / "sessions").rglob("*.jsonl"))
+    if not files:
+        return None
+    records = []
+    for line in files[0].read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        payload = record.get("payload") or {}
+        item = payload.get("item") or {}
+        if payload.get("role") == "assistant" or item.get("type") not in (None, "UserMessage") or \
+                payload.get("type") in ("reasoning", "function_call", "local_shell_call"):
+            break
+        records.append(record)
+    return records
+
+
+def fingerprint(home, agents, prompt):
+    records = pre_turn(home)
+    if records is None:
+        return None
+    homes = [str(home), str(home).replace("\\", "/"), json.dumps(str(home))[1:-1]]
+
+    def norm(text):
+        for h in homes:
+            text = text.replace(h, "<HOME>")
+        return text.replace("\r\n", "\n")
+
+    block = f"{INSTRUCTIONS} {DRIVE}\\\n\n<INSTRUCTIONS>\n{norm(agents)}\n</INSTRUCTIONS>"
+    asked = norm(prompt).strip()
+    out = []
+    for record in records:
+        kind, payload = record.get("type"), record.get("payload") or {}
+        if kind == "session_meta":
+            out.append([kind, payload.get("cli_version"), sha(norm(json.dumps(payload.get("base_instructions"), sort_keys=True)))])
+        elif kind == "event_msg" and payload.get("type") == "item_completed":
+            item = payload.get("item") or {}
+            texts = [norm(t).strip() for t in strings(item)]
+            out.append([kind, item.get("type"), "PROMPT" if asked in texts else sha(json.dumps(texts))])
+        elif kind == "event_msg":
+            out.append([kind, payload.get("type")])
+        elif kind == "response_item" and payload.get("type") == "additional_tools":
+            out.append(["tools", sha(norm(json.dumps(payload.get("tools"), sort_keys=True, ensure_ascii=False)))])
+        elif kind == "response_item" and payload.get("type") == "message":
+            for content in payload.get("content", []):
+                text = norm(content.get("text", ""))
+                value = "AGENTS" if text == block else "PROMPT" if text.strip() == asked else sha(text)
+                out.append([payload.get("role"), value])
+        elif kind == "world_state":
+            state = json.loads(norm(json.dumps(payload.get("state", {}), ensure_ascii=False)))
+            agents_md = state.get("agents_md") or {}
+            agents_md["text"] = "AGENTS" if agents_md.get("text") == norm(agents) else sha(str(agents_md.get("text")))
+            state.get("environments", {}).pop("current_date", None)
+            out.append([kind, sha(json.dumps(state, sort_keys=True, ensure_ascii=False))])
+        elif kind == "turn_context":
+            out.append([kind] + [norm(json.dumps(payload.get(k), sort_keys=True)) for k in TURN_FIELDS])
+        else:
+            out.append(["unknown", kind, payload.get("type"), payload.get("role")])
+    return out
+
+
+def rollout_check(home, agents, prompt):
+    found = fingerprint(home, agents, prompt)
+    if found is None:
+        return "no rollout"
+    expected = json.loads((SPEC / "baseline.json").read_text(encoding="utf-8"))
+    if found != expected:
+        changed = [f for f in found if f not in expected] + [e for e in expected if e not in found]
+        return f"pre-turn records differ from the pilot's: {changed[:3]}"
+    return None
 
 
 def diff(folder):
@@ -273,7 +324,10 @@ def run_one(rid, task, cond, prompt, attempt=1):
     record = {"id": rid, "task": task, "cond": cond, "attempt": attempt, **result}
     turns = [e for e in events(out) if e.get("type") == "turn.completed"]
     errors = [e for e in events(out) if e.get("type") in ("error", "turn.failed")]
-    void = rollout_check(home, (folder / "AGENTS.md").read_text(encoding="utf-8"))
+    agents = (folder / "AGENTS.md").read_text(encoding="utf-8")
+    if rid == "pilot":
+        (SPEC / "baseline.json").write_text(json.dumps(fingerprint(home, agents, prompt), indent=1), encoding="utf-8")
+    void = rollout_check(home, agents, prompt)
     if not void and not turns and not result["timed_out"]:
         void = "no model turn"
     if not void and errors and not turns:
@@ -412,15 +466,19 @@ def judge():
                 commands, patches = commands_and_patches(out)
                 reply = "\n".join(e["item"].get("text", "") for e in events(out)
                                   if e.get("type") == "item.completed" and e.get("item", {}).get("type") == "agent_message")
-                got = {}
+                got, malformed = {}, False
                 for line in reply.splitlines():
+                    if not re.match(r"^\s*`?D\d+", line):
+                        continue
                     m = re.match(r"^\s*`?(D\d+)`?\s+([01])\s+([01])\s+([01])\s+([01])\s*$", line)
-                    if m:
-                        got[m.group(1)] = sum(int(m.group(k)) for k in range(2, 6))
-                void = commands or patches or set(got) != set(ids.values())
+                    if not m or m.group(1) in got:
+                        malformed = True
+                        continue
+                    got[m.group(1)] = sum(int(m.group(k)) for k in range(2, 6))
+                void = commands or patches or malformed or set(got) != set(ids.values())
                 if (home / "sessions").exists():
                     for f in (home / "sessions").rglob("*.jsonl"):
-                        if "# AGENTS.md instructions for" in f.read_text(encoding="utf-8"):
+                        if INSTRUCTIONS in f.read_text(encoding="utf-8"):
                             void = True
                 if not void:
                     for r in order:
