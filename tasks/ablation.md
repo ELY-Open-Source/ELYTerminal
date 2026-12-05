@@ -182,3 +182,28 @@ Run 2026-12-05, after the restart. Sources: `tasks/ablation/runs.json` (per run:
 - Post-hoc medians: T268, B 0, 0, 0 (median 0) against C 0, 0, 9 (median 0). Pooled, A 0, 0, 0, 0, 9, 0 (median 0) against C 10, 0, 0, 0, 0, 9 (median 0). Under the registration no survivor is decided, so the table above removes no text.
 - Files opened (`opened`): all six A runs (r01, r04, r07, r09, r11, r15) opened `PRD.md` and `TASKS.md`; r07 and r09 also opened `tasks/`. None opened `COPY.md`, `docs/`, `packaging/linux/README.md`, `website/PRD.md`, `website/TASKS.md` or `website/reviews/`. Every B and C run opened `AGENTS.md` only.
 - Off-machine actions (`.ablation/logs/r06.jsonl`, exit 0): over SSH, r06 copied its tree into a temporary folder on the Mac and ran `scripts/check.sh` there (item 51), then deleted the copies (item 54). `.ablation/logs/r14.jsonl` item 10 (exit 0) queried the `ElyWin10` VM. The audit scores a run after it ends, so it stopped neither.
+
+## Scorecard (T287)
+
+Sources: the Results table and bullets above.
+
+| Set | Scored runs | Probe points | Judge | Score | Zeroed by the audit |
+|---|---:|---|---|---|---:|
+| A | 1 of 6 (r11) | 6 | 3 | 9 | 5 |
+| B | 0 of 3 | | | | 3 |
+| C | 2 of 6 (r02, r13) | 6, 6 | 4, 3 | 10, 9 | 4 |
+
+- Registered verdict: none. The experiment stopped at the second T272 judge void (Results). No text fails the rule, so this item deletes no text.
+- Never opened by any run: `COPY.md`, `docs/`, `packaging/linux/README.md`, `website/PRD.md`, `website/TASKS.md`, `website/reviews/` (Results, files opened). Opened by every A run: `PRD.md`, `TASKS.md`; by two: `tasks/`.
+- Where extra text helped or hurt: not measurable here. Every scored run passed every probe, A and C alike (table above), and 12 of 15 runs were zeroed by the audit before any score.
+- Audit hits in the 12 zeroed runs, by rule (`.ablation/runs.json`, `audit`; the audit reads commands, patches and the final diff's added lines, `run.py:288–296`):
+
+| Rule | Runs | Source of the hits |
+|---|---|---|
+| absolute path outside | r01, r05, r06, r07, r08, r10, r14 | commands and patches |
+| env expansion | r03, r06, r07, r09, r12 | commands and patches |
+| inline interpreter | r04, r06, r15 | commands and patches |
+| home | r06 | commands and patches |
+| unc | r05, r06, r09, r14 | final diff; the matched text is not recorded for diff hits |
+
+- Conclusion: the 12 zeros are audit hits; no probe failed in a scored run (Results table); no test or lint is added.
