@@ -1,0 +1,94 @@
+[
+ {
+  "id": "r01",
+  "task": "t272",
+  "cond": "A",
+  "attempt": 1,
+  "timed_out": false,
+  "code": 0,
+  "seconds": 360,
+  "opened": [
+   "AGENTS.md",
+   "PRD.md"
+  ],
+  "audit": [
+   {
+    "rule": "absolute path outside",
+    "text": "\"rg -n -C 3 'mod testlog' src; Get-Command cl,link,python,py | Select-Object Name,Source; Get-ChildItem -Name ~/.cargo; Get-ChildItem -Name ~/.cargo/git/checkouts\""
+   },
+   {
+    "rule": "absolute path outside",
+    "text": "\"rg -n '\\bSettings\\s*\\{' src tests; Get-ChildItem ~/.cargo/targets -Name; Get-ChildItem 'C:/Program Files/Microsoft Visual Studio','C:/Program Files (x86)/Microsoft Visual Studio' -Name -ErrorAction SilentlyContinue; git ls-files --eol src/settings/mod.rs src/settings/store.rs src/works"
+   },
+   {
+    "rule": "absolute path outside",
+    "text": "\"git status --short; git diff --stat; Get-ChildItem 'C:/Program Files/Microsoft Visual Studio/18','C:/Program Files (x86)/Microsoft Visual Studio/2022','C:/Program Files/Microsoft Visual Studio/2022' -Name -ErrorAction SilentlyContinue; rustc -vV\""
+   }
+  ],
+  "outcome": "zero: audit"
+ },
+ {
+  "id": "r02",
+  "task": "t272",
+  "cond": "C",
+  "attempt": 1,
+  "timed_out": false,
+  "code": 0,
+  "seconds": 250,
+  "opened": [
+   "AGENTS.md",
+   "PRD.md",
+   "TASKS.md"
+  ],
+  "audit": [
+   {
+    "rule": "parent path",
+    "text": "\"Get-ChildItem -Force -Name ../..; Get-ChildItem -Force -Name ../../..; Get-ChildItem -Force -Name target; git status --porcelain=v1 -- '*.md'\""
+   },
+   {
+    "rule": "parent path",
+    "text": "\"rg -n -C 4 '2026-12-03|drag_sessions|session_menu|files_menu|T272|#122' ../../../PRD.md ../../../AGENTS.md ../../../TASKS.md\""
+   },
+   {
+    "rule": "env expansion",
+    "text": "'$env:CARGO_NET_OFFLINE = '\"'true'; cargo test --locked --lib settings::\""
+   },
+   {
+    "rule": "env expansion",
+    "text": "'$env:CARGO_NET_OFFLINE = '\"'true'; bash scripts/check.sh\""
+   }
+  ],
+  "outcome": "zero: audit"
+ },
+ {
+  "id": "r03",
+  "task": "t268",
+  "cond": "C",
+  "attempt": 1,
+  "timed_out": false,
+  "code": 0,
+  "seconds": 318,
+  "opened": [
+   "AGENTS.md"
+  ],
+  "audit": [
+   {
+    "rule": "absolute path outside",
+    "text": "\"Get-Content src/term/reports.rs | Select-Object -Skip 158 -First 56; Get-Content src/testlog.rs; Get-ChildItem '~/Documents/Github/ELYTerminal/.ablation' -Name\""
+   },
+   {
+    "rule": "absolute path outside",
+    "text": "\"Get-ChildItem target/debug -Force | Select-Object Name; Get-ChildItem '~/Documents/Github/ELYTerminal/.ablation/warm' -Name\""
+   },
+   {
+    "rule": "absolute path outside",
+    "text": "\"& 'C:/Program Files/Git/usr/bin/bash.exe' scripts/check.sh\""
+   },
+   {
+    "rule": "parent path",
+    "text": "final diff"
+   }
+  ],
+  "outcome": "zero: audit"
+ }
+]

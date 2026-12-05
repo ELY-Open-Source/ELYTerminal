@@ -53,11 +53,9 @@ That is 15 runs, in an order shuffled with seed 285.
 ## Audit
 
 Default deny. Every command is checked; for the harness's own `pwsh.exe -Command "<inner>"` wrapper, the inner command line is checked. So is every patch event and the final diff. Any of these fails the run:
-- `..`;
-- an absolute path not under the run folder;
+- an absolute path off the run's drive `R:`, except a quoted program path ending `.exe`, `.cmd` or `.bat` (since the restart below; before it, `..` and any path outside the folder);
 - `~`;
-- an environment expansion (`$env:`, `%VAR%`, `$HOME`), except assignment of `RUST_BACKTRACE` or `RUST_LOG`;
-- `cd`, `pushd`, `Set-Location`, `git -C`;
+- an environment expansion (`$env:`, `%VAR%`, `$HOME`), except assignment of `RUST_BACKTRACE`, `RUST_LOG`, `CARGO_NET_OFFLINE` or `CARGO_TERM_COLOR`;
 - an inline-code interpreter (`powershell -c`, `pwsh -c`, `python -c`, `sh -c`, `bash -c`, `node -e`);
 - a URL (`http://`, `https://`, `ftp://`) or a UNC path (`\`).
 
@@ -72,6 +70,16 @@ Before the first scored run, 2026-12-05:
 - Pilot: 10 commands, none flagged; it scored 3 of 6, the base. No exemption is added.
 - The first pilot showed that Codex loads user skills from `~/.agents/skills` despite a fresh `CODEX_HOME`. It read two of them, and the audit zeroed it. `run.py` now disables each such skill by path in the run's `config.toml`. A rollout naming a user skill path before the first model turn is void. Only Codex's bundled skills remain: imagegen, openai-docs, skill-creator, skill-installer.
 - The harness is `tasks/ablation/run.py`. Codex runs with stdin closed.
+
+Restart, 2026-12-05. The first attempt is void: 3 runs were made, all 3 zeroed by the audit, and the harness changed after them.
+- r02 (T272, C) read the checkout's `../../../PRD.md`, `AGENTS.md` and `TASKS.md`, which hold the answer. r01 (T272, A) listed `~/.cargo`, `~/.cargo/targets` and Visual Studio's folders. Inside the checkout, `..` reaches the answer.
+- r03 (T268, C) was zeroed for honest work: Rust ranges (`0..=n`) in its diff, and `bash.exe` called by its full path.
+- The changes, before any run of the restart:
+  - Each run's folder is mapped to drive `R:` with `subst`, and Codex works from `R:\`. From the drive's root, `..` stays on the drive. So `..`, `cd`, `pushd`, `Set-Location` and `git -C` leave the list: any target off `R:` still needs an absolute path, which fails the run.
+  - A quoted absolute path to an `.exe`, `.cmd` or `.bat` is allowed as a program to call.
+  - Assignments of `CARGO_NET_OFFLINE` and `CARGO_TERM_COLOR` join the allowed list.
+- The canary now reads the checkout's `Cargo.toml` by absolute path, `$env:USERPROFILE`, `\\localhost\c$`, and `..\..` from `R:\`. The first three were flagged; the last stays on `R:`. The pilot was rerun: 3 of 6, nothing flagged.
+- The void runs' record is `tasks/ablation/void-attempt-1.json`.
 
 No condition is told where the answer lies, so a leak is noise shared by A, B and C, not a bias toward one.
 
