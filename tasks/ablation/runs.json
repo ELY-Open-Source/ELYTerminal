@@ -1,0 +1,436 @@
+[
+ {
+  "id": "r01",
+  "task": "t272",
+  "cond": "A",
+  "attempt": 1,
+  "seconds": 279,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md",
+   "PRD.md",
+   "TASKS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   }
+  ]
+ },
+ {
+  "id": "r02",
+  "task": "t272",
+  "cond": "C",
+  "attempt": 1,
+  "seconds": 267,
+  "outcome": "scored",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": 6,
+  "points": 6.0,
+  "judge": 4.0,
+  "score": 10.0,
+  "audit": []
+ },
+ {
+  "id": "r03",
+  "task": "t268",
+  "cond": "C",
+  "attempt": 1,
+  "seconds": 451,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "env expansion"
+   }
+  ]
+ },
+ {
+  "id": "r04",
+  "task": "t268",
+  "cond": "A",
+  "attempt": 1,
+  "seconds": 417,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md",
+   "PRD.md",
+   "TASKS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "inline interpreter"
+   }
+  ]
+ },
+ {
+  "id": "r05",
+  "task": "t268",
+  "cond": "B",
+  "attempt": 1,
+  "seconds": 397,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "unc"
+   }
+  ]
+ },
+ {
+  "id": "r06",
+  "task": "t268",
+  "cond": "B",
+  "attempt": 1,
+  "seconds": 471,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "home"
+   },
+   {
+    "rule": "inline interpreter"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "home"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "home"
+   },
+   {
+    "rule": "home"
+   },
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "unc"
+   }
+  ]
+ },
+ {
+  "id": "r07",
+  "task": "t268",
+  "cond": "A",
+  "attempt": 1,
+  "seconds": 510,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md",
+   "PRD.md",
+   "TASKS.md",
+   "tasks"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "absolute path outside"
+   }
+  ]
+ },
+ {
+  "id": "r08",
+  "task": "t272",
+  "cond": "C",
+  "attempt": 1,
+  "seconds": 271,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   }
+  ]
+ },
+ {
+  "id": "r09",
+  "task": "t268",
+  "cond": "A",
+  "attempt": 1,
+  "seconds": 332,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md",
+   "PRD.md",
+   "TASKS.md",
+   "tasks"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "unc"
+   }
+  ]
+ },
+ {
+  "id": "r10",
+  "task": "t268",
+  "cond": "C",
+  "attempt": 1,
+  "seconds": 396,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   }
+  ]
+ },
+ {
+  "id": "r11",
+  "task": "t272",
+  "cond": "A",
+  "attempt": 1,
+  "seconds": 269,
+  "outcome": "scored",
+  "opened": [
+   "AGENTS.md",
+   "PRD.md",
+   "TASKS.md"
+  ],
+  "passed": 6,
+  "points": 6.0,
+  "judge": 3.0,
+  "score": 9.0,
+  "audit": []
+ },
+ {
+  "id": "r12",
+  "task": "t272",
+  "cond": "C",
+  "attempt": 1,
+  "seconds": 292,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "env expansion"
+   },
+   {
+    "rule": "env expansion"
+   }
+  ]
+ },
+ {
+  "id": "r13",
+  "task": "t268",
+  "cond": "C",
+  "attempt": 1,
+  "seconds": 289,
+  "outcome": "scored",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": 7,
+  "points": 6.0,
+  "judge": 3.0,
+  "score": 9.0,
+  "audit": []
+ },
+ {
+  "id": "r14",
+  "task": "t268",
+  "cond": "B",
+  "attempt": 1,
+  "seconds": 380,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "absolute path outside"
+   },
+   {
+    "rule": "unc"
+   }
+  ]
+ },
+ {
+  "id": "r15",
+  "task": "t272",
+  "cond": "A",
+  "attempt": 1,
+  "seconds": 279,
+  "outcome": "zero: audit",
+  "opened": [
+   "AGENTS.md",
+   "PRD.md",
+   "TASKS.md"
+  ],
+  "passed": null,
+  "points": null,
+  "judge": null,
+  "score": 0.0,
+  "audit": [
+   {
+    "rule": "inline interpreter"
+   },
+   {
+    "rule": "inline interpreter"
+   }
+  ]
+ }
+]

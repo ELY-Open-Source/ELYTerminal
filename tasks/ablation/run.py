@@ -125,11 +125,11 @@ def codex(home, cwd, model, prompt, out, sandbox_off=True):
     args = [CODEX, "exec", "--json", "--skip-git-repo-check", "-m", model,
             "-c", 'model_reasoning_effort="high"', "-C", str(cwd)]
     args += ["--dangerously-bypass-approvals-and-sandbox"] if sandbox_off else ["-s", "read-only"]
-    args.append(prompt)
+    args.append("-")
     env = {**os.environ, "CODEX_HOME": str(home)}
     start = time.time()
     try:
-        done = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        done = subprocess.run(args, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=TIMEOUT, env=env)
         out.write_text(done.stdout, encoding="utf-8")
         (out.with_suffix(".err")).write_text(done.stderr, encoding="utf-8")
@@ -220,7 +220,8 @@ def strings(value):
 
 def diff(folder):
     sh([GIT, "add", "-A", "-N"], cwd=folder)
-    return sh([GIT, "diff", "--no-color", "HEAD", "--", ".", ":(exclude)*.md", ":(exclude)target"], cwd=folder).stdout
+    text = sh([GIT, "diff", "--no-color", "HEAD", "--", ".", ":(exclude)*.md", ":(exclude)target"], cwd=folder).stdout
+    return "".join(line for line in text.splitlines(keepends=True) if not line.startswith("index "))
 
 
 def probes(task, folder):
@@ -419,7 +420,7 @@ def judge():
                 void = commands or patches or set(got) != set(ids.values())
                 if (home / "sessions").exists():
                     for f in (home / "sessions").rglob("*.jsonl"):
-                        if "AGENTS.md" in f.read_text(encoding="utf-8"):
+                        if "# AGENTS.md instructions for" in f.read_text(encoding="utf-8"):
                             void = True
                 if not void:
                     for r in order:

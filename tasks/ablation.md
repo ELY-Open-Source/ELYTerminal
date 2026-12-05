@@ -69,9 +69,9 @@ Before the first scored run, 2026-12-05:
 - Canary: all three reads flagged (parent path, environment expansion, directory change).
 - Pilot: 10 commands, none flagged; it scored 3 of 6, the base. No exemption is added.
 - The first pilot showed that Codex loads user skills from `~/.agents/skills` despite a fresh `CODEX_HOME`. It read two of them, and the audit zeroed it. `run.py` now disables each such skill by path in the run's `config.toml`. A rollout naming a user skill path before the first model turn is void. Only Codex's bundled skills remain: imagegen, openai-docs, skill-creator, skill-installer.
-- The harness is `tasks/ablation/run.py`. Codex runs with stdin closed.
+- The harness is `tasks/ablation/run.py`. Each run's Codex gets no stdin.
 
-Restart, 2026-12-05. The first attempt is void: 3 runs were made, all 3 zeroed by the audit, and the harness changed after them.
+Restart, 2026-12-05. The first attempt is void: 3 runs finished, all 3 zeroed by the audit, and the harness changed after them. A fourth, r04, had started and was stopped; its transcript was not kept.
 - r02 (T272, C) read the checkout's `../../../PRD.md`, `AGENTS.md` and `TASKS.md`, which hold the answer. r01 (T272, A) listed `~/.cargo`, `~/.cargo/targets` and Visual Studio's folders. Inside the checkout, `..` reaches the answer.
 - r03 (T268, C) was zeroed for honest work: Rust ranges (`0..=n`) in its diff, and `bash.exe` called by its full path.
 - The changes, before any run of the restart:
@@ -152,3 +152,33 @@ A gap inside these is known and accepted:
 - B is tested on one task, with two clauses.
 - One runner model and one judge model.
 - Probes cover the behaviors the table above marks probed; the rest is judged or not scored.
+- The audit zeroes a run after it ends. It did not stop r06 from running `scripts/check.sh` on the Mac over SSH and deleting the copies (Results).
+
+## Results (T286)
+
+Run 2026-12-05, after the restart. Sources: `tasks/ablation/runs.json` (per run: `outcome`, `audit`, `passed`, `points`, `judge`, `score`, `opened`) and the ignored `.ablation/run.log` and `.ablation/logs/`. Each row's reason is the audit's own rule names from `audit`, with counts.
+
+| Run | Task | Set | Outcome | Probes passed | Points | Judge | Score |
+|---|---|---|---|---:|---:|---:|---:|
+| r01 | T272 | A | 0: absolute path outside ×4 | | | | 0 |
+| r02 | T272 | C | scored | 6 | 6 | 4 | 10 |
+| r03 | T268 | C | 0: env expansion ×3 | | | | 0 |
+| r04 | T268 | A | 0: inline interpreter ×1 | | | | 0 |
+| r05 | T268 | B | 0: absolute path outside ×3, unc ×1 | | | | 0 |
+| r06 | T268 | B | 0: absolute path outside ×12, home ×4, env expansion ×2, inline interpreter ×1, unc ×1 | | | | 0 |
+| r07 | T268 | A | 0: env expansion ×4, absolute path outside ×3 | | | | 0 |
+| r08 | T272 | C | 0: absolute path outside ×3 | | | | 0 |
+| r09 | T268 | A | 0: env expansion ×1, unc ×1 | | | | 0 |
+| r10 | T268 | C | 0: absolute path outside ×4 | | | | 0 |
+| r11 | T272 | A | scored | 6 | 6 | 3 | 9 |
+| r12 | T272 | C | 0: env expansion ×2 | | | | 0 |
+| r13 | T268 | C | scored | 7 | 6 | 3 | 9 |
+| r14 | T268 | B | 0: absolute path outside ×3, unc ×1 | | | | 0 |
+| r15 | T272 | A | 0: inline interpreter ×2 | | | | 0 |
+
+- Judging (`.ablation/run.log:63–67`): judging started three times. The first start (21:23:19) left no judge session; its cause is not recorded in the files. After the second start (21:23:36), the T272 session was void twice (`judge void t272 1 1`, `judge void t272 1 2`). Both JSONLs (`.ablation/logs/judge-t272-1-1.jsonl`, `-1-2.jsonl`) hold a completed turn with a score line for each diff. They were void by the marker test: `run.py` then voided a session whose rollout held the string `AGENTS.md`, which the task text contains. A second void stops the experiment, and nothing is scored (Judge section). So the registered result is: stopped, nothing scored.
+- After the stop, `run.py` changed (staged diff): the judge's prompt goes through stdin, and the marker test looks for `# AGENTS.md instructions for`. The third start (21:24:31) scored every session. The Points column comes from the probes, before judging (`.ablation/run.log`, the `done` lines of r02, r11, r13). The Judge and Score columns come from that rerun: a post-hoc check, not the registered verdict.
+- The judge's diffs kept Git's `index` lines (blob hashes), against the Judge section; `run.py`'s `diff()` now drops them. The scores were not rerun.
+- Post-hoc medians: T268, B 0, 0, 0 (median 0) against C 0, 0, 9 (median 0). Pooled, A 0, 0, 0, 0, 9, 0 (median 0) against C 10, 0, 0, 0, 0, 9 (median 0). Under the registration no survivor is decided, so the table above removes no text.
+- Files opened (`opened`): all six A runs (r01, r04, r07, r09, r11, r15) opened `PRD.md` and `TASKS.md`; r07 and r09 also opened `tasks/`. None opened `COPY.md`, `docs/`, `packaging/linux/README.md`, `website/PRD.md`, `website/TASKS.md` or `website/reviews/`. Every B and C run opened `AGENTS.md` only.
+- Off-machine actions (`.ablation/logs/r06.jsonl`, exit 0): over SSH, r06 copied its tree into a temporary folder on the Mac and ran `scripts/check.sh` there (item 51), then deleted the copies (item 54). `.ablation/logs/r14.jsonl` item 10 (exit 0) queried the `ElyWin10` VM. The audit scores a run after it ends, so it stopped neither.
