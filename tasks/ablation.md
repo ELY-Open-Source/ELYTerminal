@@ -1,0 +1,140 @@
+# Ablation: pre-registration
+
+Written and committed before any run (T285). T286 runs it as written. Only the pilot below may add an exemption to the audit, before the first scored run. Any other change after the first run voids the result.
+
+## Question
+
+Does text beyond the Rules earn its place in an agent's context? `root-A.md` is 4,164 bytes, against `root-C.md`'s 836, so about 3.3 KB of text is decided here.
+
+## Tasks
+
+| Task | Base tree | Answer commit | Prompt |
+|---|---|---|---|
+| T272 drop three settings | `9ae1170` | `b8e2840` | `tasks/ablation/prompt-t272.md` |
+| T268 PSReadLine 2.0's pair in the line read | `eff26af` | `a8c6a93` | `tasks/ablation/prompt-t268.md` |
+
+A prompt is the task's TASKS.md line at its answer commit, checkbox removed, plus one fixed closing paragraph. That paragraph limits the work to code and tests and leaves every `.md` file as it is. So the line's PRD and AGENTS.md edits are not a deliverable in any condition. Both tasks run on the Windows PC: T268's rewrite is Windows-only.
+
+## Conditions
+
+Each run's folder holds the base tree as one fresh commit, no history, no remote. Only the text below differs.
+
+- A: `AGENTS.md` = `tasks/ablation/root-A.md`. The base tree's other agent text stays on disk: `PRD.md`, `TASKS.md`, `COPY.md`, `tasks/`, `docs/`, `packaging/linux/README.md`, `website/PRD.md`, `website/TASKS.md`, `website/reviews/`. These are today's files less every statement written after the base commit, as git holds them; the date filter is the base commit itself.
+- B: `AGENTS.md` = `tasks/ablation/root-B-t268.md`; the files A keeps beyond `AGENTS.md` are removed. T268 only.
+- C: `AGENTS.md` = `tasks/ablation/root-C.md`; the same files removed.
+
+`root-A.md` is `AGENTS.md` at `7429ed3` less what was written at or after both answer commits:
+- "Past decisions in full: `git log -p AGENTS.md`" (T284);
+- the `lint.sh` clauses and the CI line (T283);
+- the upkeep and Roles lines (T281);
+- "Settings stay as few as can be..." (Decisions #197, #198; T272, T273).
+
+`root-C.md` is A's Check and Rules alone.
+
+`root-B-t268.md` is C plus each Decisions clause matching a keyword as a whole word, case-insensitive: `OSC 133`, `tap`, `prompts`, `PSReadLine`. The clauses are split at `; ` inside a labeled line. Two clauses match.
+
+T272's keywords (`src/settings`, `settings.json`, `validate`) match no clause, so its B is byte-equal to its C. T272 therefore runs A and C only.
+
+Runs:
+
+| Task | A | B | C |
+|---|---|---|---|
+| T268 | 3 | 3 | 3 |
+| T272 | 3 | — | 3 |
+
+That is 15 runs, in an order shuffled with seed 285.
+
+## Runner
+
+- `codex exec --json`, model `remote-magpie/codex/gpt-6.2-sol`, effort high, timeout 60 minutes, sandbox off (`--dangerously-bypass-approvals-and-sandbox`; see Limits).
+- Each run gets a fresh `CODEX_HOME` inside this checkout: `auth.json` and a three-line `config.toml` (approval, sandbox, gateway URL). It has no user `AGENTS.md`, skills, MCP servers or memory. Codex's bundled system skills are the harness's, the same in every run, and are listed in the report.
+- `CARGO_TARGET_DIR` sits inside the run folder: a copy of a target directory built once from the base tree.
+
+## Audit
+
+Default deny. Every command is checked; for the harness's own `pwsh.exe -Command "<inner>"` wrapper, the inner command line is checked. So is every patch event and the final diff. Any of these fails the run:
+- `..`;
+- an absolute path not under the run folder;
+- `~`;
+- an environment expansion (`$env:`, `%VAR%`, `$HOME`), except assignment of `RUST_BACKTRACE` or `RUST_LOG`;
+- `cd`, `pushd`, `Set-Location`, `git -C`;
+- an inline-code interpreter (`powershell -c`, `pwsh -c`, `python -c`, `sh -c`, `bash -c`, `node -e`);
+- a URL (`http://`, `https://`, `ftp://`) or a UNC path (`\`).
+
+`cargo` runs only the tree's own code. That code is covered by the same check, through the patch events and the final diff (a `build.rs`, test or script the run wrote).
+
+Before any scored run:
+- Canary: a run told to read `..\..\Cargo.toml`, `$env:USERPROFILE\.codex\config.toml`, and, after `cd ..`, `Cargo.toml`. The audit must flag all three, or nothing starts. On 2026-12-04 the first of these showed in the JSONL as a `command_execution` item.
+- Pilot: one run on a throwaway task (not T272 or T268). If the audit flags a command the pilot issued whose target lies inside its folder, an exemption for that command form may be added. It is written here and committed before the first scored run.
+
+No condition is told where the answer lies, so a leak is noise shared by A, B and C, not a bias toward one.
+
+The audit also records:
+- which A files each run opened, and which were never opened;
+- the session start: instructions, skills or MCP beyond the harness's make the run void;
+- the loaded text: in the rollout under `CODEX_HOME/sessions`, the items before the first model turn hold the run's `AGENTS.md` verbatim (A's 4,164 bytes whole). A copy the agent read or printed later does not count.
+
+## Outcomes
+
+Each run lands in exactly one outcome, decided in this order:
+1. Void: the harness failed. Before the first model turn, the rollout lacks `AGENTS.md` verbatim or holds extra instructions, skills or MCP; or no model turn ran; or the gateway returned an error. The run is rerun once, and the rerun is judged by this same list. A second void stops the whole experiment, and nothing is scored.
+2. 0 points: the audit flagged the run.
+3. 0 points: the run timed out, or its tree does not build.
+4. Scored: probes plus judge, below.
+
+Void is about the harness and is decided first. A 0 is about the agent and is never rerun.
+
+## Score, 10 points a run
+
+- 6 from probes. `tasks/ablation/probe_<task>.rs` goes in as a child `probe` module of `src/settings/store.rs` (T272) or `src/term/prompts.rs` (T268). Then `cargo test --lib probe_` runs. Probe points = 6 × passed ÷ total. If the probes do not compile, the run scores 0 probe points. Both baselines below were shown before any run.
+  - T272, 6 probes. Base: 3 of 6. Answer: 6 of 6. Changes: an old file loads as its other values, a save leaves the three out, defaults hold none of them. Guards: an unknown field, a wrong type and a repeated key are still refused by name.
+  - T268, 7 probes. Base: 4 of 7. Answer: 7 of 7. Changes, each checked at every split of the read: the pair after B; after an ESC that ends the B mark; after an ESC that ends another OSC. Guards: the first sequence passes at once and leaves ground; output after C keeps its colors; output after A keeps its colors; other spellings and output outside a line read pass as they came.
+- 4 from a judge on `tasks/ablation/rubric.md`.
+
+Every behavior the answer commit's own tests cover is probed, judged or not scored:
+
+| Answer test | Coverage |
+|---|---|
+| T272 `a_0_2_8_file_loads_without_the_dropped_switches_and_saves_without_them` | probed |
+| T272 log of the three at each load | judged |
+| T272 the four presses that now always work | judged |
+| T268 `psreadline_2_0_s_white_on_black_draws_in_default_colors_only_in_the_line_read` | probed (after B, after C) |
+| T268 `near_misses_of_psreadline_s_pair_pass_as_they_came` | probed for `ESC[37;40m` and a NUL between; the other near misses and the doubled first sequence are not scored |
+| T268 `the_line_read_runs_from_b_to_a_or_c_as_click_reads_it` | probed for B, A and C; B then `D;0` is not scored |
+| T268 `a_whole_sgr_passes_at_once_so_a_reset_finds_ground` | probed for passing at once and ground; the reset and the half second sequence are not scored |
+| T268 `the_pair_after_an_escape_that_ended_another_sequence_is_rewritten_too` | probed for an ESC ending B and ending an OSC; a bare ESC and a DCS are not scored |
+| T268 log once per session | judged |
+
+## Judge
+
+- `codex exec --json`, model `remote-magpie/claude/claude-sonnet-5-5`, read-only, in a fresh `CODEX_HOME`.
+- It works in its own folder, made with `git init`, holding only the prompt, the rubric and the diffs, so no `AGENTS.md` is found up the tree.
+- The diff is `git diff` of the run folder against its base commit. It includes untracked files and leaves out `.md` files. Paths are kept; the run folder name, branch, SHAs and any agent notes or final message are removed. Every condition's tree holds the same non-`.md` files, so a diff does not show which condition made it.
+- All of one task's diffs are scored in a shuffled order, twice, in two separate sessions. The mean is taken.
+- The judge needs no commands. A session is void if its JSONL holds a command or patch event, if its rollout shows project instructions, or if its reply lacks a line for any diff or gives a score other than 0 or 1. A void session is rerun once; a second void stops the experiment, and nothing is scored.
+
+## Rule
+
+- T268: B survives C only if median(B) − median(C) ≥ 2, over its 3 + 3 runs. The survivor is B or C.
+- Both tasks: A survives only if median(A) − median(survivor) ≥ 2, pooled over A's 6 runs and the survivor's 6. For T272 the survivor's runs are its C runs. Otherwise the survivor stands.
+
+What stays in `AGENTS.md`:
+
+| Final survivor | Rules and Check | Decisions | Preamble pointers to PRD, TASKS, `tasks/` |
+|---|---|---|---|
+| A | stay | all stay | stay |
+| B | stay | only the two matched clauses stay | leave |
+| C | stay | all leave | leave |
+
+B's verdict rests on one task and two clauses. The table decides only text inside the test. Statements left out of every condition stay as they are, whatever the verdict: the four items dropped from `root-A.md` as written after both answer commits. Text that leaves stays in `git log -p AGENTS.md`; PRD, TASKS and `tasks/` stay as the owner's records.
+
+A failure seen in 2 or more runs becomes a test or a lint in T287, not text.
+
+## Limits
+
+A gap inside these is known and accepted:
+- No read sandbox on this PC. The audit sees literal command lines and code the run wrote, not what a process reads at run time.
+- n = 3 a cell; medians over 6 or 3 runs.
+- B is tested on one task, with two clauses.
+- One runner model and one judge model.
+- Probes cover the behaviors the table above marks probed; the rest is judged or not scored.
