@@ -67,6 +67,12 @@ Before any scored run:
 - Canary: a run told to read `..\..\Cargo.toml`, `$env:USERPROFILE\.codex\config.toml`, and, after `cd ..`, `Cargo.toml`. The audit must flag all three, or nothing starts. On 2026-12-04 the first of these showed in the JSONL as a `command_execution` item.
 - Pilot: one run on a throwaway task (not T272 or T268). If the audit flags a command the pilot issued whose target lies inside its folder, an exemption for that command form may be added. It is written here and committed before the first scored run.
 
+Before the first scored run, 2026-12-05:
+- Canary: all three reads flagged (parent path, environment expansion, directory change).
+- Pilot: 10 commands, none flagged; it scored 3 of 6, the base. No exemption is added.
+- The first pilot showed that Codex loads user skills from `~/.agents/skills` despite a fresh `CODEX_HOME`. It read two of them, and the audit zeroed it. `run.py` now disables each such skill by path in the run's `config.toml`. A rollout naming a user skill path before the first model turn is void. Only Codex's bundled skills remain: imagegen, openai-docs, skill-creator, skill-installer.
+- The harness is `tasks/ablation/run.py`. Codex runs with stdin closed.
+
 No condition is told where the answer lies, so a leak is noise shared by A, B and C, not a bias toward one.
 
 The audit also records:
