@@ -33,7 +33,7 @@ pub const USAGE: &str = "usage: elyterminal ctl sessions
        elyterminal ctl send SESSION TEXT
        elyterminal ctl key SESSION KEY...
 sessions lists each session: its number, * for the one shown, its title and its folder.
-read prints the last LINES lines SESSION holds, its screen without a count.
+read prints the last LINES rows SESSION holds, counted as the grid holds them, its screen without a count. A line wrapped at the pane's edge prints as one line.
 send types TEXT and Enter. key presses each KEY, such as enter, up, ctrl-c or shift-tab.
 ELYTerminal must be running with Settings › General › Advanced › Command line control on.";
 

@@ -83,6 +83,7 @@ until_true() {
   done
 }
 
+# `ctl read` joins a soft-wrapped line, so the marker is a whole line only where the shell printed it.
 marked() {
   ctl read "$pid" | tr -d '\r' | sed 's/[[:space:]]*$//' | grep -qx "$marker"
 }

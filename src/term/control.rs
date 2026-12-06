@@ -9,29 +9,43 @@ use gpui::{Context, Keystroke};
 
 use super::view::TerminalView;
 
-/// The last `count` rows of `term` as text, the blank rows after the last line left out.
+/// The last `count` rows of `term` as text, soft-wrapped rows joined into their line, the blank rows after the last line left out.
 fn tail<T>(term: &Term<T>, count: usize) -> String {
     let grid = term.grid();
+    let last = Column(grid.columns() - 1);
     let mut rows = Vec::new();
     for line in (grid.topmost_line().0..=grid.bottommost_line().0).rev() {
         if rows.len() == count {
             break;
         }
+        let row = &grid[Line(line)];
+        let wrapped = row[last].flags.contains(Flags::WRAPLINE);
         let mut text = String::new();
         for column in 0..grid.columns() {
-            let cell = &grid[Line(line)][Column(column)];
-            if !cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+            let cell = &row[Column(column)];
+            if !cell
+                .flags
+                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            {
                 text.push(cell.c);
                 text.extend(cell.zerowidth().into_iter().flatten());
             }
         }
-        let text = text.trim_end();
+        // A wrapped row keeps the blanks it ends with, which its line holds.
+        let text = if wrapped { &text } else { text.trim_end() };
         if !rows.is_empty() || !text.is_empty() {
-            rows.push(text.to_string());
+            rows.push((text.to_string(), wrapped));
         }
     }
     rows.reverse();
-    rows.join("\n")
+    let mut joined = String::new();
+    for (index, (text, wrapped)) in rows.iter().enumerate() {
+        joined += text;
+        if !wrapped && index + 1 < rows.len() {
+            joined.push('\n');
+        }
+    }
+    joined
 }
 
 impl TerminalView {
@@ -108,6 +122,37 @@ mod tests {
             tail(&term, 1),
             "$",
             "ED 2 keeps what it scrolled into the history"
+        );
+    }
+
+    fn read(text: &str) -> String {
+        let mut term = Term::new(Config::default(), &TermSize::new(10, 4), VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, text.as_bytes());
+        tail(&term, 4)
+    }
+
+    #[test]
+    fn a_soft_wrapped_line_reads_as_one_line() {
+        assert_eq!(
+            read("012345678 abc\r\n$ "),
+            "012345678 abc\n$",
+            "the blank at the wrap kept"
+        );
+        assert_eq!(
+            read("012345678四\r\n$ "),
+            "012345678四\n$",
+            "a wide character pushed to the next row"
+        );
+    }
+
+    #[test]
+    fn rows_a_newline_ends_stay_apart() {
+        assert_eq!(read("verify-\r\n123\r\n$ "), "verify-\n123\n$");
+        assert_eq!(
+            read("0123456789\r\nab"),
+            "0123456789\nab",
+            "a row filled to its last column, then a newline"
         );
     }
 }
