@@ -2,21 +2,51 @@
 
 ELYTerminal. A terminal on GPUI and Ely components. `PRD.md` says what it does; `TASKS.md` says how far it is; `tasks/acceptance.md` checks the PRD line by line. The stack is `Cargo.toml`, the layout is the tree, the commands are `scripts/`; read them, not a summary. Past decisions in full: `git log -p AGENTS.md`.
 
-## Check
+## 门禁: the gate
 
-`scripts/check.sh`: fmt, clippy `-D warnings` (dead code among it), tests, then `scripts/lint.sh` (1000 lines a file, credentials, and the partial checks below). CI runs clippy and `lint.sh` on every system.
+- Done means `./verify` passes; a non-zero exit is not done.
+- `./verify` is a POSIX sh script, by T291's decision: one command in Git Bash on Windows, and on macOS and Linux.
+- Its stages, in order, each named as it starts: cargo (`cargo --version` naming huacnlee), fmt, clippy `-D warnings` (types and unused code among it), tests, `scripts/lint.sh`, release build, a real run.
+- The real run starts the app with its own data folder under `target`, and proves a window opened, a shell spawned and a typed marker came back from the PTY.
+- It runs in several worktrees at once: no fixed port or data folder, nothing under `.cindy-worktrees/` scanned.
+- Comments are one short line, and rare.
+- `lint.sh` holds: no text file over 1000 lines, lockfiles aside; credentials by the common token patterns; and partly, in Rust, two `//` lines in a row (doc comments too) or a line opening `/*`, versioned names, and color literals outside `src/themes`.
+- `scripts/check.sh` is its part without the cargo version, the build and the real run.
+- CI runs clippy, tests and `lint.sh` on every system, fmt on macOS; not `./verify`.
+- The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new temporary folder; `cargo --version` naming huacnlee; `./verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
 
-## Rules
+## 规则: rules
 
-- Comments are one short line, and rare; `lint.sh` refuses two `//` lines in a row and a line opening `/*`.
-- Fail fast. No silent fallbacks. An error names its owner and what failed.
+Only what no machine checks; twelve at most.
+
+- No guessing. Read the code and docs for an API, interface or need first; reuse before adding.
+- Do only what is asked. No layers, no extension points, no unrelated changes.
+- Fail fast. No silent fallbacks; fix the root cause. An error names its owner and what failed. A cause not found gets logs and the report "not enough information".
 - Log every state change on a key path with `log`: spawn, exit, folder change, settings load and save, blur path.
+- A bug fix starts with a test that fails, a property test where one fits.
+- No check is loosened: no skipped test, no added sleep or retry, no removed assertion.
+- Nothing is written outside the project except the toolchain's caches, the system temp folder through `mktemp`, removed on exit, as the release scripts use it, and the remote check's folder.
+- User-visible text is the task's own words; where it is missing, report BLOCKED, do not write it.
 - No versioned names (`lint.sh` holds declarations), no compatibility shims.
 - Colors, sizes and radii come from Ely's theme; `lint.sh` holds color literals outside `src/themes`. Gaps use gpui's rem helpers.
 - No credentials in the repo; `lint.sh` holds only the common token patterns.
 - Pushes pass the token as an `http.extraHeader` on the command line.
-- Upkeep runs from two Cindy schedules on the Windows PC, New York time: "ELYTerminal 12-hour scan" and "ELYTerminal Tuesday freeze and release". They are the only upkeep; the Lody schedules are off. Every 12 hours, at 00:00 and 12:00, a scan reads new issues, PRs and their replies, gpui-pre and Ely against their upstreams, and CI on `main`. New work becomes a line in TASKS.md's newest `## 工作清单` section and is worked top to bottom; before Tuesday's freeze it joins that week's release, which waits for it. Each Tuesday at 12:00 the week freezes. The release follows about Wednesday at patch plus 1, with an update film of about a minute in `promo/VERSION` and notes in English, then Chinese.
-- Three Cindy Orca Workers serve the main session: advisor, reviewer and writer. They share its checkout and are read-only. advisor judges the split, root causes and the final check. reviewer passes or returns each item, three rounds at most, then `[!]`. writer writes all copy: interface text, docs, issue replies and release notes.
+
+## 自进化: self-evolution
+
+- A kind of problem seen twice becomes a check in `./verify`, and the text it replaces goes.
+- Only what no machine can check becomes a line in 规则; at twelve, one goes before one comes.
+- Loosening or removing a check, or changing REVIEW.md, is only proposed; a person decides.
+
+## Process
+
+- Upkeep runs from two Cindy schedules on the Windows PC, New York time: "ELYTerminal 12-hour scan" and "ELYTerminal Tuesday freeze and release". They are the only upkeep; the Lody schedules are off. Both post into the lead session, so they never run side by side.
+- Every 12 hours, at 00:00 and 12:00, a scan reads new issues, PRs and their replies, gpui-pre and Ely against their upstreams, and CI on `main`. New work becomes a line in TASKS.md's newest `## 工作清单` section and is worked top to bottom; before Tuesday's freeze it joins that week's release, which waits for it.
+- Each Tuesday at 12:00 the week freezes, and the freeze does that slot's scan. A scan while a freeze is unreleased still scans and records its new lines for next week.
+- The release follows about Wednesday at patch plus 1, with an update film of about a minute in `promo/VERSION` and notes in English, then Chinese.
+- Cindy Orca Workers serve the lead session. reviewer and writer share its checkout and are read-only: reviewer passes or returns each item; writer writes all copy, interface text, docs, issue replies and release notes.
+- dev-1 to dev-5 each work in their own worktree, one line at a time.
+- A line goes: the lead dispatches it to a dev; reviewer reviews it, three rounds at most; the PASS hash is merged and `./verify` passes on main; a third FAIL makes it `[!]`, its work kept as `failed/<number>`, and the lines waiting on it `[~]`.
 - Tests run on macOS on the Mac mini, Windows on the Windows PC and its Hyper-V VM `ElyWin10` (Windows 10 22H2), and Linux on Omarchy, natively and in CI's image `docker.gitea.com/runner-images:ubuntu-24.04` through its Docker. Every machine builds with huacnlee's cargo.
 
 ## Decisions no code holds
