@@ -167,6 +167,7 @@ Three pages, General, Appearance and Shortcuts. Each shows its common rows; the 
     - Right click pastes: a right press copies and clears the selection, or pastes when none, as Windows Terminal does; on by default on Windows.
     - Ask before a risky paste, and Ask before closing running sessions: as sections 5 and 6 say.
     - Close session on middle press: a switch, on by default; off, a middle press on a session's row does nothing.
+    - Marks when the sessions column is hidden: a switch, off by default; on, a strip at the left shows each session's status mark while the sessions column is hidden.
     - Peek low: a switch, off by default.
     - Command line control: a switch, off by default, that opens the door `elyterminal ctl` asks through.
     - Profiles and snippets: as section 7 says.
