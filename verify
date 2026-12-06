@@ -3,9 +3,6 @@
 set -euf
 cd "$(dirname "$0")"
 
-built=target/release/elyterminal
-[ ! -f "$built.exe" ] || built=$built.exe
-
 fail() {
   echo "verify: $*" >&2
   exit 1
@@ -59,7 +56,8 @@ marked() {
 }
 
 real_run() {
-  bin=$1
+  bin=${1:-target/release/elyterminal}
+  [ -n "${1-}" ] || [ ! -f "$bin.exe" ] || bin=$bin.exe
   [ -f "$bin" ] || fail "no binary at $bin"
   mkdir -p target
   app=
@@ -92,7 +90,7 @@ real_run() {
 
 if [ "${1-}" = run ]; then
   stage "real run"
-  (real_run "${2:-$built}")
+  (real_run "${2-}")
   exit
 fi
 [ $# -eq 0 ] || fail "usage: ./verify [run [BINARY]]"
@@ -112,5 +110,5 @@ sh scripts/lint.sh
 stage build
 cargo build --release
 stage "real run"
-(real_run "$built")
+(real_run)
 echo "verify: every stage passed"
