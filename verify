@@ -26,14 +26,29 @@ ctl() {
   "$bin" ctl "$@"
 }
 
-# Stops the app and removes its data folder, on any exit.
+# Stops the app within 20 seconds and removes its data folder, on any exit; an app that left by itself fails.
 clean_run() {
   status=$?
   trap - EXIT
   if [ -n "$app" ] && kill -0 "$app" 2>/dev/null; then
     kill "$app" || status=1
+    stop=$(($(date +%s) + 20))
+    while kill -0 "$app" 2>/dev/null; do
+      if [ "$(date +%s)" -ge "$stop" ]; then
+        echo "verify: the app ($app) did not stop in 20 seconds and is killed" >&2
+        kill -9 "$app" || true
+        status=1
+        break
+      fi
+      sleep 0.2
+    done
     wait "$app" || true
     echo "verify: the app ($app) stopped"
+  elif [ -n "$app" ]; then
+    code=0
+    wait "$app" || code=$?
+    echo "verify: the app ($app) left by itself with exit $code" >&2
+    status=1
   fi
   rm -rf "$home" || status=1
   exit "$status"
@@ -82,8 +97,10 @@ real_run() {
   [ -n "$pid" ] || fail "no session is shown: $sessions"
   grep -q "pty $pid: started" "$log" || fail "the log names no shell $pid:$(echo && cat "$log")"
   echo "verify: a shell spawned, pid $pid"
-  marker=verify-$$-$(date +%s)
-  ctl send "$pid" "echo $marker"
+  stamp=$$-$(date +%s)
+  marker=verify-$stamp
+  # The shell joins the quoted halves, so only its output holds the marker.
+  ctl send "$pid" "echo ver''ify-$stamp"
   until_true 30 marked
   echo "verify: the marker $marker came back from the PTY"
 }
@@ -102,13 +119,13 @@ case $version in *huacnlee*) ;; *) fail "cargo is not huacnlee's: https://huacnl
 stage fmt
 cargo fmt --check
 stage clippy
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
 stage tests
-cargo test --quiet
+cargo test --locked --quiet
 stage lint
 sh scripts/lint.sh
 stage build
-cargo build --release
+cargo build --locked --release
 stage "real run"
 (real_run)
 echo "verify: every stage passed"
