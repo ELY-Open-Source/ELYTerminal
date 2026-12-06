@@ -31,8 +31,13 @@ case "$1 $2" in
   "release view") echo "sha256:$STUB_SUM" ;;
   "auth token") echo stub-token ;;
   "api user") echo tester ;;
-  "repo fork" | "repo sync") ;;
+  "repo fork") ;;
+  "repo sync") [ -z "$STUB_SYNC_FAILS" ] || { echo "gh stub: the fork has diverged" >&2; exit 1; } ;;
   "api repos/microsoft/winget-pkgs/contents/"*) ;;
+  "api repos/microsoft/winget-pkgs/compare/master...tester:"*)
+    fork=$STUB_REMOTES/winget-pkgs.git
+    git -C "$fork" rev-list --count "main..${2##*:}"
+    git -C "$fork" diff --name-only "main...${2##*:}" ;;
   "pr list") [ -z "$STUB_PRS" ] || printf '%s\n' "$STUB_PRS" ;;
   "pr create") echo https://github.com/microsoft/winget-pkgs/pull/1 ;;
   *) echo "gh stub: no answer for $*" >&2; exit 1 ;;
@@ -82,10 +87,42 @@ fn manifests() -> Vec<(String, String)> {
 
 struct Case {
     root: PathBuf,
+    sync_fails: bool,
+}
+
+#[cfg(windows)]
+fn shell() -> (PathBuf, Option<PathBuf>) {
+    let output = Command::new("git")
+        .arg("--exec-path")
+        .output()
+        .expect("git on PATH, whose install holds the sh these tests run");
+    let exec = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    let root = exec
+        .ancestors()
+        .nth(3)
+        .expect("git's exec path sits three folders into its install");
+    let bin = root.join("usr/bin");
+    let sh = bin.join("sh.exe");
+    assert!(
+        sh.is_file(),
+        "no sh at {}, from git --exec-path {}",
+        sh.display(),
+        exec.display()
+    );
+    (sh, Some(bin))
+}
+
+#[cfg(not(windows))]
+fn shell() -> (PathBuf, Option<PathBuf>) {
+    (PathBuf::from("sh"), None)
 }
 
 impl Case {
     fn new(name: &str) -> Self {
+        Self::checkout(name, false)
+    }
+
+    fn checkout(name: &str, crlf: bool) -> Self {
         let root = std::env::temp_dir().join(format!(
             "elyterminal-package-managers-{}-{name}",
             std::process::id()
@@ -113,7 +150,15 @@ impl Case {
         let own = Path::new(env!("CARGO_MANIFEST_DIR"));
         for file in files {
             let text = fs::read_to_string(own.join(&file)).expect("a repository file");
-            fs::write(root.join("repo").join(&file), text.replace('\r', "")).expect("a copy");
+            let mut text = text.replace('\r', "");
+            if crlf && file.starts_with("packaging/") {
+                text = text.replace('\n', "\r\n");
+            }
+            fs::write(root.join("repo").join(&file), text).expect("a copy");
+        }
+        if crlf {
+            fs::write(root.join("home/gitconfig"), "[core]\n\tautocrlf = true\n")
+                .expect("a git config");
         }
         for (name, text) in [("git", GIT), ("gh", GH), ("cargo", CARGO)] {
             let path = root.join("stub").join(name);
@@ -124,7 +169,10 @@ impl Case {
                 fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
             }
         }
-        Case { root }
+        Case {
+            root,
+            sync_fails: false,
+        }
     }
 
     fn command(&self, program: &str) -> Command {
@@ -164,18 +212,20 @@ impl Case {
         }
     }
 
-    fn remote(&self, name: &str, main: &[(String, String)], branch: &[(String, String)]) {
+    fn remote(&self, name: &str, main: &[(String, String)], commits: &[Vec<(String, String)>]) {
         let work = self.root.join("work").join(name);
         self.git(&self.root, &["init", "-q", "-b", "main", &slash(&work)]);
         self.write(&work, &[("README.md".into(), "fixture\n".into())]);
         self.write(&work, main);
         self.git(&work, &["add", "-A"]);
         self.git(&work, &["commit", "-q", "-m", "fixture"]);
-        if !branch.is_empty() {
+        if !commits.is_empty() {
             self.git(&work, &["checkout", "-q", "-b", BRANCH]);
-            self.write(&work, branch);
-            self.git(&work, &["add", "-A"]);
-            self.git(&work, &["commit", "-q", "-m", "branch"]);
+            for files in commits {
+                self.write(&work, files);
+                self.git(&work, &["add", "-A"]);
+                self.git(&work, &["commit", "-q", "-m", "branch"]);
+            }
             self.git(&work, &["checkout", "-q", "main"]);
         }
         let bare = self.root.join("remotes").join(format!("{name}.git"));
@@ -185,17 +235,19 @@ impl Case {
         );
     }
 
-    fn fork(&self, branch: Option<Vec<(String, String)>>) {
-        self.remote("winget-pkgs", &[], &branch.unwrap_or_default());
+    fn fork(&self, commits: &[Vec<(String, String)>]) {
+        self.remote("winget-pkgs", &[], commits);
     }
 
     fn run(&self, mode: &str, prs: &str) -> Run {
         let log = self.root.join("calls");
         let path = std::env::var_os("PATH").expect("PATH");
+        let (sh, bin) = shell();
         let mut paths = vec![self.root.join("stub")];
+        paths.extend(bin);
         paths.extend(std::env::split_paths(&path));
         let output = self
-            .command("sh")
+            .command(&slash(&sh))
             .arg(slash(&self.root.join("repo/scripts/package-managers.sh")))
             .arg(mode)
             .env("PATH", std::env::join_paths(paths).expect("a PATH"))
@@ -204,8 +256,9 @@ impl Case {
             .env("STUB_SUM", SUM)
             .env("STUB_VERSION", VERSION)
             .env("STUB_PRS", prs)
+            .env("STUB_SYNC_FAILS", if self.sync_fails { "1" } else { "" })
             .output()
-            .expect("sh on PATH runs scripts/package-managers.sh");
+            .unwrap_or_else(|e| panic!("{} runs scripts/package-managers.sh: {e}", sh.display()));
         let calls = fs::read_to_string(&log).unwrap_or_default();
         Run { output, calls }
     }
@@ -277,7 +330,7 @@ fn versioned(files: Vec<(String, String)>) -> Vec<(String, String)> {
 #[test]
 fn winget_with_its_branch_and_no_pull_request_opens_one_and_pushes_nothing() {
     let case = Case::new("winget-branch");
-    case.fork(Some(versioned(manifests())));
+    case.fork(&[versioned(manifests())]);
     let run = case.run("--winget", "");
     assert!(run.passed(), "{}", run.said());
     assert_eq!(run.pushes(), 0, "{}", run.said());
@@ -288,7 +341,7 @@ fn winget_with_its_branch_and_no_pull_request_opens_one_and_pushes_nothing() {
 #[test]
 fn winget_with_its_branch_and_pull_request_does_nothing() {
     let case = Case::new("winget-both");
-    case.fork(Some(versioned(manifests())));
+    case.fork(&[versioned(manifests())]);
     let open = "OPEN https://github.com/microsoft/winget-pkgs/pull/7";
     let run = case.run("--winget", open);
     assert!(run.passed(), "{}", run.said());
@@ -304,7 +357,7 @@ fn winget_with_its_branch_and_pull_request_does_nothing() {
 #[test]
 fn winget_from_nothing_pushes_its_branch_and_opens_one_pull_request() {
     let case = Case::new("winget-fresh");
-    case.fork(None);
+    case.fork(&[]);
     let run = case.run("--winget", "");
     assert!(run.passed(), "{}", run.said());
     assert_eq!(run.pushes(), 1, "{}", run.said());
@@ -317,7 +370,7 @@ fn winget_from_nothing_pushes_its_branch_and_opens_one_pull_request() {
 #[test]
 fn winget_stops_at_a_closed_pull_request() {
     let case = Case::new("winget-closed");
-    case.fork(Some(versioned(manifests())));
+    case.fork(&[versioned(manifests())]);
     let closed = "CLOSED https://github.com/microsoft/winget-pkgs/pull/7";
     let run = case.run("--winget", closed);
     assert!(!run.passed(), "{}", run.said());
@@ -329,7 +382,7 @@ fn winget_stops_at_a_branch_that_differs() {
     let case = Case::new("winget-differs");
     let mut files = manifests();
     files[0].1.push_str("# changed\n");
-    case.fork(Some(versioned(files)));
+    case.fork(&[versioned(files)]);
     let run = case.run("--winget", "");
     assert!(!run.passed(), "{}", run.said());
     assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
@@ -346,6 +399,16 @@ fn tap(case: &Case, cask: String) {
 #[test]
 fn tap_holding_this_cask_pushes_nothing() {
     let case = Case::new("tap-same");
+    tap(&case, fill("packaging/homebrew/elyterminal.rb"));
+    let run = case.run("--tap", "");
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 0, "{}", run.said());
+    assert!(run.said().contains("already holds"), "{}", run.said());
+}
+
+#[test]
+fn tap_holding_this_cask_in_a_crlf_checkout_pushes_nothing() {
+    let case = Case::checkout("tap-crlf", true);
     tap(&case, fill("packaging/homebrew/elyterminal.rb"));
     let run = case.run("--tap", "");
     assert!(run.passed(), "{}", run.said());
@@ -380,7 +443,7 @@ fn tap_holding_this_version_with_other_content_stops() {
 #[test]
 fn winget_with_its_pull_request_merged_does_nothing() {
     let case = Case::new("winget-merged");
-    case.fork(None);
+    case.fork(&[]);
     let merged = "MERGED https://github.com/microsoft/winget-pkgs/pull/7";
     let run = case.run("--winget", merged);
     assert!(run.passed(), "{}", run.said());
@@ -390,9 +453,54 @@ fn winget_with_its_pull_request_merged_does_nothing() {
 #[test]
 fn winget_stops_at_several_pull_requests() {
     let case = Case::new("winget-several");
-    case.fork(Some(versioned(manifests())));
+    case.fork(&[versioned(manifests())]);
     let several = "CLOSED https://github.com/microsoft/winget-pkgs/pull/6\nOPEN https://github.com/microsoft/winget-pkgs/pull/7";
     let run = case.run("--winget", several);
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+#[test]
+fn winget_with_its_branch_on_a_diverged_fork_opens_one_pull_request() {
+    let mut case = Case::new("winget-diverged");
+    case.sync_fails = true;
+    case.fork(&[versioned(manifests())]);
+    let run = case.run("--winget", "");
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 0, "{}", run.said());
+    assert_eq!(run.opened(), 1, "{}", run.said());
+}
+
+#[test]
+fn winget_with_its_branch_and_pull_request_on_a_diverged_fork_does_nothing() {
+    let mut case = Case::new("winget-diverged-both");
+    case.sync_fails = true;
+    case.fork(&[versioned(manifests())]);
+    let run = case.run(
+        "--winget",
+        "OPEN https://github.com/microsoft/winget-pkgs/pull/7",
+    );
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+#[test]
+fn winget_stops_at_a_branch_with_an_extra_file() {
+    let case = Case::new("winget-extra-file");
+    let mut files = versioned(manifests());
+    files.push(("manifests/x/Other/1.0/Other.yaml".into(), "other\n".into()));
+    case.fork(&[files]);
+    let run = case.run("--winget", "");
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+#[test]
+fn winget_stops_at_a_branch_with_an_unrelated_commit() {
+    let case = Case::new("winget-extra-commit");
+    let unrelated = vec![("README.md".to_string(), "changed\n".to_string())];
+    case.fork(&[unrelated, versioned(manifests())]);
+    let run = case.run("--winget", "");
     assert!(!run.passed(), "{}", run.said());
     assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
 }

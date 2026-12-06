@@ -41,7 +41,6 @@ case "${1:-}" in
     branch=elyterminal-$version
     fork=https://github.com/$login/winget-pkgs.git
     gh repo fork microsoft/winget-pkgs --clone=false
-    gh repo sync "$login/winget-pkgs"
     place=manifests/e/ELYOpenSource/ELYTerminal
     if gh api "repos/microsoft/winget-pkgs/contents/$place" --silent 2>/dev/null; then
       title="New version: ELYOpenSource.ELYTerminal version $version"
@@ -59,8 +58,14 @@ case "${1:-}" in
     found=$(git -c http.extraHeader="$header" ls-remote --heads "$fork" "refs/heads/$branch")
     [ -n "$found" ] || [ -z "$pr" ] || fail "the pull request ${pr#* } is open but $login/winget-pkgs holds no $branch"
     if [ -n "$found" ]; then
+      want=$( (echo 1; for file in "$out"/winget/*.yaml; do echo "$place/$version/${file##*/}"; done) | LC_ALL=C sort)
+      have=$(gh api "repos/microsoft/winget-pkgs/compare/master...$login:$branch" \
+        --jq '.ahead_by, ([.files[].filename] | sort | .[])' | LC_ALL=C sort)
+      [ "$have" = "$want" ] ||
+        fail "$branch on $login/winget-pkgs is not one commit of this release's manifests: $(echo $have); nothing pushed"
       git -c http.extraHeader="$header" clone -q --filter=blob:none --no-checkout --depth 1 -b "$branch" "$fork" "$work"
     else
+      gh repo sync "$login/winget-pkgs"
       git -c http.extraHeader="$header" clone -q --filter=blob:none --no-checkout --depth 1 "$fork" "$work"
     fi
     git -C "$work" sparse-checkout set --no-cone "$place/"
@@ -94,15 +99,15 @@ esac
 tap=$work
 git -c http.extraHeader="$header" clone -q https://github.com/ELY-Open-Source/homebrew-tap.git "$tap"
 mkdir -p "$tap/Casks"
-cask=$tap/Casks/elyterminal.rb
-if [ -f "$cask" ] && grep -qx "  version \"$version\"" "$cask" && ! cmp -s "$out/Casks/elyterminal.rb" "$cask"; then
-  fail "the tap holds $version with other content; nothing pushed"
-fi
 cp "$out/Casks/elyterminal.rb" "$tap/Casks/elyterminal.rb"
 git -C "$tap" add Casks/elyterminal.rb
 if git -C "$tap" diff --cached --quiet; then
   echo "package-managers: found $version in the tap, which already holds it; nothing pushed"
   exit 0
+fi
+if git -C "$tap" cat-file -e HEAD:Casks/elyterminal.rb 2>/dev/null &&
+  git -C "$tap" show HEAD:Casks/elyterminal.rb | grep -qx "  version \"$version\""; then
+  fail "the tap holds $version with other content; nothing pushed"
 fi
 git -C "$tap" commit -q -m "elyterminal $version"
 git -C "$tap" -c http.extraHeader="$header" push -q origin HEAD
