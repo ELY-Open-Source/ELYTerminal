@@ -11,11 +11,20 @@ docker build --network "${LINUX_DOCKER_NETWORK:-default}" \
     --build-arg http_proxy --build-arg https_proxy --build-arg no_proxy \
     --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY \
     -t elyterminal-release packaging/linux
-mkdir -p target/release target/linux-cargo target/linux-build
+mkdir -p target/release target/linux-cargo
+# huacnlee's cargo always writes target/release; the stamp proves this build wrote it.
 linux_run \
-    -e CARGO_HOME=/src/target/linux-cargo -e CARGO_TARGET_DIR=/src/target/linux-build \
-    -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
+    -e CARGO_HOME=/src/target/linux-cargo -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
     elyterminal-release sh -eu -c '
+        version=$(cargo --version)
+        echo "linux-build: $version"
+        case $version in *huacnlee*) ;; *) echo "linux-build: cargo is not huacnlee cargo" >&2; exit 1 ;; esac
+        stamp=target/linux-build-start
+        touch "$stamp"
+        cargo clean --release -p elyterminal
         cargo build --release --locked
-        install -m755 target/linux-build/release/elyterminal target/release/elyterminal
+        [ target/release/elyterminal -nt "$stamp" ] || {
+            echo "linux-build: target/release/elyterminal is older than this build" >&2; exit 1
+        }
+        echo "linux-build: built $(sha256sum target/release/elyterminal)"
     '

@@ -30,7 +30,6 @@ jobs:
         with:
           path: |
             target/linux-cargo
-            target/linux-build
             target/linux-tools
           key: linux-x86_64-rust-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'packaging/linux/Dockerfile', 'scripts/linux-appimage.sh') }}
           restore-keys: linux-x86_64-rust-

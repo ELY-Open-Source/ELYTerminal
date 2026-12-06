@@ -17,7 +17,7 @@ The scripts forward the standard HTTP(S) proxy variables to Docker. If a local
 proxy listens only on loopback, Linux users can run
 `LINUX_DOCKER_NETWORK=host scripts/linux-packages.sh`; the default is Docker's
 bridge network. Cargo downloads and compilation are cached under
-`target/linux-cargo` and `target/linux-build`. `CARGO_BUILD_JOBS` sets the job
+`target/linux-cargo`. `CARGO_BUILD_JOBS` sets the job
 count, which defaults to two to limit memory use.
 
 This builds the release binary once and writes these files to `target/release`,

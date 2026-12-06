@@ -22,4 +22,9 @@ sha256sum "ELYTerminal-$version-linux-x86_64.tar.gz" \
     "ELYTerminal-$version-linux-x86_64.AppImage" \
     "elyterminal-$version-1.x86_64.rpm" \
     > "ELYTerminal-$version-linux-x86_64.sha256"
+built=$(sha256sum < elyterminal)
+packed=$(tar -xzOf "ELYTerminal-$version-linux-x86_64.tar.gz" "ELYTerminal-$version-linux-x86_64/elyterminal" | sha256sum)
+echo "linux-packages: built binary sha256 $built"
+echo "linux-packages: tarball binary sha256 $packed"
+[ "$built" = "$packed" ] || { echo "linux-packages: the tarball holds another binary" >&2; exit 1; }
 EOF

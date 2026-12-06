@@ -13,14 +13,22 @@ if [ -n "$sign" ]; then
     exit 1
   }
 fi
+cargo=$(cargo --version)
+echo "mac-app: $cargo"
+case $cargo in *huacnlee*) ;; *) echo "mac-app: cargo is not huacnlee's: https://huacnlee.github.io/cargo/" >&2; exit 1 ;; esac
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+touch "$work/start"
+cargo clean --release -p elyterminal
 cargo build --release --locked
 version=$(cargo pkgid)
 version=${version##*[#@]}
 case $version in [0-9]*) ;; *) echo "mac-app: cargo pkgid names no version" >&2; exit 1 ;; esac
-out=${CARGO_TARGET_DIR:-target}/release
+# huacnlee's cargo always writes ./target.
+out=target/release
+[ "$out/elyterminal" -nt "$work/start" ] || { echo "mac-app: $out/elyterminal is older than this build" >&2; exit 1; }
+echo "mac-app: built $(shasum -a 256 "$out/elyterminal")"
 app=$out/ELYTerminal.app
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 cargo run --release --locked --quiet --example icons -- \
   iconset assets/icons/elyterminal-macos.svg "$work/ELYTerminal.iconset"
 rm -rf "$app"

@@ -13,6 +13,12 @@ jobs:
       # The runner's PATH lacks the host's rustup.
       - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: rustup toolchain install --no-self-update
+      - name: Check huacnlee's cargo
+        shell: bash
+        run: |
+          version=$(cargo --version)
+          echo "$version"
+          case $version in *huacnlee*) ;; *) echo "ci: cargo is not huacnlee's: https://huacnlee.github.io/cargo/" >&2; exit 1 ;; esac
       - run: scripts/check.sh
       - run: cargo build --locked
 
@@ -23,6 +29,39 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --no-self-update
+      # install.ps1 refuses non-x86_64, so the pinned x86_64 cargo.exe runs under x64 emulation.
+      - name: Install huacnlee's cargo
+        shell: pwsh
+        run: |
+          $asset = 'cargo-0.103.0-2-x86_64-pc-windows-msvc.zip'
+          $base = 'https://github.com/huacnlee/cargo/releases/download/v0.103.0-2'
+          $work = Join-Path $env:RUNNER_TEMP 'huacnlee-cargo'
+          New-Item -ItemType Directory -Force $work -ErrorAction Stop | Out-Null
+          Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile (Join-Path $work $asset) -ErrorAction Stop
+          Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile (Join-Path $work 'SHA256SUMS') -ErrorAction Stop
+          $lines = @(Get-Content (Join-Path $work 'SHA256SUMS') -ErrorAction Stop | Where-Object { ($_ -split '\s+\*?')[-1] -eq $asset })
+          if ($lines.Count -ne 1) { throw "ci: SHA256SUMS names $asset $($lines.Count) times" }
+          $expected = ($lines[0] -split '\s+')[0]
+          $actual = (Get-FileHash (Join-Path $work $asset) -Algorithm SHA256 -ErrorAction Stop).Hash
+          Write-Output "ci: $asset sha256 $actual"
+          if ($actual -ine $expected) { throw "ci: $asset sha256 $actual, SHA256SUMS says $expected" }
+          Expand-Archive -LiteralPath (Join-Path $work $asset) -DestinationPath (Join-Path $work 'unpacked') -ErrorAction Stop
+          $exe = @(Get-ChildItem (Join-Path $work 'unpacked') -Recurse -Filter cargo.exe)
+          if ($exe.Count -ne 1) { throw "ci: $asset holds $($exe.Count) cargo.exe" }
+          $proxy = (Get-Command cargo -ErrorAction Stop).Source
+          # The proxy is a hard link to rustup.exe; removing it first leaves rustup intact.
+          Remove-Item -LiteralPath $proxy -ErrorAction Stop
+          Copy-Item -LiteralPath $exe[0].FullName -Destination $proxy -ErrorAction Stop
+          Write-Output "ci: installed $proxy"
+      - name: Check huacnlee's cargo and the aarch64 host
+        shell: bash
+        run: |
+          version=$(cargo --version)
+          echo "$version"
+          case $version in *huacnlee*) ;; *) echo "ci: cargo is not huacnlee's: https://huacnlee.github.io/cargo/" >&2; exit 1 ;; esac
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          echo "rustc host: $host"
+          [ "$host" = aarch64-pc-windows-msvc ] || { echo "ci: rustc host is $host, not aarch64-pc-windows-msvc" >&2; exit 1; }
       # A cold first PowerShell outruns the shell tests.
       - name: Warm up Windows PowerShell
         shell: pwsh
@@ -40,6 +79,15 @@ jobs:
       - name: Build Windows ARM64 package
         shell: pwsh
         run: ./scripts/windows-zip.ps1
+      - name: Check the executable is ARM64
+        shell: pwsh
+        run: |
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path 'target/release/elyterminal.exe' -ErrorAction Stop).Path)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550) { throw "ci: elyterminal.exe has no PE header" }
+          $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+          Write-Output ("ci: elyterminal.exe PE machine 0x{0:X4}" -f $machine)
+          if ($machine -ne 0xAA64) { throw "ci: elyterminal.exe is not ARM64" }
       - name: Build Windows ARM64 installer
         shell: pwsh
         run: |
@@ -65,6 +113,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --no-self-update
+      - name: Check huacnlee's cargo
+        shell: bash
+        run: |
+          version=$(cargo --version)
+          echo "$version"
+          case $version in *huacnlee*) ;; *) echo "ci: cargo is not huacnlee's: https://huacnlee.github.io/cargo/" >&2; exit 1 ;; esac
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: sh scripts/lint.sh
         shell: bash
@@ -86,6 +140,12 @@ jobs:
       - run: rustup toolchain install --no-self-update
       # huacnlee/cargo replaces the rustup proxy; its build files live in ~/.cargo/targets.
       - run: curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh
+      - name: Check huacnlee's cargo
+        shell: bash
+        run: |
+          version=$(cargo --version)
+          echo "$version"
+          case $version in *huacnlee*) ;; *) echo "ci: cargo is not huacnlee's: https://huacnlee.github.io/cargo/" >&2; exit 1 ;; esac
       - uses: Swatinem/rust-cache@v2
         with:
           cache-directories: ~/.cargo/targets
