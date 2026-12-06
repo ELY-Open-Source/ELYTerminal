@@ -262,38 +262,7 @@ impl Run {
                 Err(error) => {
                     failures.push(format!("could not ask after the app ({pid}): {error}"))
                 }
-                Ok(None) => {
-                    if let Err(error) = app.kill() {
-                        failures.push(format!("the kill of the app ({pid}) failed: {error}"));
-                    }
-                    let deadline = Instant::now() + Duration::from_secs(20);
-                    loop {
-                        match app.try_wait() {
-                            Ok(Some(status)) if killed(&status) => {
-                                println!("verify: the app ({pid}) stopped");
-                                break;
-                            }
-                            Ok(Some(status)) => {
-                                failures.push(format!(
-                                    "the app ({pid}) ended with {status}, not by verify's kill"
-                                ));
-                                break;
-                            }
-                            Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
-                            Ok(None) => {
-                                failures.push(format!(
-                                    "the app ({pid}) did not stop in 20 seconds after its kill and is left unwaited"
-                                ));
-                                break;
-                            }
-                            Err(error) => {
-                                failures
-                                    .push(format!("could not ask after the app ({pid}): {error}"));
-                                break;
-                            }
-                        }
-                    }
-                }
+                Ok(None) => stop(&mut app, &mut failures),
             }
         }
         if let Err(error) = fs::remove_dir_all(&self.home) {
@@ -310,6 +279,40 @@ impl Run {
     }
 }
 
+/// Kills the app and waits for it; only a status that verify's kill gives passes.
+fn stop(app: &mut Child, failures: &mut Vec<String>) {
+    let pid = app.id();
+    if let Err(error) = app.kill() {
+        failures.push(format!("the kill of the app ({pid}) failed: {error}"));
+    }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match app.try_wait() {
+            Ok(Some(status)) if killed(&status) => {
+                println!("verify: the app ({pid}) stopped");
+                break;
+            }
+            Ok(Some(status)) => {
+                failures.push(format!(
+                    "the app ({pid}) ended with {status}, not by verify's kill"
+                ));
+                break;
+            }
+            Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
+            Ok(None) => {
+                failures.push(format!(
+                    "the app ({pid}) did not stop in 20 seconds after its kill and is left unwaited"
+                ));
+                break;
+            }
+            Err(error) => {
+                failures.push(format!("could not ask after the app ({pid}): {error}"));
+                break;
+            }
+        }
+    }
+}
+
 /// Whether the status is what `Child::kill` leaves: SIGKILL on Unix, TerminateProcess's 1 on Windows.
 fn killed(status: &process::ExitStatus) -> bool {
     #[cfg(unix)]
@@ -320,5 +323,36 @@ fn killed(status: &process::ExitStatus) -> bool {
     #[cfg(windows)]
     {
         status.code() == Some(1)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::{os::windows::io::AsRawHandle, process::Command};
+
+    use windows_sys::Win32::{
+        Foundation::WAIT_OBJECT_0,
+        System::Threading::{INFINITE, WaitForSingleObject},
+    };
+
+    use super::stop;
+
+    #[test]
+    fn an_app_that_exits_1_just_before_the_kill_is_not_taken_as_killed() {
+        let mut app = Command::new("cmd")
+            .args(["/C", "exit 1"])
+            .spawn()
+            .expect("cmd starts");
+        // SAFETY: the handle is the child's own and stays open while `app` lives.
+        let waited = unsafe { WaitForSingleObject(app.as_raw_handle(), INFINITE) };
+        assert_eq!(waited, WAIT_OBJECT_0);
+        let mut failures = Vec::new();
+        stop(&mut app, &mut failures);
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.contains("left by itself")),
+            "{failures:?}"
+        );
     }
 }
