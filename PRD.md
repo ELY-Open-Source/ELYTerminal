@@ -78,7 +78,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - A prompt zsh draws again on a resize keeps its rows unreflowed, as kitty keeps them, so no copy of it goes into the history.
 - A command's start clears the last command's failure, so the row and Ely are calm while ssh, cmd or a nested shell runs; a cmd session, and a bare `cmd` typed in PowerShell, mark their prompts and report their folder.
 - Clear, Cmd-K on macOS and Ctrl-Shift-K elsewhere, drops the history and, off Windows, the screen's rows above the prompt the shell reads at, else above the cursor; on Windows, where ConPTY keeps the screen, the history alone.
-- `elyterminal ctl`, while Settings › General › Advanced › Command line control is on, asks the running app through a local door only the user opens: `sessions` lists each pane by its pty's process id, `read SESSION [LINES]` prints that pane's last rows, `send SESSION TEXT` types text and Enter, `key SESSION KEY...` presses keys.
+- `elyterminal ctl`, while Settings › General › Advanced › Command line control is on, asks the running app through a local door only the user opens: `sessions` lists each pane by its pty's process id, `read SESSION [LINES]` prints that pane's last rows, a line wrapped at the pane's edge as one line, `send SESSION TEXT` types text and Enter, `key SESSION KEY...` presses keys.
 
 
 ## 6. Main window and layout
