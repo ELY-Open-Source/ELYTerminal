@@ -164,7 +164,7 @@ pub fn row(
         Some((input, _)) => item.editor(editor(workspace, session, input)),
         None => item,
     };
-    let item = match signs(session, now, true, cx) {
+    let item = match signs(session, now, Slot::Row, cx) {
         Some(signs) => item.leading(signs),
         None => item,
     };
@@ -226,19 +226,33 @@ pub fn look(record: Option<&Record>, failed: bool) -> Option<Look> {
     )
 }
 
-/// The session's mark and a bell while one rang unseen, as its row leads with them; none while neither shows.
-pub fn signs(session: &Session, now: Instant, records: bool, cx: &App) -> Option<Div> {
-    let mark = mark(session, now, records, cx);
+/// Where a session's mark and bell stand: a row's lead, or a strip's fixed box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Row,
+    Strip,
+}
+
+/// The session's mark and a bell while one rang unseen; none while neither shows. A row lists the records on hover and sets the bell beside the mark; a strip lays it over the mark's corner.
+pub fn signs(session: &Session, now: Instant, slot: Slot, cx: &App) -> Option<Div> {
+    let theme = cx.theme();
+    let mark = mark(session, now, slot == Slot::Row, cx);
     let bell = session
         .bell
-        .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
-    (mark.is_some() || bell.is_some()).then(|| {
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .children(mark)
-            .children(bell)
+        .then(|| Icon::new(IconName::Bell).color(theme.colors.warning));
+    if mark.is_none() && bell.is_none() {
+        return None;
+    }
+    let laid = div().flex().items_center();
+    Some(match (slot, mark) {
+        (Slot::Strip, Some(mark)) => laid.relative().child(mark).children(bell.map(|bell| {
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .child(bell.size(IconSize::Sm))
+        })),
+        (_, mark) => laid.gap_1().children(mark).children(bell),
     })
 }
 
