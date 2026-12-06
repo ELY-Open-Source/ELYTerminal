@@ -2,41 +2,38 @@
 
 ELYTerminal. A terminal on GPUI and Ely components. `PRD.md` says what it does; `TASKS.md` says how far it is; `tasks/acceptance.md` checks the PRD line by line. The stack is `Cargo.toml`, the layout is the tree, the commands are `scripts/`; read them, not a summary. Past decisions in full: `git log -p AGENTS.md`.
 
-## 门禁: the gate
+## Gate
 
-- Done means `./verify` passes; a non-zero exit is not done.
-- Required: the gate is one command on Windows, macOS and Linux, written in the project's own language or task runner, not a shell script, with no fixed path separator or system command. Not met today, an open exit condition: `./verify` is a POSIX sh script, by T291's decision, run in Git Bash on Windows.
-- Required order: format and lint, type check, build, tests, a real run, this repo's mechanical rules. Not met today, an open exit condition: `./verify` runs cargo (`cargo --version` naming huacnlee), fmt, clippy `-D warnings` (types and unused code among it), tests, `scripts/lint.sh`, release build, a real run, each named as it starts.
-- The real run starts the app with its own data folder under `target`, and proves a window opened, a shell spawned and a typed marker came back from the PTY.
-- It runs in several worktrees at once: no fixed port or data folder, nothing under `.cindy-worktrees/` scanned.
-- Comments are one short line, and rare.
-- `lint.sh` holds: no text file over 1000 lines, lockfiles aside; credentials by the common token patterns; and partly, in Rust, two `//` lines in a row (doc comments too) or a line opening `/*`, versioned names, and color literals outside `src/themes`.
-- `scripts/check.sh` is its part without the cargo version, the build and the real run.
-- Required: CI runs `./verify` on Windows, macOS and Linux. Not met today, an open exit condition: CI runs clippy, tests and `lint.sh` on every system and fmt on macOS, not `./verify`.
-- The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new folder under `/var/tmp`, outside `/tmp`, `/dev/shm` and `$TMPDIR`, which the app takes as temporary, so the graphics tests that take the checkout's `target` as an outside folder pass; `cargo --version` naming huacnlee; `./verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
+The only proof of done is a passing verify. Command: `./verify`
 
-## 规则: rules
+verify is the same command on Windows, macOS and Linux: write it in the project's own language or task runner, not a shell script, with no hard-coded path separators or system commands. CI runs verify once on each of the three systems.
 
-Only what no machine checks; twelve at most.
+verify runs, in order: format and lint, type check, build, tests, one real run (start the app or an example and walk the main flow), and this repository's mechanical rules. A non-zero exit code means not done. It must run in several worktrees at once: no hard-coded ports or data directories, and it does not scan `.cindy-worktrees/`.
 
-- No guessing. Read the code and docs for an API, interface or need first; reuse before adding.
-- Do only what is asked. No layers, no extension points, no unrelated changes.
-- Fail fast. No silent fallbacks; fix the root cause. An error names its owner and what failed. A cause not found gets logs and the report "not enough information".
-- Log every state change on a key path with `log`: spawn, exit, folder change, settings load and save, blur path.
-- A bug fix starts with a test that fails, a property test where one fits.
-- No check is loosened: no skipped test, no added sleep or retry, no removed assertion.
-- Nothing is written outside the project except the toolchain's caches, the system temp folder through `mktemp`, removed on exit, as the release scripts use it, and the remote check's folder.
-- User-visible text is the task's own words; where it is missing, report BLOCKED, do not write it.
-- No versioned names (`lint.sh` holds declarations), no compatibility shims.
-- Colors, sizes and radii come from Ely's theme; `lint.sh` holds color literals outside `src/themes`. Gaps use gpui's rem helpers.
-- No credentials in the repo; `lint.sh` holds only the common token patterns.
-- Pushes pass the token as an `http.extraHeader` on the command line.
+Mechanical rules are implemented only with existing lint and tools; don't write your own parser. What existing tools can't check stays below as a written rule. verify checks: no hand-written source file over 1000 lines; no unused code; comments at most 1 line, doc comments excepted.
 
-## 自进化: self-evolution
+Not met yet, each a line in TASKS.md: `./verify` is a POSIX sh script, run in Git Bash on Windows (T313); CI runs clippy, tests and `scripts/lint.sh`, not verify (T314); `scripts/lint.sh` reads Rust with its own patterns and holds doc comments to one line too (T315).
 
-- A kind of problem seen twice becomes a check in `./verify`, and the text it replaces goes.
-- Only what no machine can check becomes a line in 规则; at twelve, one goes before one comes.
-- Loosening or removing a check, or changing REVIEW.md, is only proposed; a person decides.
+## Rules
+
+Only what a machine can't check, 12 at most.
+
+1. Don't guess. Check the code and docs for APIs, interfaces and requirements first; reuse what exists instead of creating something new.
+2. Do only what is asked. No abstraction layers, no extension points, no changes to unrelated code.
+3. Errors must surface. No swallowed errors, no fallbacks; fix the root cause. If you can't locate it, add logs and report "insufficient information". Leave logs on critical paths.
+4. To fix a bug, first write a test that fails, preferably a property test, then change the code.
+5. Never loosen checks. Don't skip tests, don't add sleeps or retries, don't delete assertions.
+6. Write nothing outside the project directory, except the toolchain's own caches.
+7. User-facing copy uses the exact text in the task description; if it's missing, report BLOCKED instead of writing it yourself.
+8. Log every state change on a key path with `log`: spawn, exit, folder change, settings load and save, blur path. An error names its owner and what failed.
+9. No versioned names, no compatibility shims.
+10. Colors, sizes and radii come from Ely's theme; gaps use gpui's rem helpers.
+11. No credentials in the repo. Pushes pass the token as an `http.extraHeader` on the command line.
+12. Rule 6 excepts the system temp folder through `mktemp`, removed on exit, as the release scripts use it, and the remote check's folder.
+
+## Self-evolution
+
+When the same kind of problem happens twice, turn it into a check in verify and delete the text it replaces. Only what a machine can't check gets a line under Rules; at 12, delete one before adding one. Loosening or removing a check, or changing REVIEW.md, can only be proposed; a person decides.
 
 ## Process
 
@@ -47,7 +44,9 @@ Only what no machine checks; twelve at most.
 - The lead splits, dispatches, merges and records, and writes no feature code; that is the devs', in their worktrees.
 - Cindy Orca Workers serve the lead session. reviewer and writer share its checkout and are read-only: reviewer passes or returns each item; writer writes all copy, interface text, docs, issue replies and release notes.
 - dev-1 to dev-5 each work in their own worktree, one line at a time.
-- A line goes: the lead dispatches it to a dev; reviewer reviews it, three rounds at most; the PASS hash is merged and `./verify` passes on main; a third FAIL makes it `[!]`, its work kept as `failed/<number>`, and the lines waiting on it `[~]`.
+- A line goes: the lead dispatches it to a dev; reviewer reviews it, three rounds at most, tagging each must-fix blocking or deferrable; the PASS hash is merged and `./verify` passes on main. After a third FAIL: findings all deferrable, it is merged and each becomes a later line; a blocking one, or a second BLOCKED, makes it `[!]`, its work kept as `failed/<number>`, and the lines waiting on it `[~]`.
+- The real run starts the app with its own data folder under `target`, and proves a window opened, a shell spawned and a typed marker came back from the PTY.
+- The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new folder under `/var/tmp`, outside `/tmp`, `/dev/shm` and `$TMPDIR`, which the app takes as temporary, so the graphics tests that take the checkout's `target` as an outside folder pass; `cargo --version` naming huacnlee; `./verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
 - Tests run on macOS on the Mac mini, Windows on the Windows PC and its Hyper-V VM `ElyWin10` (Windows 10 22H2), and Linux on Omarchy, natively and in CI's image `docker.gitea.com/runner-images:ubuntu-24.04` through its Docker. Every machine builds with huacnlee's cargo.
 
 ## Decisions no code holds
