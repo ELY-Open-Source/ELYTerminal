@@ -4,7 +4,7 @@ ELYTerminal. A terminal on GPUI and Ely components. `PRD.md` says what it does; 
 
 ## Gate
 
-The only proof of done is a passing verify. Command: `./verify`
+The only proof of done is a passing verify. Command: `cargo verify`
 
 verify is the same command on Windows, macOS and Linux: write it in the project's own language or task runner, not a shell script, with no hard-coded path separators or system commands. CI runs verify once on each of the three systems.
 
@@ -12,7 +12,7 @@ verify runs, in order: format and lint, type check, build, tests, one real run (
 
 Mechanical rules are implemented only with existing lint and tools; don't write your own parser. What existing tools can't check stays below as a written rule. verify checks: no hand-written source file over 1000 lines; no unused code; comments at most 1 line, doc comments excepted.
 
-Not met yet, each a line in TASKS.md: `./verify` is a POSIX sh script, run in Git Bash on Windows (T313); CI runs clippy, tests and `scripts/lint.sh`, not verify (T314); `scripts/lint.sh` reads Rust with its own patterns and holds doc comments to one line too (T315).
+Not met yet, each a line in TASKS.md: CI runs clippy, tests and `scripts/lint.sh`, not verify (T314); `scripts/lint.sh` reads Rust with its own patterns and holds doc comments to one line too (T315).
 
 ## Rules
 
@@ -44,9 +44,9 @@ When the same kind of problem happens twice, turn it into a check in verify and 
 - The lead splits, dispatches, merges and records, and writes no feature code; that is the devs', in their worktrees.
 - Cindy Orca Workers serve the lead session. reviewer and writer share its checkout and are read-only: reviewer passes or returns each item; writer writes all copy, interface text, docs, issue replies and release notes.
 - dev-1 to dev-5 each work in their own worktree, one line at a time.
-- A line goes: the lead dispatches it to a dev; reviewer reviews it, three rounds at most, tagging each must-fix blocking or deferrable; the PASS hash is merged and `./verify` passes on main. After a third FAIL: findings all deferrable, it is merged and each becomes a later line; a blocking one, or a second BLOCKED, makes it `[!]`, its work kept as `failed/<number>`, and the lines waiting on it `[~]`.
+- A line goes: the lead dispatches it to a dev; reviewer reviews it, three rounds at most, tagging each must-fix blocking or deferrable; the PASS hash is merged and `cargo verify` passes on main. After a third FAIL: findings all deferrable, it is merged and each becomes a later line; a blocking one, or a second BLOCKED, makes it `[!]`, its work kept as `failed/<number>`, and the lines waiting on it `[~]`.
 - The real run starts the app with its own data folder under `target`, and proves a window opened, a shell spawned and a typed marker came back from the PTY.
-- The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new folder under `/var/tmp`, outside `/tmp`, `/dev/shm` and `$TMPDIR`, which the app takes as temporary, so the graphics tests that take the checkout's `target` as an outside folder pass; `cargo --version` naming huacnlee; `./verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
+- The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new folder under `/var/tmp`, outside `/tmp`, `/dev/shm` and `$TMPDIR`, which the app takes as temporary, so the graphics tests that take the checkout's `target` as an outside folder pass; `cargo --version` naming huacnlee; `cargo verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
 - Tests run on macOS on the Mac mini, Windows on the Windows PC and its Hyper-V VM `ElyWin10` (Windows 10 22H2), and Linux on Omarchy, natively and in CI's image `docker.gitea.com/runner-images:ubuntu-24.04` through its Docker. Every machine builds with huacnlee's cargo.
 
 ## Decisions no code holds
