@@ -10,6 +10,20 @@ linux_run() {
         -e http_proxy -e https_proxy -e no_proxy -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY "$@"
 }
 
+linux_lock=target/linux.lock
+
+# Held from the build through packaging; a caller's lock covers the linux-build.sh it starts.
+linux_lock() {
+    mkdir -p target
+    if ! mkdir "$linux_lock"; then
+        echo "linux-packaging: $linux_lock is held by process $(cat "$linux_lock/owner" 2>/dev/null || echo unknown); another Linux build runs in this checkout, or one was killed: if none runs, remove $linux_lock" >&2
+        exit 1
+    fi
+    echo $$ > "$linux_lock/owner"
+    trap 'rm -rf "$linux_lock"' EXIT
+    trap 'exit 1' HUP INT TERM
+}
+
 linux_require() {
     for tool do
         command -v "$tool" >/dev/null 2>&1 || {
@@ -32,11 +46,12 @@ linux_init() {
             echo "linux-packaging: this format supports $1 only; use linux-tar.sh for ARM64" >&2
             exit 1
         fi
+        linux_lock
         scripts/linux-build.sh
         linux_run \
             -e LINUX_BINARY=/src/target/release/elyterminal \
             -e LINUX_HOST_ARCH="$(uname -m)" \
-            elyterminal-release "scripts/$(basename "$0")"
+            "$(cat "$linux_lock/image")" "scripts/$(basename "$0")"
         exit
     fi
     linux_require readelf objdump
