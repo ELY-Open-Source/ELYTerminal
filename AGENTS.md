@@ -5,15 +5,15 @@ ELYTerminal. A terminal on GPUI and Ely components. `PRD.md` says what it does; 
 ## 门禁: the gate
 
 - Done means `./verify` passes; a non-zero exit is not done.
-- `./verify` is a POSIX sh script, by T291's decision: one command in Git Bash on Windows, and on macOS and Linux.
-- Its stages, in order, each named as it starts: cargo (`cargo --version` naming huacnlee), fmt, clippy `-D warnings` (types and unused code among it), tests, `scripts/lint.sh`, release build, a real run.
+- Required: the gate is one command on Windows, macOS and Linux, written in the project's own language or task runner, not a shell script, with no fixed path separator or system command. Not met today, an open exit condition: `./verify` is a POSIX sh script, by T291's decision, run in Git Bash on Windows.
+- Required order: format and lint, type check, build, tests, a real run, this repo's mechanical rules. Not met today, an open exit condition: `./verify` runs cargo (`cargo --version` naming huacnlee), fmt, clippy `-D warnings` (types and unused code among it), tests, `scripts/lint.sh`, release build, a real run, each named as it starts.
 - The real run starts the app with its own data folder under `target`, and proves a window opened, a shell spawned and a typed marker came back from the PTY.
 - It runs in several worktrees at once: no fixed port or data folder, nothing under `.cindy-worktrees/` scanned.
 - Comments are one short line, and rare.
 - `lint.sh` holds: no text file over 1000 lines, lockfiles aside; credentials by the common token patterns; and partly, in Rust, two `//` lines in a row (doc comments too) or a line opening `/*`, versioned names, and color literals outside `src/themes`.
 - `scripts/check.sh` is its part without the cargo version, the build and the real run.
-- CI runs clippy, tests and `lint.sh` on every system, fmt on macOS; not `./verify`.
-- The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new temporary folder; `cargo --version` naming huacnlee; `./verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
+- Required: CI runs `./verify` on Windows, macOS and Linux. Not met today, an open exit condition: CI runs clippy, tests and `lint.sh` on every system and fmt on macOS, not `./verify`.
+- The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new folder under `/var/tmp`, outside `/tmp`, `/dev/shm` and `$TMPDIR`, which the app takes as temporary, so the graphics tests that take the checkout's `target` as an outside folder pass; `cargo --version` naming huacnlee; `./verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
 
 ## 规则: rules
 
@@ -44,6 +44,7 @@ Only what no machine checks; twelve at most.
 - Every 12 hours, at 00:00 and 12:00, a scan reads new issues, PRs and their replies, gpui-pre and Ely against their upstreams, and CI on `main`. New work becomes a line in TASKS.md's newest `## 工作清单` section and is worked top to bottom; before Tuesday's freeze it joins that week's release, which waits for it.
 - Each Tuesday at 12:00 the week freezes, and the freeze does that slot's scan. A scan while a freeze is unreleased still scans and records its new lines for next week.
 - The release follows about Wednesday at patch plus 1, with an update film of about a minute in `promo/VERSION` and notes in English, then Chinese.
+- The lead splits, dispatches, merges and records, and writes no feature code; that is the devs', in their worktrees.
 - Cindy Orca Workers serve the lead session. reviewer and writer share its checkout and are read-only: reviewer passes or returns each item; writer writes all copy, interface text, docs, issue replies and release notes.
 - dev-1 to dev-5 each work in their own worktree, one line at a time.
 - A line goes: the lead dispatches it to a dev; reviewer reviews it, three rounds at most; the PASS hash is merged and `./verify` passes on main; a third FAIL makes it `[!]`, its work kept as `failed/<number>`, and the lines waiting on it `[~]`.
