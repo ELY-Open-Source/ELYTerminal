@@ -25,7 +25,7 @@ linux_lock() {
     fi
     mkdir -p target
     if ! mkdir "$linux_lock"; then
-        echo "linux-packaging: $linux_lock is held, its containers: $(cat "$linux_lock/containers" 2>/dev/null | tr '\n' ' '); another Linux build runs in this checkout, or one ended without releasing it: if none runs and docker ps -a shows none of those containers, remove $linux_lock" >&2
+        echo "linux-packaging: $linux_lock is held, its containers: $(tr '\n' ' ' 2>/dev/null < "$linux_lock/containers"); another Linux build runs in this checkout, or one ended without releasing it: if none runs and docker ps -a shows none of those containers, remove $linux_lock" >&2
         exit 1
     fi
     LINUX_LOCK=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
