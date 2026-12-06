@@ -167,6 +167,10 @@ impl Rig {
                 origin + point(px((x - VIEW[0]) * UNIT), px((y - VIEW[1]) * UNIT)),
                 size(px(w * UNIT), px(h * UNIT)),
             );
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the pet's art keeps its own colors"
+            )]
             let color = Hsla::from(rgb(part.color)).opacity(part.alpha * alpha);
             let drawn =
                 window.paint_svg(bounds, key.clone(), Some(svg.as_slice()), matrix, color, cx);
