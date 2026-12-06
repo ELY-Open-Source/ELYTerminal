@@ -40,6 +40,13 @@ pub fn check() -> Result<(), String> {
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
     {
+        let first = Path::new(&*String::from_utf8_lossy(name))
+            .components()
+            .next()
+            .map(|first| first.as_os_str().to_owned());
+        if first.as_deref() == Some(OsStr::new(".cindy-worktrees")) {
+            continue;
+        }
         let Ok(name) = std::str::from_utf8(name) else {
             failures.push(format!(
                 "{}: file name not supported",
