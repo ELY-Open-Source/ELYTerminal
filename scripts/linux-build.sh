@@ -12,10 +12,12 @@ docker build --network "${LINUX_DOCKER_NETWORK:-default}" \
     --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY \
     -t elyterminal-release packaging/linux
 mkdir -p target/release target/linux-cargo target/linux-build
+output=target/linux-build/release/elyterminal
+rm -f "$output"
+# huacnlee's cargo writes ./target, so the image's own target is mounted there.
 linux_run \
-    -e CARGO_HOME=/src/target/linux-cargo -e CARGO_TARGET_DIR=/src/target/linux-build \
+    -v "$PWD/target/linux-build:/src/target" -v "$PWD/target/linux-cargo:/cargo" -e CARGO_HOME=/cargo \
     -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
-    elyterminal-release sh -eu -c '
-        cargo build --release --locked
-        install -m755 target/linux-build/release/elyterminal target/release/elyterminal
-    '
+    elyterminal-release cargo build --release --locked
+[ -f "$output" ] || { echo "linux-build: the build left no binary at $output" >&2; exit 1; }
+install -m755 "$output" target/release/elyterminal
