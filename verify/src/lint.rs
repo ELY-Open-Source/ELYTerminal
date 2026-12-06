@@ -1,15 +1,10 @@
 //! `scripts/lint.sh`'s rules by its own patterns: 1000 lines, credentials; in Rust, comments, versioned names, color literals.
 
-use std::{
-    ffi::OsStr,
-    fs,
-    path::{Component, Path},
-};
+use std::{ffi::OsStr, fs, path::Path, process::Command};
 
-use ignore::WalkBuilder;
 use regex::bytes::Regex;
 
-/// Every file git would list, tracked or not ignored, as `git ls-files -co --exclude-standard`.
+/// Every file `git ls-files -co --exclude-standard` lists: tracked, or untracked and not ignored.
 pub fn check() -> Result<(), String> {
     let credential = Regex::new(
         r#"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}"#,
@@ -28,28 +23,36 @@ pub fn check() -> Result<(), String> {
         color.expect("a valid pattern"),
     );
     let themes = Path::new("src").join("themes");
-    let walk = WalkBuilder::new(".")
-        .hidden(false)
-        .parents(false)
-        .sort_by_file_path(Ord::cmp)
-        .filter_entry(|entry| {
-            let name = entry.file_name();
-            name != ".git" && !(entry.depth() == 1 && name == ".cindy-worktrees")
-        })
-        .build();
+    let listed = Command::new("git")
+        .args(["ls-files", "-z", "-co", "--exclude-standard"])
+        .output()
+        .map_err(|error| format!("could not start `git ls-files`: {error}"))?;
+    if !listed.status.success() {
+        return Err(format!(
+            "`git ls-files -z -co --exclude-standard` exited with {}: {}",
+            listed.status,
+            String::from_utf8_lossy(&listed.stderr).trim_end()
+        ));
+    }
     let mut failures = Vec::new();
-    for entry in walk {
-        let entry = entry.map_err(|error| format!("could not list the files: {error}"))?;
-        let path = entry.path().strip_prefix(".").unwrap_or(entry.path());
-        if !entry.path().is_file() {
+    for name in listed
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+    {
+        let Ok(name) = std::str::from_utf8(name) else {
+            failures.push(format!(
+                "{}: file name not supported",
+                String::from_utf8_lossy(name)
+            ));
+            continue;
+        };
+        let path = Path::new(name);
+        if !path.is_file() {
             continue;
         }
         let shown = path.display();
-        if !supported(path) {
-            failures.push(format!("{shown}: file name not supported"));
-            continue;
-        }
-        let Ok(bytes) = fs::read(entry.path()) else {
+        let Ok(bytes) = fs::read(path) else {
             failures.push(format!("{shown} could not be read"));
             continue;
         };
@@ -107,18 +110,6 @@ pub fn check() -> Result<(), String> {
         println!("{failure}");
     }
     Err(format!("{} findings above", failures.len()))
-}
-
-/// What git's `core.quotepath=false` prints unquoted: text with no quote, backslash or control character.
-fn supported(path: &Path) -> bool {
-    path.components().all(|component| match component {
-        Component::Normal(name) => name.to_str().is_some_and(|name| {
-            !name
-                .chars()
-                .any(|c| c == '"' || c == '\\' || c.is_control())
-        }),
-        _ => true,
-    })
 }
 
 fn report(failures: &mut Vec<String>, path: &Path, what: &str, lines: Vec<usize>) {

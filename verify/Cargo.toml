@@ -7,7 +7,6 @@ description = "ELYTerminal's gate: `cargo verify`."
 publish = false
 
 [dependencies]
-ignore = "0.4"
 regex = "1"
 
 [target.'cfg(unix)'.dependencies]
