@@ -26,31 +26,48 @@ ctl() {
   "$bin" ctl "$@"
 }
 
-# Stops the app within 20 seconds and removes its data folder, on any exit; an app that left by itself fails.
+# Whether the app's process is gone within $1 seconds.
+gone_within() {
+  end=$(($(date +%s) + $1))
+  while kill -0 "$app" 2>/dev/null; do
+    [ "$(date +%s)" -lt "$end" ] || return 1
+    sleep 0.2
+  done
+}
+
+# Stops the app and removes its data folder, on any exit; only an app ended by verify's TERM passes.
 clean_run() {
   status=$?
   trap - EXIT
-  if [ -n "$app" ] && kill -0 "$app" 2>/dev/null; then
-    kill "$app" || status=1
-    stop=$(($(date +%s) + 20))
-    while kill -0 "$app" 2>/dev/null; do
-      if [ "$(date +%s)" -ge "$stop" ]; then
-        echo "verify: the app ($app) did not stop in 20 seconds and is killed" >&2
-        kill -9 "$app" || true
+  if [ -n "$app" ]; then
+    termed=yes
+    kill "$app" 2>/dev/null || termed=
+    if ! gone_within 20; then
+      echo "verify: the app ($app) did not stop in 20 seconds; kill -9" >&2
+      status=1
+      kill -9 "$app" || echo "verify: kill -9 of the app ($app) failed" >&2
+    fi
+    if ! gone_within 5; then
+      echo "verify: the app ($app) still runs and is left unwaited" >&2
+      status=1
+    else
+      code=0
+      wait "$app" || code=$?
+      if [ -n "$termed" ] && [ "$code" -eq 143 ]; then
+        echo "verify: the app ($app) stopped"
+      elif [ -z "$termed" ]; then
+        echo "verify: the app ($app) had left by itself with exit $code before verify's TERM" >&2
         status=1
-        break
+      else
+        echo "verify: the app ($app) ended with exit $code, not by verify's TERM (143)" >&2
+        status=1
       fi
-      sleep 0.2
-    done
-    wait "$app" || true
-    echo "verify: the app ($app) stopped"
-  elif [ -n "$app" ]; then
-    code=0
-    wait "$app" || code=$?
-    echo "verify: the app ($app) left by itself with exit $code" >&2
-    status=1
+    fi
   fi
-  rm -rf "$home" || status=1
+  rm -rf "$home" || {
+    echo "verify: the data folder $home stays" >&2
+    status=1
+  }
   exit "$status"
 }
 
@@ -97,10 +114,17 @@ real_run() {
   [ -n "$pid" ] || fail "no session is shown: $sessions"
   grep -q "pty $pid: started" "$log" || fail "the log names no shell $pid:$(echo && cat "$log")"
   echo "verify: a shell spawned, pid $pid"
+  shell=$(tr -d '' <"$log" | awk -v started="pty $pid: started" 'index($0, started) { print name; exit } /shell integration: .* as [^ ]+$/ { name = $NF }')
   stamp=$$-$(date +%s)
   marker=verify-$stamp
-  # The shell joins the quoted halves, so only its output holds the marker.
-  ctl send "$pid" "echo ver''ify-$stamp"
+  # Each form makes the shell join its halves, so only its output holds the marker.
+  case $shell in
+  pwsh | powershell | bash | zsh | fish | sh | dash | ksh | mksh) typed="echo ver''ify-$stamp" ;;
+  cmd) typed="echo ver^ify-$stamp" ;;
+  *) fail "session $pid runs ${shell:-a program the log does not name}, for which verify types no marker" ;;
+  esac
+  echo "verify: session $pid runs $shell"
+  ctl send "$pid" "$typed"
   until_true 30 marked
   echo "verify: the marker $marker came back from the PTY"
 }
