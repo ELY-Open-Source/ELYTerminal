@@ -45,7 +45,10 @@ fn main() -> ExitCode {
             ),
             (
                 "tests",
-                Box::new(|| cargo(&["test", "--locked", "--quiet"])),
+                Box::new(|| {
+                    cargo(&["test", "--locked", "--quiet"])?;
+                    cargo(&["test", "--locked", "--quiet", "--package", "verify"])
+                }),
             ),
             ("real run", Box::new(|| run::real_run(None))),
             ("lint", Box::new(lint::check)),

@@ -2,7 +2,7 @@
 
 use std::{
     env::{self, consts::EXE_SUFFIX},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     process::{self, Child, Command, Stdio},
     thread,
@@ -262,38 +262,7 @@ impl Run {
                 Err(error) => {
                     failures.push(format!("could not ask after the app ({pid}): {error}"))
                 }
-                Ok(None) => {
-                    if let Err(error) = app.kill() {
-                        failures.push(format!("the kill of the app ({pid}) failed: {error}"));
-                    }
-                    let deadline = Instant::now() + Duration::from_secs(20);
-                    loop {
-                        match app.try_wait() {
-                            Ok(Some(status)) if killed(&status) => {
-                                println!("verify: the app ({pid}) stopped");
-                                break;
-                            }
-                            Ok(Some(status)) => {
-                                failures.push(format!(
-                                    "the app ({pid}) ended with {status}, not by verify's kill"
-                                ));
-                                break;
-                            }
-                            Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
-                            Ok(None) => {
-                                failures.push(format!(
-                                    "the app ({pid}) did not stop in 20 seconds after its kill and is left unwaited"
-                                ));
-                                break;
-                            }
-                            Err(error) => {
-                                failures
-                                    .push(format!("could not ask after the app ({pid}): {error}"));
-                                break;
-                            }
-                        }
-                    }
-                }
+                Ok(None) => stop(&mut app, &mut failures),
             }
         }
         if let Err(error) = fs::remove_dir_all(&self.home) {
@@ -310,7 +279,79 @@ impl Run {
     }
 }
 
-/// Whether the status is what `Child::kill` leaves: SIGKILL on Unix, TerminateProcess's 1 on Windows.
+/// Kills the app and waits for it; only a status that verify's kill gives passes.
+fn stop(app: &mut Child, failures: &mut Vec<String>) {
+    let pid = app.id();
+    match kill(app) {
+        Ok(None) => {}
+        Ok(Some(status)) => {
+            failures.push(format!(
+                "the app ({pid}) had left by itself with {status} before verify's kill"
+            ));
+            return;
+        }
+        Err(error) => failures.push(format!("the kill of the app ({pid}) failed: {error}")),
+    }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match app.try_wait() {
+            Ok(Some(status)) if killed(&status) => {
+                println!("verify: the app ({pid}) stopped");
+                break;
+            }
+            Ok(Some(status)) => {
+                failures.push(format!(
+                    "the app ({pid}) ended with {status}, not by verify's kill"
+                ));
+                break;
+            }
+            Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
+            Ok(None) => {
+                failures.push(format!(
+                    "the app ({pid}) did not stop in 20 seconds after its kill and is left unwaited"
+                ));
+                break;
+            }
+            Err(error) => {
+                failures.push(format!("could not ask after the app ({pid}): {error}"));
+                break;
+            }
+        }
+    }
+}
+
+/// The exit code of verify's kill on Windows, which no program gives by chance.
+#[cfg(windows)]
+const KILLED: u32 = u32::from_be_bytes(*b"vrfy");
+
+/// Kills the app, or gives its status when it had already exited.
+fn kill(app: &mut Child) -> io::Result<Option<process::ExitStatus>> {
+    #[cfg(unix)]
+    {
+        app.kill().map(|()| None)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::ERROR_ACCESS_DENIED, System::Threading::TerminateProcess,
+        };
+        // SAFETY: the handle is the child's own and stays open while `app` lives.
+        if unsafe { TerminateProcess(app.as_raw_handle(), KILLED) } != 0 {
+            return Ok(None);
+        }
+        let error = io::Error::last_os_error();
+        // TerminateProcess refuses a process that has already terminated with this error.
+        if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32)
+            && let Some(status) = app.try_wait()?
+        {
+            return Ok(Some(status));
+        }
+        Err(error)
+    }
+}
+
+/// Whether the status is what verify's kill leaves: SIGKILL on Unix, its own code on Windows.
 fn killed(status: &process::ExitStatus) -> bool {
     #[cfg(unix)]
     {
@@ -319,6 +360,58 @@ fn killed(status: &process::ExitStatus) -> bool {
     }
     #[cfg(windows)]
     {
-        status.code() == Some(1)
+        status.code() == Some(KILLED as i32)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::{
+        env,
+        os::windows::io::AsRawHandle,
+        process::{self, Command, Stdio},
+    };
+
+    use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
+
+    use super::stop;
+
+    const EXIT_ONE: &str = "VERIFY_TEST_EXIT_ONE";
+
+    /// The test binary, run again with `EXIT_ONE`, is the app that exits 1 by itself.
+    #[test]
+    fn an_app_that_exits_1_just_before_the_kill_is_not_taken_as_killed() {
+        if env::var_os(EXIT_ONE).is_some() {
+            process::exit(1);
+        }
+        let mut app = Command::new(env::current_exe().expect("the test binary's path"))
+            .args([
+                "--exact",
+                "run::tests::an_app_that_exits_1_just_before_the_kill_is_not_taken_as_killed",
+            ])
+            .env(EXIT_ONE, "1")
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("the test binary starts again");
+        // SAFETY: the handle is the child's own and stays open while `app` lives.
+        let waited = unsafe { WaitForSingleObject(app.as_raw_handle(), 30_000) };
+        assert_eq!(
+            waited, WAIT_OBJECT_0,
+            "the fixture did not exit in 30 seconds"
+        );
+        let status = app.try_wait().expect("the fixture's status");
+        assert_eq!(
+            status.and_then(|status| status.code()),
+            Some(1),
+            "the fixture's exit"
+        );
+        let mut failures = Vec::new();
+        stop(&mut app, &mut failures);
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.contains("left by itself")),
+            "{failures:?}"
+        );
     }
 }
