@@ -36,6 +36,7 @@ mod rename;
 mod reorder;
 mod restore;
 mod session;
+mod strip;
 pub(crate) mod switch;
 mod toggles;
 pub(crate) mod wallpaper;
@@ -43,6 +44,7 @@ mod widths;
 
 pub use leave::Leave;
 pub use restore::Keeps;
+use strip::Left;
 use toggles::column_toggle;
 use widths::{Dragged, Side};
 
@@ -102,6 +104,11 @@ pub struct Workspace {
     foot_scroll: gpui::ScrollHandle,
     /// The foot's scroll as the last frame drew it.
     foot_drawn: std::rc::Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
+    /// The strip's scroll, and a focus handle for each session's item there.
+    strip_scroll: gpui::ScrollHandle,
+    strip_focus: std::collections::HashMap<gpui::EntityId, FocusHandle>,
+    /// What the strip last scrolled for, noted as it is laid out; reset while it is hidden, so it scrolls again as it appears.
+    strip_seen: std::rc::Rc<std::cell::Cell<strip::Seen>>,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,
     /// The sessions' groups, in the order their rows show.
@@ -156,6 +163,9 @@ impl Workspace {
             palette: switch::Palettes::new(window, cx),
             foot_scroll: gpui::ScrollHandle::new(),
             foot_drawn: Default::default(),
+            strip_scroll: gpui::ScrollHandle::new(),
+            strip_focus: Default::default(),
+            strip_seen: Default::default(),
             leaving: None,
             groups: Vec::new(),
             kept: restore::Kept::at_quit(cx),
@@ -207,7 +217,9 @@ impl Workspace {
         for session in &mut self.sessions {
             moving |= session.note(now, cx);
         }
-        let moving = moving && SettingsStore::get(cx).show_sessions;
+        let settings = SettingsStore::get(cx);
+        let moving = moving
+            && strip::chosen(settings.show_sessions, settings.session_strip) != Left::Neither;
         if moving == self.ticking.is_some() {
             return;
         }
@@ -369,17 +381,26 @@ impl Render for Workspace {
                 .when(many, |panes| panes.p(cx.theme().handle_hit()))
                 .child(panes::draw(&session.layout, session, &weak, window, cx))
         });
+        let place = strip::chosen(settings.show_sessions, settings.session_strip);
+        if place != Left::Strip {
+            self.strip_seen.set(strip::Seen::default());
+        }
+        let strip = (place == Left::Strip).then(|| self.strip(now, window, cx));
         let mut terminal = ShellColumn::new("terminal")
             .title(self.title().to_string())
             .title_menu(rename::header(&cx.entity(), cx))
             .child(
-                div()
-                    .relative()
-                    .size_full()
-                    .children(shown)
-                    .child(wallpaper::ruler()),
+                div().flex().size_full().children(strip).child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .children(shown)
+                        .child(wallpaper::ruler()),
+                ),
             );
-        if settings.show_sessions {
+        if place == Left::Column {
             let list = self.session_list(now, cx);
             let new = IconButton::new("new-session", IconName::Plus)
                 .variant(ButtonVariant::Ghost)

@@ -113,6 +113,7 @@ Ghostty is the bar for what the terminal does, 1.4's kitty graphics, clipboard, 
 - Rename: a double press on a row's title, Rename session in its menu, or Rename session in the menu a right press on the terminal's title opens, opens a field in its place, the sessions column shown first; Enter keeps the name, Escape drops it. The name shows in the row, the terminal's header and the window's title over the program's own until renamed again; an empty name gives the title back to the program.
 - A pane whose program ends closes; a session's last pane closing closes its row, and the last row closing closes the window.
 - A bell in a hidden session marks its row.
+- Settings › General › Advanced › Marks when the sessions column is hidden, off by default, shows a strip at the left while the sessions column is hidden: each session's status mark and bell, in the list's order, the shown one selected, its name on hover, and a click switches to it without opening the column.
 - A row shows its session's status: working, with its progress where known; waiting on the user, for a permission, a question or a login; done; error; and a mark when the last command failed. Hover shows each record's program, title and message. A hidden session that starts waiting marks its row until it is shown.
 - The mark is 3 by 3 dots that move: work ripples, or fills by its progress; waiting dips; a settled state draws its shape, then holds still.
 - System notifications on macOS, Windows and Linux: a session that starts waiting, finishes or fails, a command that ran 5 seconds or more ending, and a program's OSC 9, 777 or 99 notification, post one while the window is not active or the session is hidden, one a session every 3 seconds at most; it names the session, and a press on it shows the window and the session. On macOS only the app bundle posts them.
@@ -166,6 +167,7 @@ Three pages, General, Appearance and Shortcuts. Each shows its common rows; the 
     - Right click pastes: a right press copies and clears the selection, or pastes when none, as Windows Terminal does; on by default on Windows.
     - Ask before a risky paste, and Ask before closing running sessions: as sections 5 and 6 say.
     - Close session on middle press: a switch, on by default; off, a middle press on a session's row does nothing.
+    - Marks when the sessions column is hidden: a switch, off by default; on, a strip at the left shows each session's status mark while the sessions column is hidden.
     - Peek low: a switch, off by default.
     - Command line control: a switch, off by default, that opens the door `elyterminal ctl` asks through.
     - Profiles and snippets: as section 7 says.

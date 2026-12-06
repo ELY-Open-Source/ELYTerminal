@@ -230,6 +230,8 @@ pub struct Settings {
     pub(crate) dropped_session_menu: Option<bool>,
     /// A middle press on a session's row closes it.
     pub middle_close: bool,
+    /// A strip at the left shows each session's status mark while the sessions column is hidden.
+    pub session_strip: bool,
     #[serde(rename = "files_menu", skip_serializing, deserialize_with = "dropped")]
     pub(crate) dropped_files_menu: Option<bool>,
     pub show_panel: bool,
@@ -324,6 +326,7 @@ impl Default for Settings {
             control: false,
             show_sessions: true,
             middle_close: true,
+            session_strip: false,
             dropped_drag_sessions: None,
             dropped_session_menu: None,
             dropped_files_menu: None,

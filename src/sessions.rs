@@ -13,8 +13,8 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize, IconSize},
 };
 use gpui::{
-    AnyElement, App, Entity, EntityId, IntoElement, MouseButton, SharedString, Subscription, div,
-    prelude::*, rems,
+    AnyElement, App, Div, Entity, EntityId, IntoElement, MouseButton, SharedString, Subscription,
+    div, prelude::*, rems,
 };
 
 use crate::{
@@ -164,21 +164,9 @@ pub fn row(
         Some((input, _)) => item.editor(editor(workspace, session, input)),
         None => item,
     };
-    let mark = mark(session, now, cx);
-    let bell = session
-        .bell
-        .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
-    let item = if mark.is_none() && bell.is_none() {
-        item
-    } else {
-        item.leading(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .children(mark)
-                .children(bell),
-        )
+    let item = match signs(session, now, Slot::Row, cx) {
+        Some(signs) => item.leading(signs),
+        None => item,
     };
     let settings = SettingsStore::get(cx);
     let offered = menu::row(workspace, (session.id, session.group), groups, cx);
@@ -238,8 +226,38 @@ pub fn look(record: Option<&Record>, failed: bool) -> Option<Look> {
     )
 }
 
-/// The session's mark: its look's dots in its state's color; hover lists the records.
-fn mark(session: &Session, now: Instant, cx: &App) -> Option<AnyElement> {
+/// Where a session's mark and bell stand: a row's lead, or a strip's fixed box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    Row,
+    Strip,
+}
+
+/// The session's mark and a bell while one rang unseen; none while neither shows. A row lists the records on hover and sets the bell beside the mark; a strip lays it over the mark's corner.
+pub fn signs(session: &Session, now: Instant, slot: Slot, cx: &App) -> Option<Div> {
+    let theme = cx.theme();
+    let mark = mark(session, now, slot == Slot::Row, cx);
+    let bell = session
+        .bell
+        .then(|| Icon::new(IconName::Bell).color(theme.colors.warning));
+    if mark.is_none() && bell.is_none() {
+        return None;
+    }
+    let laid = div().flex().items_center();
+    Some(match (slot, mark) {
+        (Slot::Strip, Some(mark)) => laid.relative().child(mark).children(bell.map(|bell| {
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .child(bell.size(IconSize::Sm))
+        })),
+        (_, mark) => laid.gap_1().children(mark).children(bell),
+    })
+}
+
+/// The session's mark: its look's dots in its state's color; with `records`, hover lists them.
+fn mark(session: &Session, now: Instant, records: bool, cx: &App) -> Option<AnyElement> {
     let (look, since) = session.look?;
     let theme = cx.theme();
     let colors = &theme.colors;
@@ -277,7 +295,7 @@ fn mark(session: &Session, now: Instant, cx: &App) -> Option<AnyElement> {
             .flex()
             .items_center()
             .justify_center()
-            .hoverable_tooltip(tip)
+            .when(records, |mark| mark.hoverable_tooltip(tip))
             .child(orb::lattice(look, color, now, since))
             .into_any_element(),
     )
