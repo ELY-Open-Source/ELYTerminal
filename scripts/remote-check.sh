@@ -29,10 +29,46 @@ host=$(key ELY_SSH_HOST)
 port=$(key "$port_key")
 key ELY_SSH_PASSWORD >/dev/null
 commit=$(git rev-parse --verify "${2:-HEAD}^{commit}") || fail "${2:-HEAD} names no commit"
+# Seconds the remote run may take; past them it stops itself.
+deadline=3600
+
+local_tmp=
+ref=
+pipe=
+cancelled=
+# Every step runs whatever the others did; each failure is named, a non-zero code stays, a pass becomes 3.
+finish() {
+  code=$?
+  trap - EXIT
+  set +e
+  exec 3>&-
+  failed=
+  if [ -n "$ref" ] && ! git update-ref -d "$ref"; then
+    echo "remote-check: the ref $ref stays, its removal failed" >&2
+    failed=yes
+  fi
+  if [ -n "$local_tmp" ] && ! rm -rf "$local_tmp"; then
+    echo "remote-check: the folder $local_tmp stays, its removal failed" >&2
+    failed=yes
+  fi
+  [ -z "$failed" ] || [ "$code" -ne 0 ] || code=3
+  exit "$code"
+}
+trap finish EXIT
+
+# The first signal closes the remote's input, which stops the run there; a second leaves at once.
+cancel() {
+  [ -z "$cancelled" ] && [ -n "$pipe" ] || exit "$1"
+  cancelled=$1
+  echo "remote-check: cancelled; closing $host's input, which stops the run there" >&2
+  exec 3>&-
+}
+trap 'cancel 129' HUP
+trap 'cancel 130' INT
+trap 'cancel 143' TERM
+trap '' PIPE
 
 local_tmp=$(mktemp -d)
-trap 'rm -rf "$local_tmp"' EXIT
-trap 'exit 1' HUP INT TERM
 askpass=$(mktemp "$local_tmp/askpass.XXXXXX")
 # Fixed text: .env's path reaches the helper through the environment.
 printf '%s\n' '#!/bin/sh' 'sed -n "s/^ELY_SSH_PASSWORD=//p" "$REMOTE_CHECK_ENV" | tr -d "\r"' >"$askpass"
@@ -53,109 +89,167 @@ remote true </dev/null || reached=$?
 
 ref=refs/remote-check/$$
 git update-ref "$ref" "$commit"
-trap 'git update-ref -d "$ref"; rm -rf "$local_tmp"' EXIT
 git bundle create -q "$local_tmp/rev.bundle" "$ref"
+length=$(wc -c <"$local_tmp/rev.bundle" | tr -d ' ')
 
-# Remote, from stdin's token, commit and bundle: a clone under /var/tmp, outside the app's temporary folders; verify's code stands.
-script='set -eu
-IFS= read -r token
-IFS= read -r commit
-case $token$commit in *[!0-9a-f-]* | "") echo "remote-check: no token and commit on stdin" >&2; exit 2 ;; esac
-folder=$(mktemp -d "/var/tmp/elyterminal-check.$token.XXXXXX")
-finish() {
-  code=$?
-  trap - EXIT
-  if rm -rf "$folder"; then
-    echo "remote-check: removed $folder"
+# Remote: a clone under /var/tmp, ended by verify, its input's close, a signal or its deadline; its last line is the receipt.
+script='set -u
+IFS= read -r token && IFS= read -r commit && IFS= read -r length && IFS= read -r deadline || {
+  echo "remote-check: no header on stdin" >&2
+  exit 2
+}
+case $token:$commit:$length:$deadline in *[!0-9a-f:-]* | :* | *: | *::*) echo "remote-check: a bad header on stdin" >&2; exit 2 ;; esac
+case $length$deadline in *[!0-9]*) echo "remote-check: a bad header on stdin" >&2; exit 2 ;; esac
+now=$(date +%s)
+for old in /var/tmp/elyterminal-check.*; do
+  [ -f "$old/ends" ] && [ "$(cat "$old/ends")" -lt $((now - 60)) ] 2>/dev/null || continue
+  if rm -rf "$old"; then
+    echo "remote-check: removed $old, left by a run past its deadline"
   else
-    echo "remote-check: the clone $folder stays, its removal failed" >&2
-    [ "$code" -ne 0 ] || code=3
-  fi
-  exit "$code"
-}
-trap finish EXIT
-trap "exit 129" HUP
-trap "exit 130" INT
-trap "exit 143" TERM
-echo $$ >"$folder/pid"
-echo "remote-check: cloning into $folder"
-cat >"$folder/rev.bundle"
-git init -q "$folder/repo"
-cd "$folder/repo"
-git fetch -q "$folder/rev.bundle" "refs/remote-check/*:refs/remote-check/*"
-git checkout -q --detach "$commit"
-version=$(cargo --version)
-case $version in *huacnlee*) ;; *)
-  echo "remote-check: the remote cargo is not huacnlee'"'"'s: $version" >&2
-  exit 2 ;;
-esac
-case $(uname -s) in
-Darwin)
-  console=$(stat -f %Su /dev/console)
-  [ "$console" = "$(id -un)" ] || {
-    echo "remote-check: no Aqua session of $(id -un): the console user is $console" >&2
-    exit 2
-  } ;;
-Linux)
-  [ -S "${XDG_RUNTIME_DIR-}/${WAYLAND_DISPLAY-}" ] || {
-    echo "remote-check: no Wayland session: ${XDG_RUNTIME_DIR-}/${WAYLAND_DISPLAY-} is no socket" >&2
-    exit 2
-  } ;;
-esac
-code=0
-./verify || code=$?
-exit "$code"'
-
-# After a broken connection, from stdin's token: stops the run left on the host and removes its clone.
-sweep='set -u
-IFS= read -r token
-case $token in *[!0-9-]* | "") echo "remote-check: no token on stdin" >&2; exit 2 ;; esac
-tree() {
-  echo "$1"
-  for child in $(ps -A -o pid= -o ppid= | awk -v p="$1" "\$2 == p { print \$1 }"); do
-    tree "$child"
-  done
-}
-alive() {
-  for p in $pids; do
-    ! kill -0 "$p" 2>/dev/null || return 0
-  done
-  return 1
-}
-status=0
-for folder in /var/tmp/elyterminal-check."$token".*; do
-  [ -d "$folder" ] || continue
-  pid=$(cat "$folder/pid" 2>/dev/null || true)
-  pids=
-  if [ -n "$pid" ] && ps -o command= -p "$pid" | grep -q elyterminal-check; then
-    pids=$(tree "$pid")
-    echo "remote-check: stopping the run left in $folder: $(echo $pids)"
-    for p in $pids; do kill -TERM "$p" 2>/dev/null || true; done
-    end=$(($(date +%s) + 10))
-    while alive && [ "$(date +%s)" -lt "$end" ]; do sleep 0.2; done
-    for p in $pids; do ! kill -0 "$p" 2>/dev/null || kill -KILL "$p"; done
-  fi
-  if rm -rf "$folder"; then
-    echo "remote-check: removed $folder"
-  else
-    echo "remote-check: the clone $folder stays, its removal failed" >&2
-    status=1
+    echo "remote-check: $old, left by a run past its deadline, stays: its removal failed" >&2
   fi
 done
-exit "$status"'
+folder=$(mktemp -d "/var/tmp/elyterminal-check.$token.XXXXXX") || exit 2
+echo $((now + deadline)) >"$folder/ends"
+echo "remote-check: cloning into $folder"
+
+work() {
+  set -e
+  git init -q "$folder/repo"
+  cd "$folder/repo"
+  git fetch -q "$folder/rev.bundle" "refs/remote-check/*:refs/remote-check/*"
+  git checkout -q --detach "$commit"
+  version=$(cargo --version)
+  case $version in *huacnlee*) ;; *)
+    echo "remote-check: the remote cargo is not huacnlee'"'"'s: $version" >&2
+    exit 2 ;;
+  esac
+  case $(uname -s) in
+  Darwin)
+    console=$(stat -f %Su /dev/console)
+    [ "$console" = "$(id -un)" ] || {
+      echo "remote-check: no Aqua session of $(id -un): the console user is $console" >&2
+      exit 2
+    } ;;
+  Linux)
+    [ -S "${XDG_RUNTIME_DIR-}/${WAYLAND_DISPLAY-}" ] || {
+      echo "remote-check: no Wayland session: ${XDG_RUNTIME_DIR-}/${WAYLAND_DISPLAY-} is no socket" >&2
+      exit 2
+    } ;;
+  esac
+  exec ./verify
+}
+
+# This run'"'"'s live processes: its descendants, and its job'"'"'s group, which keeps what verify left behind.
+members() {
+  ps -A -o pid= -o ppid= -o pgid= -o comm= >"$folder/ps"
+  pids=$(awk -v root=$$ -v group="$job" "
+    { parent[\$1] = \$2; pg[\$1] = \$3; name[\$1] = \$4 }
+    END {
+      keep[root] = 1
+      do {
+        grew = 0
+        for (p in parent) if (!(p in keep) && (parent[p] in keep) && !(parent[p] == root && name[p] ~ /(^|\/)ps\$/)) { keep[p] = 1; grew = 1 }
+      } while (grew)
+      for (p in parent) if (p != root && ((p in keep) || pg[p] == group)) print p
+    }" "$folder/ps")
+}
+
+# Waits up to $1 seconds for this run'"'"'s processes to be gone.
+gone_within() {
+  end=$(($(date +%s) + $1))
+  members
+  while [ -n "$pids" ] && [ "$(date +%s)" -lt "$end" ]; do
+    sleep 0.2
+    members
+  done
+  [ -z "$pids" ]
+}
+
+stop_run() {
+  members
+  [ -n "$pids" ] || return 0
+  kill -TERM $pids 2>/dev/null
+  gone_within 10 && return 0
+  echo "remote-check: running 10 seconds after TERM, so killed:" $pids >&2
+  kill -KILL $pids 2>/dev/null
+  gone_within 5 && return 0
+  left=$(echo $pids | tr " " ,)
+  echo "remote-check: still running after KILL:" >&2
+  for p in $pids; do ps -o pid= -o command= -p "$p" >&2; done
+}
+
+code=2 ended=finished left=none job= signalled=
+head -c "$length" >"$folder/rev.bundle"
+got=$(wc -c <"$folder/rev.bundle" | tr -d " ")
+if [ "$got" -ne "$length" ]; then
+  echo "remote-check: the bundle came short, $got of $length bytes" >&2
+  ended=input-closed
+else
+  exec 4<&0
+  { cat <&4 >/dev/null; : >"$folder/input-closed"; } &
+  set -m
+  work </dev/null 4<&- &
+  job=$!
+  set +m
+  trap "" PIPE
+  trap "signalled=HUP" HUP
+  trap "signalled=INT" INT
+  trap "signalled=TERM" TERM
+  while kill -0 "$job" 2>/dev/null; do
+    if [ -e "$folder/input-closed" ]; then ended=input-closed; break; fi
+    if [ -n "$signalled" ]; then ended=$signalled; break; fi
+    if [ "$(date +%s)" -ge $((now + deadline)) ]; then ended=deadline; break; fi
+    sleep 1
+  done
+  case $ended in
+  finished) wait "$job"; code=$? ;;
+  input-closed) echo "remote-check: the connection'"'"'s input closed; stopping the run" >&2 ;;
+  deadline) echo "remote-check: the run passed its deadline of $deadline seconds; stopping it" >&2 ;;
+  *) echo "remote-check: SIG$ended; stopping the run" >&2 ;;
+  esac
+fi
+stop_run
+cd /
+if rm -rf "$folder"; then
+  clone=removed
+  echo "remote-check: removed $folder"
+else
+  clone=stays
+  echo "remote-check: the clone $folder stays, its removal failed" >&2
+fi
+[ "$left$clone" = noneremoved ] || [ "$code" -ne 0 ] || code=3
+echo "remote-check: receipt $token code=$code ended=$ended left=$left clone=$clone"
+exit "$code"'
 
 quote() {
   printf '%s' "$1" | sed "s/'/'\\\\''/g"
 }
 token=$$-$(date +%s)
-code=0
-{ printf '%s\n%s\n' "$token" "$commit"; cat "$local_tmp/rev.bundle"; } | remote "sh -c '$(quote "$script")' sh" || code=$?
-if [ "$code" -eq 255 ]; then
-  echo "remote-check: the ssh connection to $1 at $host port $port failed or stalled past 60 seconds (ssh exit 255); sweeping" >&2
-  swept=0
-  printf '%s\n' "$token" | remote "sh -c '$(quote "$sweep")' sh" || swept=$?
-  [ "$swept" -eq 0 ] || echo "remote-check: the sweep on $1 failed (exit $swept); /var/tmp/elyterminal-check.$token.* may stay" >&2
-  exit 2
+mkfifo "$local_tmp/input"
+(
+  status=0
+  remote "sh -c '$(quote "$script")' sh" <"$local_tmp/input" 2>&1 || status=$?
+  echo "$status" >"$local_tmp/ssh"
+) | tee "$local_tmp/output" &
+pipe=$!
+# The input stays open after the bundle; its close, this script's end, stops the run there.
+exec 3>"$local_tmp/input"
+{ printf '%s\n' "$token" "$commit" "$length" "$deadline" && cat "$local_tmp/rev.bundle"; } >&3 ||
+  echo "remote-check: the bundle did not reach $1 whole" >&2
+while kill -0 "$pipe" 2>/dev/null; do wait "$pipe" || :; done
+exec 3>&-
+
+receipt=$(grep "^remote-check: receipt $token " "$local_tmp/output" | tail -n 1) || receipt=
+ssh_code=$(cat "$local_tmp/ssh" 2>/dev/null) || ssh_code=unknown
+left="a run left on $1 stops itself when its input closes, or at its deadline of $deadline seconds"
+if [ -n "$cancelled" ]; then
+  [ -n "$receipt" ] && echo "remote-check: $1 stopped the run" >&2 || echo "remote-check: no word from $1 that the run stopped; $left" >&2
+  exit "$cancelled"
 fi
+[ -n "$receipt" ] || fail "no result from $1 at $host port $port (ssh exit $ssh_code); $left"
+code=${receipt#"remote-check: receipt $token code="}
+code=${code%% *}
+case $code in '' | *[!0-9]*) fail "the receipt from $1 holds no code: $receipt" ;; esac
 echo "remote-check: $1 exited $code"
 exit "$code"
