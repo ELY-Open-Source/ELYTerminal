@@ -366,24 +366,45 @@ fn killed(status: &process::ExitStatus) -> bool {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use std::{os::windows::io::AsRawHandle, process::Command};
-
-    use windows_sys::Win32::{
-        Foundation::WAIT_OBJECT_0,
-        System::Threading::{INFINITE, WaitForSingleObject},
+    use std::{
+        env,
+        os::windows::io::AsRawHandle,
+        process::{self, Command, Stdio},
     };
+
+    use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
     use super::stop;
 
+    const EXIT_ONE: &str = "VERIFY_TEST_EXIT_ONE";
+
+    /// The test binary, run again with `EXIT_ONE`, is the app that exits 1 by itself.
     #[test]
     fn an_app_that_exits_1_just_before_the_kill_is_not_taken_as_killed() {
-        let mut app = Command::new("cmd")
-            .args(["/C", "exit 1"])
+        if env::var_os(EXIT_ONE).is_some() {
+            process::exit(1);
+        }
+        let mut app = Command::new(env::current_exe().expect("the test binary's path"))
+            .args([
+                "--exact",
+                "run::tests::an_app_that_exits_1_just_before_the_kill_is_not_taken_as_killed",
+            ])
+            .env(EXIT_ONE, "1")
+            .stdout(Stdio::null())
             .spawn()
-            .expect("cmd starts");
+            .expect("the test binary starts again");
         // SAFETY: the handle is the child's own and stays open while `app` lives.
-        let waited = unsafe { WaitForSingleObject(app.as_raw_handle(), INFINITE) };
-        assert_eq!(waited, WAIT_OBJECT_0);
+        let waited = unsafe { WaitForSingleObject(app.as_raw_handle(), 30_000) };
+        assert_eq!(
+            waited, WAIT_OBJECT_0,
+            "the fixture did not exit in 30 seconds"
+        );
+        let status = app.try_wait().expect("the fixture's status");
+        assert_eq!(
+            status.and_then(|status| status.code()),
+            Some(1),
+            "the fixture's exit"
+        );
         let mut failures = Vec::new();
         stop(&mut app, &mut failures);
         assert!(
