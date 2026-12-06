@@ -40,7 +40,7 @@ linux_build() {
     cargo clean --release -p elyterminal
     cargo build --release --locked
     # huacnlee's cargo always writes ./target.
-    [ target/release/elyterminal -nt "$stamp" ] || {
+    [ -n "$(find target/release/elyterminal -newer "$stamp")" ] || {
         echo "linux-build: target/release/elyterminal is older than this build" >&2; exit 1
     }
     pinned_sha256=$(receipt_sha256 target/release/elyterminal)
