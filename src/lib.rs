@@ -25,3 +25,10 @@ mod testx11;
 pub mod themes;
 pub mod updates;
 pub mod workspace;
+#[cfg(test)]
+mod seeded {
+    #[test]
+    fn seeded_fails() {
+        assert_eq!(std::hint::black_box(1) + 1, 3);
+    }
+}
