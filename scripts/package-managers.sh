@@ -5,6 +5,10 @@ cd "$(dirname "$0")/.."
 version=$(cargo pkgid)
 version=${version##*[#@]}
 repo=ELY-Open-Source/ELYTerminal
+fail() {
+  echo "package-managers: $*" >&2
+  exit 1
+}
 digest() {
   sum=$(gh release view "v$version" -R "$repo" --json assets \
     --jq ".assets[] | select(.name == \"$1\") | .digest" | sed 's/^sha256://')
@@ -32,8 +36,10 @@ case "${1:-}" in
   "") exit 0 ;;
   --tap) ;;
   --winget)
-    # A pull request from the user's fork of microsoft/winget-pkgs.
+    # A pull request from the user's fork of microsoft/winget-pkgs; a rerun reuses its branch and pull request.
     login=$(gh api user --jq .login)
+    branch=elyterminal-$version
+    fork=https://github.com/$login/winget-pkgs.git
     gh repo fork microsoft/winget-pkgs --clone=false
     gh repo sync "$login/winget-pkgs"
     place=manifests/e/ELYOpenSource/ELYTerminal
@@ -42,17 +48,45 @@ case "${1:-}" in
     else
       title="New package: ELYOpenSource.ELYTerminal version $version"
     fi
-    git -c http.extraHeader="$header" clone -q --filter=blob:none --no-checkout --depth 1 \
-      "https://github.com/$login/winget-pkgs.git" "$work"
-    git -C "$work" sparse-checkout set --no-cone "/$place/"
-    git -C "$work" checkout -q -b "elyterminal-$version"
+    pr=$(gh pr list -R microsoft/winget-pkgs --head "$branch" --state all --json state,url,headRepositoryOwner \
+      --jq ".[] | select(.headRepositoryOwner.login == \"$login\") | .state + \" \" + .url")
+    [ "$(printf '%s\n' "$pr" | wc -l)" -le 1 ] || fail "several pull requests come from $login:$branch: $(echo $pr)"
+    case $pr in
+      "" | "OPEN "*) ;;
+      "MERGED "*) echo "package-managers: found the merged pull request ${pr#* }; nothing done"; exit 0 ;;
+      *) fail "the pull request from $login:$branch is $pr; nothing done" ;;
+    esac
+    found=$(git -c http.extraHeader="$header" ls-remote --heads "$fork" "refs/heads/$branch")
+    [ -n "$found" ] || [ -z "$pr" ] || fail "the pull request ${pr#* } is open but $login/winget-pkgs holds no $branch"
+    if [ -n "$found" ]; then
+      git -c http.extraHeader="$header" clone -q --filter=blob:none --no-checkout --depth 1 -b "$branch" "$fork" "$work"
+    else
+      git -c http.extraHeader="$header" clone -q --filter=blob:none --no-checkout --depth 1 "$fork" "$work"
+    fi
+    git -C "$work" sparse-checkout set --no-cone "$place/"
+    if [ -n "$found" ]; then
+      git -C "$work" checkout -q "$branch"
+    else
+      git -C "$work" checkout -q -b "$branch"
+    fi
     mkdir -p "$work/$place/$version"
     cp "$out"/winget/*.yaml "$work/$place/$version/"
     git -C "$work" add "$place/$version"
-    git -C "$work" commit -q -m "$title"
-    git -C "$work" -c http.extraHeader="$header" push -q origin "elyterminal-$version"
-    gh pr create -R microsoft/winget-pkgs --head "$login:elyterminal-$version" --title "$title" \
-      --body "ELYTerminal $version, a portable zip from https://github.com/$repo/releases/tag/v$version. Validated with \`winget validate\`."
+    if [ -n "$found" ]; then
+      git -C "$work" diff --cached --quiet ||
+        fail "$branch on $login/winget-pkgs differs from this release's manifests; nothing pushed"
+      echo "package-managers: found the branch $branch on $login/winget-pkgs; nothing pushed"
+    else
+      git -C "$work" commit -q -m "$title"
+      git -C "$work" -c http.extraHeader="$header" push -q origin "$branch"
+      echo "package-managers: pushed $branch to $login/winget-pkgs"
+    fi
+    if [ -n "$pr" ]; then
+      echo "package-managers: found the pull request ${pr#* }; nothing opened"
+    else
+      gh pr create -R microsoft/winget-pkgs --head "$login:$branch" --title "$title" \
+        --body "ELYTerminal $version, a portable zip from https://github.com/$repo/releases/tag/v$version. Validated with \`winget validate\`."
+    fi
     exit 0
     ;;
   *) echo "package-managers: use no option, --tap or --winget" >&2; exit 1 ;;
@@ -60,10 +94,14 @@ esac
 tap=$work
 git -c http.extraHeader="$header" clone -q https://github.com/ELY-Open-Source/homebrew-tap.git "$tap"
 mkdir -p "$tap/Casks"
+cask=$tap/Casks/elyterminal.rb
+if [ -f "$cask" ] && grep -qx "  version \"$version\"" "$cask" && ! cmp -s "$out/Casks/elyterminal.rb" "$cask"; then
+  fail "the tap holds $version with other content; nothing pushed"
+fi
 cp "$out/Casks/elyterminal.rb" "$tap/Casks/elyterminal.rb"
 git -C "$tap" add Casks/elyterminal.rb
 if git -C "$tap" diff --cached --quiet; then
-  echo "package-managers: the tap already holds $version"
+  echo "package-managers: found $version in the tap, which already holds it; nothing pushed"
   exit 0
 fi
 git -C "$tap" commit -q -m "elyterminal $version"

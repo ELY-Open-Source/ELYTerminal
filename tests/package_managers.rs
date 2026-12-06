@@ -1,0 +1,398 @@
+//! Reruns of scripts/package-managers.sh against stub `git`, `gh` and `cargo`, with local remotes.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+const VERSION: &str = "9.8.7";
+const SUM: &str = "ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01";
+const PLACE: &str = "manifests/e/ELYOpenSource/ELYTerminal";
+const BRANCH: &str = "elyterminal-9.8.7";
+
+const GIT: &str = r#"#!/bin/sh
+printf 'git %s\n' "$*" >>"$STUB_LOG"
+for a do
+  shift
+  case $a in
+    https://github.com/*) a=$STUB_REMOTES/${a##*/} ;;
+    http://* | ssh://* | git@*) echo "git stub: $a reaches out" >&2; exit 1 ;;
+  esac
+  set -- "$@" "$a"
+done
+PATH=${PATH#*:}
+exec git "$@"
+"#;
+
+const GH: &str = r#"#!/bin/sh
+printf 'gh %s\n' "$*" >>"$STUB_LOG"
+case "$1 $2" in
+  "release view") echo "sha256:$STUB_SUM" ;;
+  "auth token") echo stub-token ;;
+  "api user") echo tester ;;
+  "repo fork" | "repo sync") ;;
+  "api repos/microsoft/winget-pkgs/contents/"*) ;;
+  "pr list") [ -z "$STUB_PRS" ] || printf '%s\n' "$STUB_PRS" ;;
+  "pr create") echo https://github.com/microsoft/winget-pkgs/pull/1 ;;
+  *) echo "gh stub: no answer for $*" >&2; exit 1 ;;
+esac
+"#;
+
+const CARGO: &str = r#"#!/bin/sh
+printf 'cargo %s\n' "$*" >>"$STUB_LOG"
+echo "path+file:///stub/elyterminal#$STUB_VERSION"
+"#;
+
+fn slash(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn fill(template: &str) -> String {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(template);
+    fs::read_to_string(&source)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", source.display()))
+        .replace('\r', "")
+        .replace("@VERSION@", VERSION)
+        .replace("@DMG_SHA256@", SUM)
+        .replace("@ZIP_SHA256@", &SUM.to_uppercase())
+}
+
+fn manifests() -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/winget");
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .expect("packaging/winget lists")
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|n| n.ends_with(".yaml"))
+        .collect();
+    names.sort();
+    names
+        .into_iter()
+        .map(|n| {
+            let text = fill(&format!("packaging/winget/{n}"));
+            (n, text)
+        })
+        .collect()
+}
+
+struct Case {
+    root: PathBuf,
+}
+
+impl Case {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "elyterminal-package-managers-{}-{name}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for dir in [
+            "repo/scripts",
+            "repo/packaging/homebrew",
+            "repo/packaging/winget",
+        ] {
+            fs::create_dir_all(root.join(dir)).expect("a case folder");
+        }
+        for dir in ["stub", "remotes", "home", "tmp", "work"] {
+            fs::create_dir_all(root.join(dir)).expect("a case folder");
+        }
+        let mut files = vec![
+            "scripts/package-managers.sh".to_string(),
+            "packaging/homebrew/elyterminal.rb".to_string(),
+        ];
+        files.extend(
+            manifests()
+                .into_iter()
+                .map(|(n, _)| format!("packaging/winget/{n}")),
+        );
+        let own = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for file in files {
+            let text = fs::read_to_string(own.join(&file)).expect("a repository file");
+            fs::write(root.join("repo").join(&file), text.replace('\r', "")).expect("a copy");
+        }
+        for (name, text) in [("git", GIT), ("gh", GH), ("cargo", CARGO)] {
+            let path = root.join("stub").join(name);
+            fs::write(&path, text).expect("a stub");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+            }
+        }
+        Case { root }
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .env("HOME", self.root.join("home"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", self.root.join("home/gitconfig"))
+            .env("GIT_AUTHOR_NAME", "stub")
+            .env("GIT_AUTHOR_EMAIL", "stub@example.invalid")
+            .env("GIT_COMMITTER_NAME", "stub")
+            .env("GIT_COMMITTER_EMAIL", "stub@example.invalid")
+            .env("TMPDIR", self.root.join("tmp"));
+        command
+    }
+
+    fn git(&self, dir: &Path, args: &[&str]) {
+        let output = self
+            .command("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn write(&self, dir: &Path, files: &[(String, String)]) {
+        for (name, text) in files {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+            fs::write(path, text).expect("a fixture file");
+        }
+    }
+
+    fn remote(&self, name: &str, main: &[(String, String)], branch: &[(String, String)]) {
+        let work = self.root.join("work").join(name);
+        self.git(&self.root, &["init", "-q", "-b", "main", &slash(&work)]);
+        self.write(&work, &[("README.md".into(), "fixture\n".into())]);
+        self.write(&work, main);
+        self.git(&work, &["add", "-A"]);
+        self.git(&work, &["commit", "-q", "-m", "fixture"]);
+        if !branch.is_empty() {
+            self.git(&work, &["checkout", "-q", "-b", BRANCH]);
+            self.write(&work, branch);
+            self.git(&work, &["add", "-A"]);
+            self.git(&work, &["commit", "-q", "-m", "branch"]);
+            self.git(&work, &["checkout", "-q", "main"]);
+        }
+        let bare = self.root.join("remotes").join(format!("{name}.git"));
+        self.git(
+            &self.root,
+            &["clone", "-q", "--bare", &slash(&work), &slash(&bare)],
+        );
+    }
+
+    fn fork(&self, branch: Option<Vec<(String, String)>>) {
+        self.remote("winget-pkgs", &[], &branch.unwrap_or_default());
+    }
+
+    fn run(&self, mode: &str, prs: &str) -> Run {
+        let log = self.root.join("calls");
+        let path = std::env::var_os("PATH").expect("PATH");
+        let mut paths = vec![self.root.join("stub")];
+        paths.extend(std::env::split_paths(&path));
+        let output = self
+            .command("sh")
+            .arg(slash(&self.root.join("repo/scripts/package-managers.sh")))
+            .arg(mode)
+            .env("PATH", std::env::join_paths(paths).expect("a PATH"))
+            .env("STUB_LOG", slash(&log))
+            .env("STUB_REMOTES", slash(&self.root.join("remotes")))
+            .env("STUB_SUM", SUM)
+            .env("STUB_VERSION", VERSION)
+            .env("STUB_PRS", prs)
+            .output()
+            .expect("sh on PATH runs scripts/package-managers.sh");
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        Run { output, calls }
+    }
+
+    fn branch_file(&self, name: &str) -> String {
+        let bare = self.root.join("remotes/winget-pkgs.git");
+        let output = self
+            .command("git")
+            .arg("-C")
+            .arg(&bare)
+            .args(["show", &format!("{BRANCH}:{PLACE}/{VERSION}/{name}")])
+            .output()
+            .expect("git runs");
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+    }
+}
+
+impl Drop for Case {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+struct Run {
+    output: Output,
+    calls: String,
+}
+
+impl Run {
+    fn count(&self, prefix: &str, word: &str) -> usize {
+        self.calls
+            .lines()
+            .filter(|l| l.starts_with(prefix) && l.split(' ').any(|w| w == word))
+            .count()
+    }
+
+    fn pushes(&self) -> usize {
+        self.count("git ", "push")
+    }
+
+    fn opened(&self) -> usize {
+        self.calls
+            .lines()
+            .filter(|l| l.starts_with("gh pr create"))
+            .count()
+    }
+
+    fn said(&self) -> String {
+        format!(
+            "{}{}\ncalls:\n{}",
+            String::from_utf8_lossy(&self.output.stdout),
+            String::from_utf8_lossy(&self.output.stderr),
+            self.calls
+        )
+    }
+
+    fn passed(&self) -> bool {
+        self.output.status.success()
+    }
+}
+
+fn versioned(files: Vec<(String, String)>) -> Vec<(String, String)> {
+    files
+        .into_iter()
+        .map(|(n, t)| (format!("{PLACE}/{VERSION}/{n}"), t))
+        .collect()
+}
+
+#[test]
+fn winget_with_its_branch_and_no_pull_request_opens_one_and_pushes_nothing() {
+    let case = Case::new("winget-branch");
+    case.fork(Some(versioned(manifests())));
+    let run = case.run("--winget", "");
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 0, "{}", run.said());
+    assert_eq!(run.opened(), 1, "{}", run.said());
+    assert!(run.said().contains("found the branch"), "{}", run.said());
+}
+
+#[test]
+fn winget_with_its_branch_and_pull_request_does_nothing() {
+    let case = Case::new("winget-both");
+    case.fork(Some(versioned(manifests())));
+    let open = "OPEN https://github.com/microsoft/winget-pkgs/pull/7";
+    let run = case.run("--winget", open);
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 0, "{}", run.said());
+    assert_eq!(run.opened(), 0, "{}", run.said());
+    assert!(
+        run.said().contains("found the pull request"),
+        "{}",
+        run.said()
+    );
+}
+
+#[test]
+fn winget_from_nothing_pushes_its_branch_and_opens_one_pull_request() {
+    let case = Case::new("winget-fresh");
+    case.fork(None);
+    let run = case.run("--winget", "");
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 1, "{}", run.said());
+    assert_eq!(run.opened(), 1, "{}", run.said());
+    for (name, text) in manifests() {
+        assert_eq!(case.branch_file(&name), text, "{name} on the pushed branch");
+    }
+}
+
+#[test]
+fn winget_stops_at_a_closed_pull_request() {
+    let case = Case::new("winget-closed");
+    case.fork(Some(versioned(manifests())));
+    let closed = "CLOSED https://github.com/microsoft/winget-pkgs/pull/7";
+    let run = case.run("--winget", closed);
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+#[test]
+fn winget_stops_at_a_branch_that_differs() {
+    let case = Case::new("winget-differs");
+    let mut files = manifests();
+    files[0].1.push_str("# changed\n");
+    case.fork(Some(versioned(files)));
+    let run = case.run("--winget", "");
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+fn tap(case: &Case, cask: String) {
+    case.remote(
+        "homebrew-tap",
+        &[("Casks/elyterminal.rb".into(), cask)],
+        &[],
+    );
+}
+
+#[test]
+fn tap_holding_this_cask_pushes_nothing() {
+    let case = Case::new("tap-same");
+    tap(&case, fill("packaging/homebrew/elyterminal.rb"));
+    let run = case.run("--tap", "");
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 0, "{}", run.said());
+    assert!(run.said().contains("already holds"), "{}", run.said());
+}
+
+#[test]
+fn tap_holding_an_older_cask_takes_one_push() {
+    let case = Case::new("tap-older");
+    tap(
+        &case,
+        fill("packaging/homebrew/elyterminal.rb").replace(VERSION, "9.8.6"),
+    );
+    let run = case.run("--tap", "");
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 1, "{}", run.said());
+}
+
+#[test]
+fn tap_holding_this_version_with_other_content_stops() {
+    let case = Case::new("tap-differs");
+    tap(
+        &case,
+        fill("packaging/homebrew/elyterminal.rb").replace(SUM, &"cd".repeat(32)),
+    );
+    let run = case.run("--tap", "");
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 0, "{}", run.said());
+}
+
+#[test]
+fn winget_with_its_pull_request_merged_does_nothing() {
+    let case = Case::new("winget-merged");
+    case.fork(None);
+    let merged = "MERGED https://github.com/microsoft/winget-pkgs/pull/7";
+    let run = case.run("--winget", merged);
+    assert!(run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+#[test]
+fn winget_stops_at_several_pull_requests() {
+    let case = Case::new("winget-several");
+    case.fork(Some(versioned(manifests())));
+    let several = "CLOSED https://github.com/microsoft/winget-pkgs/pull/6\nOPEN https://github.com/microsoft/winget-pkgs/pull/7";
+    let run = case.run("--winget", several);
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
