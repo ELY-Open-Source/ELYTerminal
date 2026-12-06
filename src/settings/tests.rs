@@ -14,6 +14,12 @@ fn a_file_without_middle_close_leaves_it_on() {
 }
 
 #[test]
+fn a_file_without_session_strip_leaves_it_off() {
+    let settings: Settings = serde_json::from_str("{}").expect("every field has a default");
+    assert!(!settings.session_strip, "the strip waits to be asked for");
+}
+
+#[test]
 fn edge_grounds_extend_unless_a_file_says_false() {
     let read = |json: &str| serde_json::from_str::<Settings>(json).expect("a switch reads");
     assert!(read("{}").extend_padding_background);

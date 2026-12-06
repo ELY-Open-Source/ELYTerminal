@@ -36,6 +36,7 @@ mod rename;
 mod reorder;
 mod restore;
 mod session;
+mod strip;
 pub(crate) mod switch;
 mod toggles;
 pub(crate) mod wallpaper;
@@ -43,6 +44,7 @@ mod widths;
 
 pub use leave::Leave;
 pub use restore::Keeps;
+use strip::Left;
 use toggles::column_toggle;
 use widths::{Dragged, Side};
 
@@ -207,7 +209,9 @@ impl Workspace {
         for session in &mut self.sessions {
             moving |= session.note(now, cx);
         }
-        let moving = moving && SettingsStore::get(cx).show_sessions;
+        let settings = SettingsStore::get(cx);
+        let moving = moving
+            && strip::chosen(settings.show_sessions, settings.session_strip) != Left::Neither;
         if moving == self.ticking.is_some() {
             return;
         }
@@ -369,17 +373,23 @@ impl Render for Workspace {
                 .when(many, |panes| panes.p(cx.theme().handle_hit()))
                 .child(panes::draw(&session.layout, session, &weak, window, cx))
         });
+        let place = strip::chosen(settings.show_sessions, settings.session_strip);
+        let strip = (place == Left::Strip).then(|| self.strip(now, cx));
         let mut terminal = ShellColumn::new("terminal")
             .title(self.title().to_string())
             .title_menu(rename::header(&cx.entity(), cx))
             .child(
-                div()
-                    .relative()
-                    .size_full()
-                    .children(shown)
-                    .child(wallpaper::ruler()),
+                div().flex().size_full().children(strip).child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .children(shown)
+                        .child(wallpaper::ruler()),
+                ),
             );
-        if settings.show_sessions {
+        if place == Left::Column {
             let list = self.session_list(now, cx);
             let new = IconButton::new("new-session", IconName::Plus)
                 .variant(ButtonVariant::Ghost)

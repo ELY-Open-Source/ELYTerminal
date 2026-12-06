@@ -246,6 +246,14 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.terminal.middle_close_hint",
         "A middle press on a row closes it",
     ),
+    (
+        "et.terminal.session_strip",
+        "Marks when the sessions column is hidden",
+    ),
+    (
+        "et.terminal.session_strip_hint",
+        "Each session's status mark shows at the left, the shown one selected, its name when the pointer is over it, and a click switches without opening the column",
+    ),
     ("et.terminal.ely", "Ely"),
     (
         "et.terminal.ely_hint",

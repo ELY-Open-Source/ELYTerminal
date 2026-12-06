@@ -231,6 +231,11 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ),
     ("et.terminal.middle_close", "中键关闭会话"),
     ("et.terminal.middle_close_hint", "中键点按一行可关闭它"),
+    ("et.terminal.session_strip", "会话栏隐藏时显示标记"),
+    (
+        "et.terminal.session_strip_hint",
+        "左侧显示每个会话的状态标记，选中当前会话，指针移上去可见名称，点按可切换，不打开会话栏",
+    ),
     ("et.terminal.ely", "Ely"),
     (
         "et.terminal.ely_hint",
