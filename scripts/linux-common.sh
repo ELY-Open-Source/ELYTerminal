@@ -11,6 +11,45 @@ linux_run() {
         -e http_proxy -e https_proxy -e no_proxy -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY "$@"
 }
 
+# The release image, from packaging/linux/Dockerfile.
+linux_image() {
+    case $(uname -m) in
+        x86_64|aarch64|arm64) ;;
+        *) echo "linux-build: only native x86_64 and ARM64 builds are supported" >&2; exit 1 ;;
+    esac
+    docker build --network "${LINUX_DOCKER_NETWORK:-default}" \
+        --build-arg http_proxy --build-arg https_proxy --build-arg no_proxy \
+        --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY \
+        -t elyterminal-release packaging/linux
+    mkdir -p target/release target/linux-cargo
+}
+
+# Runs a script from stdin in the release image, with the build's cargo home.
+linux_run_build() {
+    linux_run -i -e CARGO_HOME=/src/target/linux-cargo -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
+        "$@" elyterminal-release sh -eu
+}
+
+# In the image: one release build, pinned once; sets pinned, a private copy, and pinned_sha256.
+linux_build() {
+    cargo_version=$(cargo --version)
+    echo "linux-build: $cargo_version"
+    case $cargo_version in *huacnlee*) ;; *) echo "linux-build: cargo is not huacnlee's" >&2; exit 1 ;; esac
+    commit=$(receipt_source)
+    stamp=$(mktemp)
+    cargo clean --release -p elyterminal
+    cargo build --release --locked
+    # huacnlee's cargo always writes ./target.
+    [ target/release/elyterminal -nt "$stamp" ] || {
+        echo "linux-build: target/release/elyterminal is older than this build" >&2; exit 1
+    }
+    pinned_sha256=$(receipt_sha256 target/release/elyterminal)
+    receipt_write target/release/elyterminal "$commit" "$pinned_sha256"
+    pinned=$(mktemp -d)/elyterminal
+    install -m755 target/release/elyterminal "$pinned"
+    receipt_match "$pinned" "$pinned_sha256" "linux-build: pinned"
+}
+
 linux_require() {
     for tool do
         command -v "$tool" >/dev/null 2>&1 || {
@@ -33,24 +72,34 @@ linux_init() {
             echo "linux-packaging: this format supports $1 only; use linux-tar.sh for ARM64" >&2
             exit 1
         fi
-        LINUX_COMMIT=$(receipt_commit)
-        export LINUX_COMMIT
-        scripts/linux-build.sh
-        linux_run \
-            -e LINUX_BINARY=/src/target/release/elyterminal -e LINUX_COMMIT \
-            -e LINUX_HOST_ARCH="$(uname -m)" \
-            elyterminal-release "scripts/$(basename "$0")"
+        linux_image
+        linux_run_build -e LINUX_SCRIPT="scripts/$(basename "$0")" -e LINUX_HOST_ARCH="$(uname -m)" <<'EOF'
+. scripts/linux-common.sh
+linux_build
+LINUX_BINARY=$pinned LINUX_SHA256=$pinned_sha256 "$LINUX_SCRIPT"
+EOF
         exit
     fi
     linux_require readelf objdump
-    [ -n "${LINUX_COMMIT:-}" ] || { echo "linux-packaging: LINUX_COMMIT names no commit for $LINUX_BINARY" >&2; exit 1; }
     linux_version
     out=${LINUX_OUT_DIR:-"$PWD/target/release"}
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
-    binary=${LINUX_BINARY:-"$PWD/target/release/elyterminal"}
-    [ -x "$binary" ] || { echo "linux-packaging: no executable at $binary" >&2; exit 1; }
-    binary=$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 1' HUP INT TERM
+    format=$(basename "$0" .sh)
+    if [ -n "${LINUX_SHA256:-}" ]; then
+        # The run that built it pinned LINUX_BINARY, a private copy, to LINUX_SHA256.
+        binary=$LINUX_BINARY
+        pinned_sha256=$LINUX_SHA256
+        receipt_match "$binary" "$pinned_sha256" "$format: the run's"
+    else
+        binary=$work/elyterminal
+        install -m755 "$LINUX_BINARY" "$binary"
+        receipt_check "$binary" "$LINUX_BINARY.receipt"
+        pinned_sha256=$receipt_pinned
+    fi
     machine=$(readelf -h "$binary" | sed -n 's/.*Machine: *//p')
     case $machine in
         *X86-64*) arch=x86_64 ;;
@@ -68,16 +117,13 @@ linux_init() {
         echo "linux-packaging: binary requires glibc $glibc, above the 2.35 baseline" >&2; exit 1
     }
     id=com.zacharyzhang.elyterminal
-    work=$(mktemp -d)
-    trap 'rm -rf "$work"' EXIT
-    trap 'exit 1' HUP INT TERM
     echo "linux-packaging: $version $arch, glibc $glibc or later"
 }
 
 linux_stage() {
     dest=$1
     install -Dm755 "$binary" "$dest/usr/bin/elyterminal"
-    receipt_check "$dest/usr/bin/elyterminal" "$binary.receipt" "$LINUX_COMMIT"
+    receipt_match "$dest/usr/bin/elyterminal" "$pinned_sha256" "$format: staged"
     install -Dm644 "packaging/linux/$id.desktop" "$dest/usr/share/applications/$id.desktop"
     install -Dm644 assets/icons/elyterminal.svg "$dest/usr/share/icons/hicolor/scalable/apps/$id.svg"
     docs=$dest/usr/share/doc/elyterminal

@@ -7,16 +7,13 @@ case $(uname -m) in
     x86_64) ;;
     *) echo "linux-packages: DEB, RPM and AppImage require x86_64; use linux-tar.sh for ARM64" >&2; exit 1 ;;
 esac
-LINUX_COMMIT=$(receipt_commit)
-export LINUX_COMMIT
-scripts/linux-build.sh
-linux_run -i -e LINUX_COMMIT \
-    -e LINUX_BINARY=/src/target/release/elyterminal elyterminal-release sh -eu <<'EOF'
-scripts/linux-tar.sh
-scripts/linux-deb.sh
-scripts/linux-appimage.sh
-scripts/linux-rpm.sh
+linux_image
+linux_run_build <<'EOF'
 . scripts/linux-common.sh
+linux_build
+for format in tar deb appimage rpm; do
+    LINUX_BINARY=$pinned LINUX_SHA256=$pinned_sha256 "scripts/linux-$format.sh"
+done
 linux_version
 cd target/release
 sha256sum "ELYTerminal-$version-linux-x86_64.tar.gz" \

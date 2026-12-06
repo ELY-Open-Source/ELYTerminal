@@ -73,3 +73,4 @@ esac
 SCRIPT
 chmod 755 "$package/DEBIAN/postinst" "$package/DEBIAN/prerm"
 dpkg-deb --root-owner-group --build "$package" "$out/elyterminal_${version}_amd64.deb"
+echo "linux-deb: the DEB holds the build stripped, other bytes than sha256 $pinned_sha256; its staged input matched"

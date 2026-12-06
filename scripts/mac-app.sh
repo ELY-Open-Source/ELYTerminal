@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 . scripts/receipt.sh
-commit=$(receipt_commit)
+commit=$(receipt_source)
 sign=${SIGN_IDENTITY:-}
 if [ -n "$sign" ]; then
   [ -s "${NOTARY_KEY:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ] || {
@@ -29,14 +29,15 @@ case $version in [0-9]*) ;; *) echo "mac-app: cargo pkgid names no version" >&2;
 # huacnlee's cargo always writes ./target.
 out=target/release
 [ "$out/elyterminal" -nt "$work/start" ] || { echo "mac-app: $out/elyterminal is older than this build" >&2; exit 1; }
-receipt_write "$out/elyterminal" "$commit"
-app=$out/ELYTerminal.app
+pinned=$(receipt_sha256 "$out/elyterminal")
+receipt_write "$out/elyterminal" "$commit" "$pinned"
+# Assembled in this run's private folder from one copy of the build.
+app=$work/ELYTerminal.app
 cargo run --release --locked --quiet --example icons -- \
   iconset assets/icons/elyterminal-macos.svg "$work/ELYTerminal.iconset"
-rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$out/elyterminal" "$app/Contents/MacOS/"
-receipt_check "$app/Contents/MacOS/elyterminal" "$out/elyterminal.receipt" "$commit"
+receipt_match "$app/Contents/MacOS/elyterminal" "$pinned" "mac-app: staged"
 iconutil -c icns "$work/ELYTerminal.iconset" -o "$app/Contents/Resources/ELYTerminal.icns"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -79,6 +80,9 @@ ditto "$app" "$work/disk/ELYTerminal.app"
 ln -s /Applications "$work/disk/Applications"
 dmg=$out/ELYTerminal-$version.dmg
 hdiutil create -quiet -volname ELYTerminal -srcfolder "$work/disk" -ov -format UDZO "$dmg"
+echo "mac-app: codesign rewrites the binary, so the app holds other bytes than sha256 $pinned; its staged input matched"
+rm -rf "$out/ELYTerminal.app"
+ditto "$app" "$out/ELYTerminal.app"
 if [ -n "$sign" ]; then
   codesign --force --timestamp --sign "$sign" "$dmg"
   notary() { xcrun notarytool "$@" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"; }
@@ -93,5 +97,5 @@ if [ -n "$sign" ]; then
   xcrun stapler staple "$dmg"
   spctl --assess --type open --context context:primary-signature --verbose "$dmg"
 fi
-echo "mac-app: $app"
+echo "mac-app: $out/ELYTerminal.app"
 echo "mac-app: $dmg"

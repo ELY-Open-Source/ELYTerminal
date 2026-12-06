@@ -108,4 +108,5 @@ artifact=$out/ELYTerminal-$version-linux-$arch.AppImage
 ARCH=$arch "$cache/appimagetool-1.9.1-x86_64.AppImage" --appimage-extract-and-run \
     --runtime-file "$cache/runtime-20251108-x86_64" "$appdir" "$artifact"
 chmod 755 "$artifact"
+echo "linux-appimage: the AppImage holds the build with its rpath patched, other bytes than sha256 $pinned_sha256; its staged input matched"
 echo "linux-appimage: $artifact"

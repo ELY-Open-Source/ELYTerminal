@@ -1,7 +1,6 @@
 # windows-installer.ps1: the zip's files as an NSIS installer for one user. Run windows-zip.ps1 first.
 Set-Location (Join-Path $PSScriptRoot '..') -ErrorAction Stop
 . (Join-Path $PSScriptRoot 'receipt.ps1')
-$commit = Get-ReceiptCommit
 $version = ((cargo pkgid) -split '[#@]')[-1]
 if ($version -notmatch '^[0-9]') { throw "windows-installer: cargo pkgid names no version" }
 $arch = @{ AMD64 = 'x86_64'; ARM64 = 'aarch64' }[$env:PROCESSOR_ARCHITECTURE]
@@ -19,8 +18,9 @@ try {
         if (-not (Test-Path (Join-Path $out $file))) { throw "windows-installer: $out lacks $file; run scripts/windows-zip.ps1 first" }
         Copy-Item (Join-Path $out $file) $stage -ErrorAction Stop
     }
-    Test-Receipt (Join-Path $stage 'elyterminal.exe') (Join-Path $out 'elyterminal.exe.receipt') $commit
+    $pinned = Test-Receipt (Join-Path $stage 'elyterminal.exe') (Join-Path $out 'elyterminal.exe.receipt')
     & $makensis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSTAGE=$stage" "/DOUTFILE=$setup" "/DICON=$icon" 'packaging\windows\installer.nsi'
     if ($LASTEXITCODE -ne 0) { throw "windows-installer: makensis failed" }
+    Write-Output "windows-installer: the installer compresses the build, so it is not reopened; its staged input matched sha256 $pinned"
 } finally { Remove-Item -Recurse -Force -LiteralPath $stage }
 Write-Output "windows-installer: $setup"

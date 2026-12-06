@@ -50,4 +50,5 @@ rpmbuild -bb --target x86_64 --define "_topdir $work/rpmbuild" \
     --define '_build_id_links none' --define 'debug_package %{nil}' \
     --define '__os_install_post %{nil}' "$work/rpmbuild/SPECS/elyterminal.spec"
 cp "$work/rpmbuild/RPMS/x86_64/elyterminal-$version-1.x86_64.rpm" "$out/"
+echo "linux-rpm: the RPM holds the build stripped, other bytes than sha256 $pinned_sha256; its staged input matched"
 echo "linux-rpm: $out/elyterminal-$version-1.x86_64.rpm"

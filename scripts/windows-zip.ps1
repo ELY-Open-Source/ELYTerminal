@@ -5,7 +5,7 @@ $cargo = cargo --version
 if ($LASTEXITCODE -ne 0) { throw "windows-zip: cargo --version failed" }
 Write-Output "windows-zip: $cargo"
 if ($cargo -notmatch 'huacnlee') { throw "windows-zip: cargo is not huacnlee's: https://huacnlee.github.io/cargo/" }
-$commit = Get-ReceiptCommit
+$commit = Get-ReceiptSource
 $start = Get-Date
 cargo clean --release -p elyterminal
 if ($LASTEXITCODE -ne 0) { throw "windows-zip: cargo clean failed" }
@@ -19,7 +19,8 @@ if (-not $arch) { throw "windows-zip: no name for $env:PROCESSOR_ARCHITECTURE" }
 $out = Join-Path 'target' 'release'
 $exe = Join-Path $out 'elyterminal.exe'
 if ((Get-Item $exe -ErrorAction Stop).LastWriteTime -lt $start) { throw "windows-zip: $exe is older than this build" }
-Write-Receipt $exe $commit
+$pinned = Get-ReceiptHash $exe
+Write-Receipt $exe $commit $pinned
 Copy-Item 'vendor/conpty/LICENSE' (Join-Path $out 'LICENSE-conpty') -ErrorAction Stop
 $stage = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory $stage -ErrorAction Stop | Out-Null
@@ -27,8 +28,11 @@ try {
     foreach ($file in 'elyterminal.exe', 'conpty.dll', 'OpenConsole.exe', 'OpenConsoleProxy.dll', 'LICENSE-conpty') {
         Copy-Item (Join-Path $out $file) $stage -ErrorAction Stop
     }
-    Test-Receipt (Join-Path $stage 'elyterminal.exe') "$exe.receipt" $commit
+    Test-ReceiptMatch (Join-Path $stage 'elyterminal.exe') $pinned 'windows-zip: staged'
     $zip = Join-Path $out "ELYTerminal-$version-windows-$arch.zip"
     Compress-Archive -Force -Path (Join-Path $stage '*') -DestinationPath $zip -ErrorAction Stop
+    $reopened = Join-Path $stage 'reopened'
+    Expand-Archive -LiteralPath $zip -DestinationPath $reopened -ErrorAction Stop
+    Test-ReceiptMatch (Join-Path $reopened 'elyterminal.exe') $pinned "windows-zip: the finished zip's"
 } finally { Remove-Item -Recurse -Force -LiteralPath $stage }
 Write-Output "windows-zip: $zip"
