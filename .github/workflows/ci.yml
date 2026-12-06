@@ -20,11 +20,13 @@ jobs:
     runs-on: windows-11-arm
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
+      RUSTC_HOST: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --no-self-update
       # install.ps1 refuses non-x86_64, so the pinned x86_64 cargo.exe runs under x64 emulation.
-      - name: Install huacnlee's cargo
+      - &install-cargo
+        name: Install huacnlee's cargo
         shell: pwsh
         run: |
           $asset = 'cargo-0.103.0-2-x86_64-pc-windows-msvc.zip'
@@ -49,7 +51,8 @@ jobs:
           Remove-Item -LiteralPath $proxy -ErrorAction Stop
           Copy-Item -LiteralPath $exe[0].FullName -Destination $proxy -ErrorAction Stop
           Write-Output "ci: installed $proxy"
-      - name: Check huacnlee's cargo and the aarch64 host
+      - &check-cargo
+        name: Check huacnlee's cargo and the rustc host
         shell: bash
         run: |
           version=$(cargo --version)
@@ -57,9 +60,10 @@ jobs:
           case $version in *huacnlee*) ;; *) echo "ci: cargo is not huacnlee's: $version" >&2; exit 1 ;; esac
           host=$(rustc -vV | sed -n 's/^host: //p')
           echo "rustc host: $host"
-          [ "$host" = aarch64-pc-windows-msvc ] || { echo "ci: rustc host is $host, not aarch64-pc-windows-msvc" >&2; exit 1; }
+          [ "$host" = "$RUSTC_HOST" ] || { echo "ci: rustc host is $host, not $RUSTC_HOST" >&2; exit 1; }
       # A cold first PowerShell outruns the shell tests.
-      - name: Warm up Windows PowerShell
+      - &warm-powershell
+        name: Warm up Windows PowerShell
         shell: pwsh
         run: |
           $powershell = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -90,13 +94,17 @@ jobs:
             target/release/ELYTerminal-*-windows-aarch64-setup.exe
 
   windows:
-    # Either of the owner's Windows PCs.
-    runs-on: [self-hosted, windows-amd64]
+    # Hosted, for the real run's desktop session.
+    runs-on: windows-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
+      RUSTC_HOST: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --no-self-update
+      - *install-cargo
+      - *check-cargo
+      - *warm-powershell
       - run: cargo verify
       - run: cargo build --locked
 
