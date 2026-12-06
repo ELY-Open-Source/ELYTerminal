@@ -4,24 +4,56 @@ set -eu
 export LC_ALL=C
 umask 022
 
+linux_lock=target/linux.lock
+
+# Every container is named from the lock's token, so the lock outlives none of them.
 linux_run() {
-    docker run --rm --user "$(id -u):$(id -g)" \
+    [ -n "${LINUX_LOCK:-}" ] || { echo "linux-packaging: a container started without $linux_lock" >&2; exit 1; }
+    linux_name=elyterminal-linux-$LINUX_LOCK-$(wc -l < "$linux_lock/containers" | tr -d ' ')
+    echo "$linux_name" >> "$linux_lock/containers"
+    docker run --rm --init --name "$linux_name" -e LINUX_LOCK --user "$(id -u):$(id -g)" \
         --network "${LINUX_DOCKER_NETWORK:-bridge}" -v "$PWD:/src" -w /src \
         -e http_proxy -e https_proxy -e no_proxy -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY "$@"
 }
 
-linux_lock=target/linux.lock
-
-# Held from the build through packaging; a caller's lock covers the linux-build.sh it starts.
+# An entry runs under its caller's lock when LINUX_LOCK is that lock's token, or takes the lock.
 linux_lock() {
-    mkdir -p target
-    if ! mkdir "$linux_lock"; then
-        echo "linux-packaging: $linux_lock is held by process $(cat "$linux_lock/owner" 2>/dev/null || echo unknown); another Linux build runs in this checkout, or one was killed: if none runs, remove $linux_lock" >&2
+    if [ -n "${LINUX_LOCK:-}" ]; then
+        [ "$(cat "$linux_lock/token" 2>/dev/null)" = "$LINUX_LOCK" ] && return
+        echo "linux-packaging: LINUX_LOCK is not the token in $linux_lock; unset it to take the lock" >&2
         exit 1
     fi
-    echo $$ > "$linux_lock/owner"
-    trap 'rm -rf "$linux_lock"' EXIT
+    mkdir -p target
+    if ! mkdir "$linux_lock"; then
+        echo "linux-packaging: $linux_lock is held, its containers: $(cat "$linux_lock/containers" 2>/dev/null | tr '\n' ' '); another Linux build runs in this checkout, or one ended without releasing it: if none runs and docker ps -a shows none of those containers, remove $linux_lock" >&2
+        exit 1
+    fi
+    LINUX_LOCK=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    export LINUX_LOCK
+    echo "$LINUX_LOCK" > "$linux_lock/token"
+    : > "$linux_lock/containers"
+    linux_holder=1
+    trap linux_exit EXIT
     trap 'exit 1' HUP INT TERM
+}
+
+# The lock goes only once Docker shows every container started under it gone.
+linux_exit() {
+    [ -z "${work:-}" ] || rm -rf "$work"
+    [ -n "${linux_holder:-}" ] || return 0
+    names=$(cat "$linux_lock/containers")
+    if [ -n "$names" ]; then
+        for name in $names; do docker rm -f "$name" >/dev/null 2>&1 || true; done
+        if ! left=$(docker ps -a --filter "name=elyterminal-linux-$LINUX_LOCK" --format '{{.Names}}'); then
+            echo "linux-packaging: docker ps failed, so $linux_lock stays; its containers may still run: $(echo "$names" | tr '\n' ' ')" >&2
+            exit 1
+        fi
+        if [ -n "$left" ]; then
+            echo "linux-packaging: $linux_lock stays; these containers still exist: $(echo "$left" | tr '\n' ' ')" >&2
+            exit 1
+        fi
+    fi
+    rm -rf "$linux_lock"
 }
 
 linux_require() {
@@ -41,12 +73,12 @@ linux_version() {
 }
 
 linux_init() {
+    linux_lock
     if [ -z "${LINUX_BINARY:-}" ]; then
         if [ -n "${1:-}" ] && [ "$(uname -m)" != "$1" ]; then
             echo "linux-packaging: this format supports $1 only; use linux-tar.sh for ARM64" >&2
             exit 1
         fi
-        linux_lock
         scripts/linux-build.sh
         linux_run \
             -e LINUX_BINARY=/src/target/release/elyterminal \
@@ -80,7 +112,7 @@ linux_init() {
     }
     id=com.zacharyzhang.elyterminal
     work=$(mktemp -d)
-    trap 'rm -rf "$work"' EXIT
+    trap linux_exit EXIT
     trap 'exit 1' HUP INT TERM
     echo "linux-packaging: $version $arch, glibc $glibc or later"
 }
