@@ -1,0 +1,116 @@
+#!/bin/sh
+# The one gate; `./verify run [BINARY]` runs the real run alone, on the release build by default.
+set -euf
+cd "$(dirname "$0")"
+
+built=target/release/elyterminal
+[ ! -f "$built.exe" ] || built=$built.exe
+
+fail() {
+  echo "verify: $*" >&2
+  exit 1
+}
+
+stage() {
+  echo "== $1"
+}
+
+# The app's config folder under a home, as `dirs` names it.
+config_in() {
+  case $(uname -s) in
+  MINGW* | MSYS* | CYGWIN*) echo "$1/AppData/Roaming/ELYTerminal" ;;
+  Darwin) echo "$1/Library/Application Support/ELYTerminal" ;;
+  *) echo "$1/.config/ELYTerminal" ;;
+  esac
+}
+
+# Runs ELYTerminal's own `ctl` against the run's copy.
+ctl() {
+  "$bin" ctl "$@"
+}
+
+# Stops the app and removes its data folder, on any exit.
+clean_run() {
+  status=$?
+  trap - EXIT
+  if [ -n "$app" ] && kill -0 "$app" 2>/dev/null; then
+    kill "$app" || status=1
+    wait "$app" || true
+    echo "verify: the app ($app) stopped"
+  fi
+  rm -rf "$home" || status=1
+  exit "$status"
+}
+
+# Waits up to $1 seconds until `$2...` succeeds, failing at once if the app left.
+until_true() {
+  within=$1 deadline=$(($(date +%s) + $1))
+  shift
+  until "$@"; do
+    kill -0 "$app" 2>/dev/null || fail "the app exited; its log:$(echo && cat "$log")"
+    ! grep -q 'ERROR elyterminal::app::refused' "$log" || fail "the app refused to start:$(echo && cat "$log")"
+    [ "$(date +%s)" -lt "$deadline" ] || fail "no answer in $within seconds; the app's log:$(echo && cat "$log")"
+    sleep 0.2
+  done
+}
+
+marked() {
+  ctl read "$pid" | tr -d '\r' | sed 's/[[:space:]]*$//' | grep -qx "$marker"
+}
+
+real_run() {
+  bin=$1
+  [ -f "$bin" ] || fail "no binary at $bin"
+  mkdir -p target
+  app=
+  home=$(mktemp -d "$PWD/target/verify-run.XXXXXX")
+  trap clean_run EXIT
+  trap 'exit 1' HUP INT TERM
+  log=$home/log
+  config=$(config_in "$home")
+  mkdir -p "$config"
+  printf '{ "control": true, "restore_sessions": false, "check_updates": false }\n' >"$config/settings.json"
+  HOME=$home USERPROFILE=$home APPDATA=$home/AppData/Roaming LOCALAPPDATA=$home/AppData/Local
+  export HOME USERPROFILE APPDATA LOCALAPPDATA
+  unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
+  RUST_LOG=elyterminal=info "$bin" "$home" >"$log" 2>&1 &
+  app=$!
+  echo "verify: started $bin ($app) with its data in $home"
+  until_true 60 grep -q 'app: main window open at' "$log"
+  echo "verify: a window opened: $(grep -o 'app: main window open at.*' "$log")"
+  until_true 30 test -s "$config/control"
+  sessions=$(ctl sessions)
+  pid=$(printf '%s\n' "$sessions" | awk -F'\t' '$2 == "*" { print $1 }')
+  [ -n "$pid" ] || fail "no session is shown: $sessions"
+  grep -q "pty $pid: started" "$log" || fail "the log names no shell $pid:$(echo && cat "$log")"
+  echo "verify: a shell spawned, pid $pid"
+  marker=verify-$$-$(date +%s)
+  ctl send "$pid" "echo $marker"
+  until_true 30 marked
+  echo "verify: the marker $marker came back from the PTY"
+}
+
+if [ "${1-}" = run ]; then
+  stage "real run"
+  (real_run "${2:-$built}")
+  exit
+fi
+[ $# -eq 0 ] || fail "usage: ./verify [run [BINARY]]"
+
+stage cargo
+version=$(cargo --version)
+echo "$version"
+case $version in *huacnlee*) ;; *) fail "cargo is not huacnlee's: https://huacnlee.github.io/cargo/" ;; esac
+stage fmt
+cargo fmt --check
+stage clippy
+cargo clippy --all-targets -- -D warnings
+stage tests
+cargo test --quiet
+stage lint
+sh scripts/lint.sh
+stage build
+cargo build --release
+stage "real run"
+(real_run "$built")
+echo "verify: every stage passed"
