@@ -32,14 +32,13 @@ commit=$(git rev-parse --verify "${2:-HEAD}^{commit}") || fail "${2:-HEAD} names
 
 local_tmp=
 ref=
-pipe=
+signals=0
 cancelled=
 # Every step runs whatever the others did; each failure is named, a non-zero code stays, a pass becomes 3.
 finish() {
   code=$?
   trap - EXIT
   set +e
-  exec 3>&-
   failed=
   if [ -n "$ref" ] && ! git update-ref -d "$ref"; then
     echo "remote-check: the ref $ref stays, its removal failed" >&2
@@ -54,16 +53,14 @@ finish() {
 }
 trap finish EXIT
 
-# The first signal closes the remote's input, which stops the run there; a second leaves at once.
-cancel() {
-  [ -z "$cancelled" ] && [ -n "$pipe" ] || exit "$1"
+# A signal only counts; the poll loop answers it.
+signal() {
+  signals=$((signals + 1))
   cancelled=$1
-  echo "remote-check: cancelled; closing $host's input, which stops the run there" >&2
-  exec 3>&-
 }
-trap 'cancel 129' HUP
-trap 'cancel 130' INT
-trap 'cancel 143' TERM
+trap 'signal 129' HUP
+trap 'signal 130' INT
+trap 'signal 143' TERM
 trap '' PIPE
 
 local_tmp=$(mktemp -d)
@@ -72,26 +69,21 @@ askpass=$(mktemp "$local_tmp/askpass.XXXXXX")
 printf '%s\n' '#!/bin/sh' 'sed -n "s/^ELY_SSH_PASSWORD=//p" "$REMOTE_CHECK_ENV" | tr -d "\r"' >"$askpass"
 chmod 700 "$askpass"
 
-# A connection silent for 60 seconds, four unanswered keepalives 15 seconds apart, ends with exit 255.
-# With replace=exec, ssh takes the shell's place.
+# ssh in place of this shell; a connection silent for 60 seconds, four keepalives 15 seconds apart, ends with exit 255.
 remote() {
-  REMOTE_CHECK_ENV=$env_file SSH_ASKPASS=$askpass SSH_ASKPASS_REQUIRE=force ${replace-} ssh \
+  REMOTE_CHECK_ENV=$env_file SSH_ASKPASS=$askpass SSH_ASKPASS_REQUIRE=force exec ssh \
     -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 \
     -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
     -p "$port" "$user@$host" "$@"
 }
 
 echo "remote-check: $1 is $user@$host port $port; rev $commit"
-reached=0
-remote true </dev/null || reached=$?
-[ "$reached" -eq 0 ] || fail "$1 is unreachable at $host port $port, or refused the login (ssh exit $reached)"
-
 ref=refs/remote-check/$$
 git update-ref "$ref" "$commit"
 git bundle create -q "$local_tmp/rev.bundle" "$ref"
 length=$(wc -c <"$local_tmp/rev.bundle" | tr -d ' ')
 
-# Remote: a clone under /var/tmp, ended by verify, its input's close, a signal, its clock or its deadline, each held from its first line; its stdout is the receipt alone.
+# Remote: a clone under /var/tmp, ended by verify, its input's close, a signal, its clock or its deadline, each held from its first line; its stdout is a ready line and the receipt.
 script='set -u
 deadline=3600
 signalled=
@@ -99,6 +91,8 @@ trap "signalled=HUP" HUP
 trap "signalled=INT" INT
 trap "signalled=TERM" TERM
 trap "" PIPE
+# The first line on stdout; the receipt is the only other.
+echo "remote-check: ready"
 # The clock in whole seconds, as $t; a clock that fails is named.
 clock() {
   t=$(date +%s) || {
@@ -272,12 +266,13 @@ else
   echo "remote-check: the clone $folder stays, its removal failed" >&2
 fi
 [ "$left$clone" = noneremoved ] || [ "$code" -ne 0 ] || code=3
-# The one line on stdout.
+# The last line on stdout.
 echo "remote-check: receipt $token code=$code ended=$ended left=$left clone=$clone"
 exit "$code"'
 # The remote script's own bound, for the messages here.
 deadline=$(printf '%s\n' "$script" | sed -n 's/^deadline=//p')
 [ -n "$deadline" ] || fail "the remote script names no deadline"
+
 
 quote() {
   printf '%s' "$1" | sed "s/'/'\\\\''/g"
@@ -287,53 +282,152 @@ local_clock() {
   now=$(date +%s) || fail "the local clock failed: date exited $?"
   case $now in '' | *[!0-9]*) fail "the local clock gave \"$now\", no seconds" ;; esac
 }
+
+# Ends background job $1, named $2: TERM, up to 5 polls, KILL, up to 5 polls, then its status in $status; 1 if it outlives KILL, unwaited.
+end_job() {
+  status=
+  if kill -0 "$1" 2>/dev/null; then
+    kill -TERM "$1" 2>/dev/null || echo "remote-check: $2 ($1) took no TERM; it may have ended" >&2
+    polls=5
+    while [ "$polls" -gt 0 ] && kill -0 "$1" 2>/dev/null; do
+      sleep 1
+      polls=$((polls - 1))
+    done
+  fi
+  if kill -0 "$1" 2>/dev/null; then
+    echo "remote-check: $2 ($1) still runs 5 seconds after TERM; KILL" >&2
+    kill -KILL "$1" 2>/dev/null || echo "remote-check: $2 ($1) took no KILL; it may have ended" >&2
+    polls=5
+    while [ "$polls" -gt 0 ] && kill -0 "$1" 2>/dev/null; do
+      sleep 1
+      polls=$((polls - 1))
+    done
+  fi
+  if kill -0 "$1" 2>/dev/null; then
+    echo "remote-check: $2 ($1) still runs 5 seconds after KILL; left unwaited" >&2
+    return 1
+  fi
+  status=0
+  wait "$1" || status=$?
+}
+
+ready="remote-check: ready"
+# Whether the remote said it runs: its stdout's first line.
+is_ready() {
+  [ "$(head -n 1 "$local_tmp/receipt" 2>/dev/null)" = "$ready" ]
+}
+
+# Feeds the remote's input once it runs, marks it sent, then holds it open until stopped or this script is gone.
+feed() {
+  writer=
+  trap 'if [ -n "$writer" ]; then kill "$writer" 2>/dev/null; fi; exit 143' TERM
+  exec 3>"$local_tmp/input"
+  until is_ready; do
+    kill -0 "$$" 2>/dev/null || exit 0
+    sleep 1
+  done
+  printf '%s\n' "$token" "$commit" "$length" >"$local_tmp/header"
+  cat "$local_tmp/header" "$local_tmp/rev.bundle" >&3 &
+  writer=$!
+  wait "$writer" || exit 1
+  writer=
+  : >"$local_tmp/sent"
+  while kill -0 "$$" 2>/dev/null; do sleep 1; done
+}
+
+[ -z "$cancelled" ] || exit "$cancelled"
 local_clock
 started=$now
 token=$$-$now
 mkfifo "$local_tmp/input"
+: >"$local_tmp/receipt"
 # The remote's stdout goes to the receipt file; what it says on stderr shows here.
-(replace=exec remote "sh -c '$(quote "$script")' sh") <"$local_tmp/input" 2>&1 >"$local_tmp/receipt" &
-pipe=$!
-# The input stays open after the bundle; its close, this script's end, stops the run there.
-exec 3>"$local_tmp/input"
-{ printf '%s\n' "$token" "$commit" "$length" && cat "$local_tmp/rev.bundle"; } >&3 ||
-  echo "remote-check: the bundle did not reach $1 whole" >&2
+(remote "sh -c '$(quote "$script")' sh") <"$local_tmp/input" 2>&1 >"$local_tmp/receipt" &
+ssh_job=$!
+feed </dev/null &
+feeder=$!
+
 form="remote-check: receipt $token code=[0-9][0-9]* ended=[A-Za-z-][A-Za-z-]* left=[0-9a-z,-][0-9a-z,-]* clone=[a-z][a-z]*"
-# Once the receipt is in, the input closes; 10 seconds on, or 2 minutes past the deadline, the connection is closed here.
-seen=
-while kill -0 "$pipe" 2>/dev/null; do
+receipt_in() {
+  [ "$(grep -c '' "$local_tmp/receipt" 2>/dev/null)" = 2 ] && is_ready && tail -n 1 "$local_tmp/receipt" | grep -qx "$form"
+}
+stuck=
+feeding=yes
+# Stops the feeder once, which closes the remote's input.
+stop_feeding() {
+  [ -n "$feeding" ] || return 0
+  feeding=
+  end_job "$feeder" "the feeder" || stuck=yes
+}
+end_ssh() {
+  end_job "$ssh_job" ssh || stuck=yes
+  ssh_code=${status-}
+}
+cancel_seen= seen= ssh_code=
+# One poll a second, every condition in this order, each with one action.
+while :; do
   local_clock
-  if [ -z "$seen" ] && grep -qx "$form" "$local_tmp/receipt"; then
-    exec 3>&-
+  if [ "$signals" -ge 2 ]; then
+    echo "remote-check: a second signal; leaving" >&2
+    stop_feeding
+    end_ssh
+    break
+  fi
+  if [ -n "$cancelled" ] && [ -z "$cancel_seen" ]; then
+    cancel_seen=$now
+    if [ -e "$local_tmp/sent" ]; then
+      echo "remote-check: cancelled; closing $host's input, which stops the run there" >&2
+      stop_feeding
+    else
+      echo "remote-check: cancelled before $1 had the whole bundle, so before its work; closing the connection" >&2
+      stop_feeding
+      end_ssh
+      break
+    fi
+  fi
+  if [ -n "$cancel_seen" ] && [ "$now" -ge $((cancel_seen + 30)) ]; then
+    echo "remote-check: no receipt from $1 30 seconds after the cancel; closing the connection" >&2
+    end_ssh
+    break
+  fi
+  if [ -z "$seen" ] && receipt_in; then
     seen=$now
+    stop_feeding
   fi
   if [ -n "$seen" ] && [ "$now" -ge $((seen + 10)) ]; then
     echo "remote-check: $1's connection stays open 10 seconds after its receipt, held by what the run left; closing it" >&2
-    kill "$pipe"
+    end_ssh
     break
   fi
   if [ "$now" -ge $((started + deadline + 120)) ]; then
     echo "remote-check: no end from $1 2 minutes past its deadline of $deadline seconds; closing the connection" >&2
-    kill "$pipe"
+    stop_feeding
+    end_ssh
     break
   fi
-  sleep 1 3>&-
+  if [ -n "$feeding" ] && ! kill -0 "$feeder" 2>/dev/null; then
+    stop_feeding
+    [ "${status:-none}" = 0 ] || echo "remote-check: the bundle did not reach $1 whole (the feeder exited $status)" >&2
+  fi
+  if ! kill -0 "$ssh_job" 2>/dev/null; then
+    end_ssh
+    break
+  fi
+  sleep 1
 done
-exec 3>&-
-ssh_code=0
-wait "$pipe" || ssh_code=$?
+stop_feeding
 
-# The receipt is the remote's whole stdout: one line of its form with this run's token.
-lines=$(grep -c '' "$local_tmp/receipt") || [ "$lines" = 0 ] || fail "the receipt file from $1 could not be read"
+# The remote's whole stdout: the ready line, then one receipt of its form with this run's token.
 receipt=
-if [ "$lines" = 1 ] && grep -qx "$form" "$local_tmp/receipt"; then
-  receipt=$(cat "$local_tmp/receipt")
+if receipt_in; then
+  receipt=$(tail -n 1 "$local_tmp/receipt")
   echo "$receipt"
-elif [ "$lines" != 0 ]; then
-  echo "remote-check: $1's stdout held $lines lines, not one receipt of this run ($token):" >&2
+elif [ -s "$local_tmp/receipt" ] && [ "$(cat "$local_tmp/receipt")" != "$ready" ]; then
+  echo "remote-check: $1's stdout held no ready line and one receipt of this run ($token):" >&2
   cat "$local_tmp/receipt" >&2
 fi
 left="a run left on $1 stops itself when its input closes, or at its deadline of $deadline seconds"
+[ -z "$stuck" ] || left="$left; a local job outlived KILL, named above"
 if [ -n "$cancelled" ]; then
   case $receipt in
   '') echo "remote-check: no word from $1 that the run stopped; $left" >&2 ;;
@@ -342,9 +436,16 @@ if [ -n "$cancelled" ]; then
   esac
   exit "$cancelled"
 fi
-[ -n "$receipt" ] || fail "no result from $1 at $host port $port (ssh exit $ssh_code); $left"
+if [ -z "$receipt" ]; then
+  is_ready || fail "$1 at $host port $port was not reached, or refused the login (ssh exit ${ssh_code:-unknown}); $left"
+  fail "no result from $1 at $host port $port (ssh exit ${ssh_code:-unknown}); $left"
+fi
 code=${receipt#"remote-check: receipt $token code="}
 code=${code%% *}
 case $code in '' | *[!0-9]*) fail "the receipt from $1 holds no code: $receipt" ;; esac
 echo "remote-check: $1 exited $code"
+[ -z "$stuck" ] || [ "$code" -ne 0 ] || {
+  echo "remote-check: a local job outlived KILL, named above" >&2
+  exit 3
+}
 exit "$code"
