@@ -5,8 +5,8 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize, IconSize, Radius},
 };
 use gpui::{
-    ClickEvent, Context, EntityId, IntoElement, MouseButton, Role, ScrollHandle, Window, div,
-    prelude::*,
+    ClickEvent, Context, EntityId, IntoElement, MouseButton, Pixels, Role, ScrollHandle, Window,
+    div, prelude::*,
 };
 
 use super::Workspace;
@@ -43,6 +43,24 @@ pub fn reveal(wanted: Option<usize>, count: usize, whole: Range<usize>) -> Optio
     wanted.filter(|&index| index < count && !whole.contains(&index))
 }
 
+/// What the strip last scrolled for: the item holding the keys and the session shown, each with its place, and the window's height.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Seen {
+    pub focused: Option<(EntityId, usize)>,
+    pub shown: Option<(EntityId, usize)>,
+    pub height: Pixels,
+}
+
+/// The item to bring into view as `now` follows `last`: the one holding the keys once it, its place or the view changes, else the shown one once it, its place or the view changes.
+pub fn wanted(last: &Seen, now: &Seen) -> Option<usize> {
+    let resized = last.height != now.height;
+    match now.focused {
+        Some((_, index)) if resized || last.focused != now.focused => Some(index),
+        _ if resized || last.shown != now.shown => now.shown.map(|(_, index)| index),
+        _ => None,
+    }
+}
+
 /// The items standing whole in the strip's view, as the last frame laid them out.
 fn whole(scroll: &ScrollHandle) -> Range<usize> {
     let view = scroll.bounds();
@@ -65,7 +83,7 @@ fn whole(scroll: &ScrollHandle) -> Range<usize> {
 }
 
 impl Workspace {
-    /// Scrolls the strip to the item that took the keys, else to the shown session's once it changes.
+    /// Brings into view the item holding the keys, else the shown session's, as `wanted` says.
     pub(super) fn reveal_in_strip(&mut self, window: &Window, cx: &mut Context<Self>) {
         let ids: Vec<EntityId> = self.sessions.iter().map(|session| session.id).collect();
         self.strip_focus.retain(|id, _| ids.contains(id));
@@ -77,22 +95,17 @@ impl Workspace {
         let focused = ids
             .iter()
             .position(|id| self.strip_focus[id].is_focused(window));
-        let seen = (
-            focused.map(|index| ids[index]),
-            ids.get(self.active).copied(),
-        );
-        let wanted = if seen.0.is_some() && seen.0 != self.strip_seen.0 {
-            focused
-        } else if seen.1 != self.strip_seen.1 {
-            Some(self.active)
-        } else {
-            None
+        let now = Seen {
+            focused: focused.map(|index| (ids[index], index)),
+            shown: ids.get(self.active).map(|id| (*id, self.active)),
+            height: window.viewport_size().height,
         };
-        self.strip_seen = seen;
-        if let Some(index) = reveal(wanted, ids.len(), whole(&self.strip_scroll)) {
-            log::debug!("app: the strip scrolls to session {}", index + 1);
+        // gpui scrolls only as far as the item needs, on this frame's layout.
+        if let Some(index) = wanted(&self.strip_seen, &now) {
+            log::debug!("app: the strip brings session {} into view", index + 1);
             self.strip_scroll.scroll_to_item(index);
         }
+        self.strip_seen = now;
     }
 
     /// Each session's mark and bell, else a terminal, in the list's order, the shown one selected, its name on hover; a click or Enter shows it.
@@ -200,6 +213,63 @@ mod tests {
         assert_eq!(reveal(Some(2), 10, 0..0), Some(2), "nothing laid out yet");
         assert_eq!(reveal(None, 10, 0..5), None);
         assert_eq!(reveal(Some(10), 10, 0..5), None, "past the last");
+    }
+
+    #[test]
+    fn a_smaller_view_reveals_the_item_holding_the_keys() {
+        let [a, b] = [1u64, 2].map(EntityId::from);
+        let tall = Seen {
+            focused: Some((b, 14)),
+            shown: Some((a, 0)),
+            height: gpui::px(760.),
+        };
+        let short = Seen {
+            height: gpui::px(400.),
+            ..tall
+        };
+        assert_eq!(
+            wanted(&tall, &short),
+            Some(14),
+            "the view shrank under the keys"
+        );
+        assert_eq!(
+            wanted(&tall, &tall),
+            None,
+            "nothing changed, a wheel scroll stays"
+        );
+        let unfocused = Seen {
+            focused: None,
+            ..short
+        };
+        let resized = Seen {
+            height: gpui::px(500.),
+            ..unfocused
+        };
+        assert_eq!(
+            wanted(&unfocused, &resized),
+            Some(0),
+            "without keys, the shown one"
+        );
+        let moved = Seen {
+            focused: Some((b, 13)),
+            ..tall
+        };
+        assert_eq!(wanted(&tall, &moved), Some(13), "a session above it left");
+        assert_eq!(
+            wanted(&Seen::default(), &unfocused),
+            Some(0),
+            "the strip appears"
+        );
+        let shown = Seen {
+            shown: Some((b, 14)),
+            focused: None,
+            ..tall
+        };
+        assert_eq!(
+            wanted(&unfocused, &shown),
+            Some(14),
+            "another session shown"
+        );
     }
 
     #[test]
