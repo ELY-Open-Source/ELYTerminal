@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "gpui::rgb", reason = "colors come from Ely's theme, set in src/themes" },
+    { path = "gpui::rgba", reason = "colors come from Ely's theme, set in src/themes" },
+    { path = "gpui::hsla", reason = "colors come from Ely's theme, set in src/themes" },
+]

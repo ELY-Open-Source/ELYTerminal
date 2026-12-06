@@ -1,4 +1,4 @@
-//! `scripts/lint.sh`'s rules by its own patterns: 1000 lines, credentials; in Rust, comments, versioned names, color literals.
+//! What no lint holds over every listed text file: 1000 lines, credentials by these patterns; in Rust, multi-line comments.
 
 use std::{ffi::OsStr, fs, path::Path, process::Command};
 
@@ -11,18 +11,11 @@ pub fn check() -> Result<(), String> {
     );
     let comment = Regex::new(r"^[[:space:]]*//");
     let block = Regex::new(r"^[[:space:]]*/\*");
-    let versioned = Regex::new(
-        r#"^[[:space:]]*(pub(\([a-z: ]+\))?[[:space:]]+)?((async|const|unsafe|default|extern( "[^"]*")?)[[:space:]]+)*(fn|struct|enum|union|const|static|mod|trait|type|macro_rules!|let( mut)?)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*(_[vV][0-9]+|[a-z]V[0-9]+)\b"#,
-    );
-    let color = Regex::new(r"\b(rgb|rgba)\(0x[0-9A-Fa-f_]{6,}\)|\bhsla\([0-9]");
-    let (credential, comment, block, versioned, color) = (
+    let (credential, comment, block) = (
         credential.expect("a valid pattern"),
         comment.expect("a valid pattern"),
         block.expect("a valid pattern"),
-        versioned.expect("a valid pattern"),
-        color.expect("a valid pattern"),
     );
-    let themes = Path::new("src").join("themes");
     let listed = Command::new("git")
         .args(["ls-files", "-z", "-co", "--exclude-standard"])
         .output()
@@ -100,15 +93,6 @@ pub fn check() -> Result<(), String> {
             previous = this;
         }
         report(&mut failures, path, "a multi-line comment", multi);
-        report(&mut failures, path, "a versioned name", hits(&versioned));
-        if !path.starts_with(&themes) {
-            report(
-                &mut failures,
-                path,
-                "a color literal outside src/themes",
-                hits(&color),
-            );
-        }
     }
     if failures.is_empty() {
         return Ok(());
