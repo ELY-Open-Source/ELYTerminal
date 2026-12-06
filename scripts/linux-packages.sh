@@ -7,9 +7,10 @@ case $(uname -m) in
     x86_64) ;;
     *) echo "linux-packages: DEB, RPM and AppImage require x86_64; use linux-tar.sh for ARM64" >&2; exit 1 ;;
 esac
+linux_lock
 scripts/linux-build.sh
 linux_run -i \
-    -e LINUX_BINARY=/src/target/release/elyterminal elyterminal-release sh -eu <<'EOF'
+    -e LINUX_BINARY=/src/target/release/elyterminal "$(cat "$linux_lock/image")" sh -eu <<'EOF'
 scripts/linux-tar.sh
 scripts/linux-deb.sh
 scripts/linux-appimage.sh
