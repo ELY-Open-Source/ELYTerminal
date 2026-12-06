@@ -13,8 +13,8 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize, IconSize},
 };
 use gpui::{
-    AnyElement, App, Entity, EntityId, IntoElement, MouseButton, SharedString, Subscription, div,
-    prelude::*, rems,
+    AnyElement, App, Div, Entity, EntityId, IntoElement, MouseButton, SharedString, Subscription,
+    div, prelude::*, rems,
 };
 
 use crate::{
@@ -164,21 +164,9 @@ pub fn row(
         Some((input, _)) => item.editor(editor(workspace, session, input)),
         None => item,
     };
-    let mark = mark(session, now, cx);
-    let bell = session
-        .bell
-        .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
-    let item = if mark.is_none() && bell.is_none() {
-        item
-    } else {
-        item.leading(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .children(mark)
-                .children(bell),
-        )
+    let item = match signs(session, now, true, cx) {
+        Some(signs) => item.leading(signs),
+        None => item,
     };
     let settings = SettingsStore::get(cx);
     let offered = menu::row(workspace, (session.id, session.group), groups, cx);
@@ -238,8 +226,24 @@ pub fn look(record: Option<&Record>, failed: bool) -> Option<Look> {
     )
 }
 
-/// The session's mark: its look's dots in its state's color; hover lists the records.
-fn mark(session: &Session, now: Instant, cx: &App) -> Option<AnyElement> {
+/// The session's mark and a bell while one rang unseen, as its row leads with them; none while neither shows.
+pub fn signs(session: &Session, now: Instant, records: bool, cx: &App) -> Option<Div> {
+    let mark = mark(session, now, records, cx);
+    let bell = session
+        .bell
+        .then(|| Icon::new(IconName::Bell).color(cx.theme().colors.warning));
+    (mark.is_some() || bell.is_some()).then(|| {
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .children(mark)
+            .children(bell)
+    })
+}
+
+/// The session's mark: its look's dots in its state's color; with `records`, hover lists them.
+fn mark(session: &Session, now: Instant, records: bool, cx: &App) -> Option<AnyElement> {
     let (look, since) = session.look?;
     let theme = cx.theme();
     let colors = &theme.colors;
@@ -277,7 +281,7 @@ fn mark(session: &Session, now: Instant, cx: &App) -> Option<AnyElement> {
             .flex()
             .items_center()
             .justify_center()
-            .hoverable_tooltip(tip)
+            .when(records, |mark| mark.hoverable_tooltip(tip))
             .child(orb::lattice(look, color, now, since))
             .into_any_element(),
     )

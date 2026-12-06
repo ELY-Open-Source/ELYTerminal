@@ -184,6 +184,12 @@ impl SettingsWindow {
             settings.middle_close,
             |settings, on| settings.middle_close = on,
         );
+        let strip = switch(
+            &this,
+            "session_strip",
+            settings.session_strip,
+            |settings, on| settings.session_strip = on,
+        );
         let section = section
             .row(SettingsRow::new(word("et.terminal.copy_on_select")).control(copy))
             .row(
@@ -205,6 +211,11 @@ impl SettingsWindow {
                 SettingsRow::new(word("et.terminal.middle_close"))
                     .description(word("et.terminal.middle_close_hint"))
                     .control(middle),
+            )
+            .row(
+                SettingsRow::new(word("et.terminal.session_strip"))
+                    .description(word("et.terminal.session_strip_hint"))
+                    .control(strip),
             )
             .row(
                 SettingsRow::new(word("et.terminal.ely_low"))
