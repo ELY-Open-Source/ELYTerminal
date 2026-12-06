@@ -21,3 +21,4 @@ linux_run \
     elyterminal-release cargo build --release --locked
 [ -f "$output" ] || { echo "linux-build: the build left no binary at $output" >&2; exit 1; }
 install -m755 "$output" target/release/elyterminal
+echo "linux-build: $output, sha256 $(sha256sum < "$output" | cut -d' ' -f1), copied to target/release/elyterminal"
