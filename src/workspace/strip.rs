@@ -6,7 +6,7 @@ use ely_gpui_component::{
 };
 use gpui::{
     ClickEvent, Context, EntityId, IntoElement, MouseButton, Pixels, Role, ScrollHandle, Window,
-    div, prelude::*,
+    canvas, div, prelude::*,
 };
 
 use super::Workspace;
@@ -43,17 +43,17 @@ pub fn reveal(wanted: Option<usize>, count: usize, whole: Range<usize>) -> Optio
     wanted.filter(|&index| index < count && !whole.contains(&index))
 }
 
-/// What the strip last scrolled for: the item holding the keys and the session shown, each with its place, and the window's height.
+/// What the strip last scrolled for: the item holding the keys and the session shown, each with its place, and the strip's own height as laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Seen {
     pub focused: Option<(EntityId, usize)>,
     pub shown: Option<(EntityId, usize)>,
-    pub height: Pixels,
+    pub view: Pixels,
 }
 
 /// The item to bring into view as `now` follows `last`: the one holding the keys once it, its place or the view changes, else the shown one once it, its place or the view changes.
 pub fn wanted(last: &Seen, now: &Seen) -> Option<usize> {
-    let resized = last.height != now.height;
+    let resized = last.view != now.view;
     match now.focused {
         Some((_, index)) if resized || last.focused != now.focused => Some(index),
         _ if resized || last.shown != now.shown => now.shown.map(|(_, index)| index),
@@ -83,8 +83,13 @@ fn whole(scroll: &ScrollHandle) -> Range<usize> {
 }
 
 impl Workspace {
-    /// Brings into view the item holding the keys, else the shown session's, as `wanted` says.
-    pub(super) fn reveal_in_strip(&mut self, window: &Window, cx: &mut Context<Self>) {
+    /// Each session's mark and bell, else a terminal, in the list's order, the shown one selected, its name on hover; a click or Enter shows it.
+    pub(super) fn strip(
+        &mut self,
+        now: Instant,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let ids: Vec<EntityId> = self.sessions.iter().map(|session| session.id).collect();
         self.strip_focus.retain(|id, _| ids.contains(id));
         for id in &ids {
@@ -94,22 +99,28 @@ impl Workspace {
         }
         let focused = ids
             .iter()
-            .position(|id| self.strip_focus[id].is_focused(window));
-        let now = Seen {
-            focused: focused.map(|index| (ids[index], index)),
-            shown: ids.get(self.active).map(|id| (*id, self.active)),
-            height: window.viewport_size().height,
-        };
-        // gpui scrolls only as far as the item needs, on this frame's layout.
-        if let Some(index) = wanted(&self.strip_seen, &now) {
-            log::debug!("app: the strip brings session {} into view", index + 1);
-            self.strip_scroll.scroll_to_item(index);
-        }
-        self.strip_seen = now;
-    }
-
-    /// Each session's mark and bell, else a terminal, in the list's order, the shown one selected, its name on hover; a click or Enter shows it.
-    pub(super) fn strip(&self, now: Instant, cx: &Context<Self>) -> impl IntoElement + use<> {
+            .position(|id| self.strip_focus[id].is_focused(window))
+            .map(|index| (ids[index], index));
+        let shown = ids.get(self.active).map(|id| (*id, self.active));
+        let (seen, scroll) = (self.strip_seen.clone(), self.strip_scroll.clone());
+        // Laid out before the list, so the list scrolls on this frame's height.
+        let noting = canvas(
+            move |bounds, _, _| {
+                let now = Seen {
+                    focused,
+                    shown,
+                    view: bounds.size.height,
+                };
+                if let Some(index) = wanted(&seen.get(), &now) {
+                    log::debug!("app: the strip brings session {} into view", index + 1);
+                    scroll.scroll_to_item(index);
+                }
+                seen.set(now);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         let theme = cx.theme();
         let colors = &theme.colors;
         let side = theme.control_height(ControlSize::Lg);
@@ -173,10 +184,9 @@ impl Workspace {
                         .into_any_element(),
                 })
         });
-        div()
+        let list = div()
             .id("session-strip")
             .role(Role::List)
-            .flex_none()
             .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.strip_scroll)
@@ -185,7 +195,13 @@ impl Workspace {
             .items_center()
             .gap_0p5()
             .p_1()
-            .children(marks)
+            .children(marks);
+        div()
+            .relative()
+            .flex_none()
+            .h_full()
+            .child(noting)
+            .child(list)
     }
 }
 
@@ -221,10 +237,10 @@ mod tests {
         let tall = Seen {
             focused: Some((b, 14)),
             shown: Some((a, 0)),
-            height: gpui::px(760.),
+            view: gpui::px(760.),
         };
         let short = Seen {
-            height: gpui::px(400.),
+            view: gpui::px(400.),
             ..tall
         };
         assert_eq!(
@@ -237,12 +253,21 @@ mod tests {
             None,
             "nothing changed, a wheel scroll stays"
         );
+        let headed = Seen {
+            view: tall.view - gpui::px(32.),
+            ..tall
+        };
+        assert_eq!(
+            wanted(&tall, &headed),
+            Some(14),
+            "full screen left, the window's height held and the header took the strip's room"
+        );
         let unfocused = Seen {
             focused: None,
             ..short
         };
         let resized = Seen {
-            height: gpui::px(500.),
+            view: gpui::px(500.),
             ..unfocused
         };
         assert_eq!(

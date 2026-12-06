@@ -107,8 +107,8 @@ pub struct Workspace {
     /// The strip's scroll, and a focus handle for each session's item there.
     strip_scroll: gpui::ScrollHandle,
     strip_focus: std::collections::HashMap<gpui::EntityId, FocusHandle>,
-    /// What the strip last scrolled for; reset while it is hidden, so it scrolls again as it appears.
-    strip_seen: strip::Seen,
+    /// What the strip last scrolled for, noted as it is laid out; reset while it is hidden, so it scrolls again as it appears.
+    strip_seen: std::rc::Rc<std::cell::Cell<strip::Seen>>,
     /// A close that waits for the user's word, and the programs it would end.
     leaving: Option<(Leave, Vec<String>)>,
     /// The sessions' groups, in the order their rows show.
@@ -165,7 +165,7 @@ impl Workspace {
             foot_drawn: Default::default(),
             strip_scroll: gpui::ScrollHandle::new(),
             strip_focus: Default::default(),
-            strip_seen: strip::Seen::default(),
+            strip_seen: Default::default(),
             leaving: None,
             groups: Vec::new(),
             kept: restore::Kept::at_quit(cx),
@@ -382,12 +382,10 @@ impl Render for Workspace {
                 .child(panes::draw(&session.layout, session, &weak, window, cx))
         });
         let place = strip::chosen(settings.show_sessions, settings.session_strip);
-        if place == Left::Strip {
-            self.reveal_in_strip(window, cx);
-        } else {
-            self.strip_seen = strip::Seen::default();
+        if place != Left::Strip {
+            self.strip_seen.set(strip::Seen::default());
         }
-        let strip = (place == Left::Strip).then(|| self.strip(now, cx));
+        let strip = (place == Left::Strip).then(|| self.strip(now, window, cx));
         let mut terminal = ShellColumn::new("terminal")
             .title(self.title().to_string())
             .title_menu(rename::header(&cx.entity(), cx))
