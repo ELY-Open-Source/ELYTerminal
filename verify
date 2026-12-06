@@ -83,9 +83,9 @@ until_true() {
   done
 }
 
-# Rows joined, since a narrow grid wraps the output; the typed text never holds the marker.
+# `ctl read` joins a soft-wrapped line, so the marker is a whole line only where the shell printed it.
 marked() {
-  ctl read "$pid" | tr -d '\r\n' | grep -qF "$marker"
+  ctl read "$pid" | tr -d '\r' | sed 's/[[:space:]]*$//' | grep -qx "$marker"
 }
 
 real_run() {
