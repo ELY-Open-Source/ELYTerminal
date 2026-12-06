@@ -32,11 +32,36 @@ echo "package-managers: $out holds the cask and winget's manifests for $version"
 header="Authorization: Basic $(printf 'x-access-token:%s' "$(gh auth token)" | base64)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+tab=$(printf '\t')
+# Prints tree $1 with tree $3 at path $2, in the bare clone $work; sibling objects need not be fetched.
+put() {
+  name=${2%%/*}
+  rest=${2#"$name"}
+  rest=${rest#/}
+  inner=$3
+  if [ -n "$rest" ]; then
+    old=$(git -C "$work" ls-tree --format='%(objecttype) %(objectname)' "$1" "$name" | sed -n 's/^tree //p')
+    [ -n "$old" ] || old=$(git -C "$work" mktree </dev/null)
+    inner=$(put "$old" "$rest" "$3")
+  fi
+  {
+    git -C "$work" ls-tree "$1" | awk -F "$tab" -v n="$name" '$2 != n'
+    printf '040000 tree %s\t%s\n' "$inner" "$name"
+  } | git -C "$work" mktree --missing
+}
+# Prints the tree of this release's commit on $1: its manifests alone in a fresh version folder.
+release_tree() {
+  for file in "$out"/winget/*.yaml; do
+    blob=$(git -C "$work" hash-object -w --stdin --path="$place/$version/${file##*/}" <"$file")
+    printf '100644 blob %s\t%s\n' "$blob" "${file##*/}"
+  done >"$work/release-files"
+  put "$1^{tree}" "$place/$version" "$(git -C "$work" mktree <"$work/release-files")"
+}
 case "${1:-}" in
   "") exit 0 ;;
   --tap) ;;
   --winget)
-    # A pull request from the user's fork of microsoft/winget-pkgs; a rerun reuses its branch and pull request.
+    # A pull request from the user's fork of microsoft/winget-pkgs; a rerun reuses a branch only by its commit.
     login=$(gh api user --jq .login)
     branch=elyterminal-$version
     fork=https://github.com/$login/winget-pkgs.git
@@ -47,51 +72,49 @@ case "${1:-}" in
     else
       title="New package: ELYOpenSource.ELYTerminal version $version"
     fi
-    pr=$(gh pr list -R microsoft/winget-pkgs --head "$branch" --state all --json state,url,headRepositoryOwner \
-      --jq ".[] | select(.headRepositoryOwner.login == \"$login\") | .state + \" \" + .url")
+    pr=$(gh pr list -R microsoft/winget-pkgs --head "$branch" --state all --json state,url,headRefOid,headRepositoryOwner \
+      --jq ".[] | select(.headRepositoryOwner.login == \"$login\") | .state + \" \" + .url + \" \" + .headRefOid")
     [ "$(printf '%s\n' "$pr" | wc -l)" -le 1 ] || fail "several pull requests come from $login:$branch: $(echo $pr)"
-    case $pr in
-      "" | "OPEN "*) ;;
-      "MERGED "*) echo "package-managers: found the merged pull request ${pr#* }; nothing done"; exit 0 ;;
-      *) fail "the pull request from $login:$branch is $pr; nothing done" ;;
+    read -r state url head <<EOF
+$pr
+EOF
+    case ${state:-none} in
+      none | OPEN) ;;
+      MERGED) echo "package-managers: found the merged pull request $url; nothing done"; exit 0 ;;
+      *) fail "the pull request $url from $login:$branch is $state; nothing done" ;;
     esac
-    found=$(git -c http.extraHeader="$header" ls-remote --heads "$fork" "refs/heads/$branch")
-    [ -n "$found" ] || [ -z "$pr" ] || fail "the pull request ${pr#* } is open but $login/winget-pkgs holds no $branch"
-    if [ -n "$found" ]; then
-      want=$( (echo 1; for file in "$out"/winget/*.yaml; do echo "$place/$version/${file##*/}"; done) | LC_ALL=C sort)
-      have=$(gh api "repos/microsoft/winget-pkgs/compare/master...$login:$branch" \
-        --jq '.ahead_by, ([.files[].filename] | sort | .[])' | LC_ALL=C sort)
-      [ "$have" = "$want" ] ||
-        fail "$branch on $login/winget-pkgs is not one commit of this release's manifests: $(echo $have); nothing pushed"
-      git -c http.extraHeader="$header" clone -q --filter=blob:none --no-checkout --depth 1 -b "$branch" "$fork" "$work"
+    sha=$(git -c http.extraHeader="$header" ls-remote --heads "$fork" "refs/heads/$branch" | cut -f1)
+    [ -n "$sha" ] || [ -z "$pr" ] || fail "the pull request $url is open but $login/winget-pkgs holds no $branch"
+    [ -n "$sha" ] || gh repo sync "$login/winget-pkgs"
+    git -c http.extraHeader="$header" clone -q --bare --filter=blob:none --depth 1 --single-branch "$fork" "$work"
+    if [ -n "$sha" ]; then
+      git -C "$work" -c http.extraHeader="$header" fetch -q --depth 2 origin "$sha"
+      parents=$(git -C "$work" rev-list --parents -n 1 "$sha")
+      parent=${parents#"$sha "}
+      case $parent in "" | *" "* | "$parents") fail "$branch at $sha has no single parent; nothing pushed" ;; esac
+      status=$(gh api "repos/microsoft/winget-pkgs/compare/$parent...master" --jq .status)
+      case $status in
+        identical | ahead) ;;
+        *) fail "$parent, the parent of $branch at $sha, is not on microsoft/winget-pkgs master ($status); nothing pushed" ;;
+      esac
+      [ "$(git -C "$work" rev-parse "$sha^{tree}")" = "$(release_tree "$parent")" ] ||
+        fail "$branch on $login/winget-pkgs at $sha is not this release's manifests on $parent; nothing pushed"
+      echo "package-managers: found $branch on $login/winget-pkgs at $sha; nothing pushed"
     else
-      gh repo sync "$login/winget-pkgs"
-      git -c http.extraHeader="$header" clone -q --filter=blob:none --no-checkout --depth 1 "$fork" "$work"
-    fi
-    git -C "$work" sparse-checkout set --no-cone "$place/"
-    if [ -n "$found" ]; then
-      git -C "$work" checkout -q "$branch"
-    else
-      git -C "$work" checkout -q -b "$branch"
-    fi
-    mkdir -p "$work/$place/$version"
-    cp "$out"/winget/*.yaml "$work/$place/$version/"
-    git -C "$work" add "$place/$version"
-    if [ -n "$found" ]; then
-      git -C "$work" diff --cached --quiet ||
-        fail "$branch on $login/winget-pkgs differs from this release's manifests; nothing pushed"
-      echo "package-managers: found the branch $branch on $login/winget-pkgs; nothing pushed"
-    else
-      git -C "$work" commit -q -m "$title"
-      git -C "$work" -c http.extraHeader="$header" push -q origin "$branch"
-      echo "package-managers: pushed $branch to $login/winget-pkgs"
+      parent=$(git -C "$work" rev-parse HEAD)
+      sha=$(git -C "$work" commit-tree "$(release_tree "$parent")" -p "$parent" -m "$title")
+      git -C "$work" -c http.extraHeader="$header" push -q origin "$sha:refs/heads/$branch"
+      echo "package-managers: pushed $branch to $login/winget-pkgs at $sha"
     fi
     if [ -n "$pr" ]; then
-      echo "package-managers: found the pull request ${pr#* }; nothing opened"
+      echo "package-managers: found the pull request $url; nothing opened"
     else
-      gh pr create -R microsoft/winget-pkgs --head "$login:$branch" --title "$title" \
-        --body "ELYTerminal $version, a portable zip from https://github.com/$repo/releases/tag/v$version. Validated with \`winget validate\`."
+      url=$(gh pr create -R microsoft/winget-pkgs --head "$login:$branch" --title "$title" \
+        --body "ELYTerminal $version, a portable zip from https://github.com/$repo/releases/tag/v$version. Validated with \`winget validate\`.")
+      echo "package-managers: opened $url"
+      head=$(gh pr view "$url" -R microsoft/winget-pkgs --json headRefOid --jq .headRefOid)
     fi
+    [ "$head" = "$sha" ] || fail "the pull request $url holds $head, not the checked $sha"
     exit 0
     ;;
   *) echo "package-managers: use no option, --tap or --winget" >&2; exit 1 ;;

@@ -11,6 +11,9 @@ const SUM: &str = "ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01ab01a
 const PLACE: &str = "manifests/e/ELYOpenSource/ELYTerminal";
 const BRANCH: &str = "elyterminal-9.8.7";
 
+type Files = Vec<(String, String)>;
+type Branch<'a> = (&'a str, &'a [Files]);
+
 const GIT: &str = r#"#!/bin/sh
 printf 'git %s\n' "$*" >>"$STUB_LOG"
 for a do
@@ -22,7 +25,12 @@ for a do
   set -- "$@" "$a"
 done
 PATH=${PATH#*:}
-exec git "$@"
+case " $* " in *" ls-remote "*) moving=$STUB_MOVE_TO ;; *) moving= ;; esac
+git "$@" || exit
+if [ -n "$moving" ] && [ ! -e "$STUB_LOG.moved" ]; then
+  : >"$STUB_LOG.moved"
+  git -C "$STUB_REMOTES/winget-pkgs.git" update-ref refs/heads/elyterminal-9.8.7 "refs/heads/$moving"
+fi
 "#;
 
 const GH: &str = r#"#!/bin/sh
@@ -37,7 +45,15 @@ case "$1 $2" in
   "api repos/microsoft/winget-pkgs/compare/master...tester:"*)
     fork=$STUB_REMOTES/winget-pkgs.git
     git -C "$fork" rev-list --count "main..${2##*:}"
-    git -C "$fork" diff --name-only "main...${2##*:}" ;;
+    git -C "$fork" diff --name-only -M "main...${2##*:}" ;;
+  "api repos/microsoft/winget-pkgs/compare/"*"...master")
+    fork=$STUB_REMOTES/winget-pkgs.git
+    parent=${2##*/compare/}
+    parent=${parent%...master}
+    if [ "$(git -C "$fork" rev-parse main)" = "$parent" ]; then echo identical
+    elif git -C "$fork" merge-base --is-ancestor "$parent" main; then echo ahead
+    else echo diverged; fi ;;
+  "pr view") git -C "$STUB_REMOTES/winget-pkgs.git" rev-parse refs/heads/elyterminal-9.8.7 ;;
   "pr list") [ -z "$STUB_PRS" ] || printf '%s\n' "$STUB_PRS" ;;
   "pr create") echo https://github.com/microsoft/winget-pkgs/pull/1 ;;
   *) echo "gh stub: no answer for $*" >&2; exit 1 ;;
@@ -88,6 +104,7 @@ fn manifests() -> Vec<(String, String)> {
 struct Case {
     root: PathBuf,
     sync_fails: bool,
+    move_to: &'static str,
 }
 
 #[cfg(windows)]
@@ -172,6 +189,7 @@ impl Case {
         Case {
             root,
             sync_fails: false,
+            move_to: "",
         }
     }
 
@@ -189,44 +207,72 @@ impl Case {
         command
     }
 
-    fn git(&self, dir: &Path, args: &[&str]) {
-        let output = self
+    fn git(&self, dir: &Path, args: &[&str]) -> String {
+        self.git_in(dir, args, "")
+    }
+
+    fn git_in(&self, dir: &Path, args: &[&str], input: &str) -> String {
+        use std::io::Write;
+        let mut child = self
             .command("git")
             .arg("-C")
             .arg(dir)
             .args(args)
-            .output()
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
             .expect("git runs");
+        child
+            .stdin
+            .take()
+            .expect("its input")
+            .write_all(input.as_bytes())
+            .expect("git reads");
+        let output = child.wait_with_output().expect("git ends");
         assert!(
             output.status.success(),
             "git {args:?}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
-    fn write(&self, dir: &Path, files: &[(String, String)]) {
+    // Names starting `rm:` delete a path; `link:` makes a symlink through the index, so Windows needs none.
+    fn commit(&self, work: &Path, files: &[(String, String)], message: &str) {
+        let mut links = Vec::new();
         for (name, text) in files {
-            let path = dir.join(name);
-            fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
-            fs::write(path, text).expect("a fixture file");
+            if let Some(path) = name.strip_prefix("rm:") {
+                fs::remove_file(work.join(path)).expect("a fixture file to remove");
+            } else if let Some(path) = name.strip_prefix("link:") {
+                links.push((path, text));
+            } else {
+                let path = work.join(name);
+                fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+                fs::write(path, text).expect("a fixture file");
+            }
         }
+        self.git(work, &["add", "-A"]);
+        for (path, target) in links {
+            let blob = self.git_in(work, &["hash-object", "-w", "--stdin"], target);
+            let entry = format!("120000,{blob},{path}");
+            self.git(work, &["update-index", "--add", "--cacheinfo", &entry]);
+        }
+        self.git(work, &["commit", "-q", "-m", message]);
     }
 
-    fn remote(&self, name: &str, main: &[(String, String)], commits: &[Vec<(String, String)>]) {
+    fn remote(&self, name: &str, main: &[(String, String)], branches: &[Branch]) {
         let work = self.root.join("work").join(name);
         self.git(&self.root, &["init", "-q", "-b", "main", &slash(&work)]);
-        self.write(&work, &[("README.md".into(), "fixture\n".into())]);
-        self.write(&work, main);
-        self.git(&work, &["add", "-A"]);
-        self.git(&work, &["commit", "-q", "-m", "fixture"]);
-        if !commits.is_empty() {
-            self.git(&work, &["checkout", "-q", "-b", BRANCH]);
-            for files in commits {
-                self.write(&work, files);
-                self.git(&work, &["add", "-A"]);
-                self.git(&work, &["commit", "-q", "-m", "branch"]);
+        let mut first = vec![("README.md".to_string(), "fixture\n".to_string())];
+        first.extend_from_slice(main);
+        self.commit(&work, &first, "fixture");
+        for (branch, commits) in branches {
+            self.git(&work, &["checkout", "-q", "-b", branch, "main"]);
+            for files in commits.iter() {
+                self.commit(&work, files, "branch");
             }
-            self.git(&work, &["checkout", "-q", "main"]);
+            self.git(&work, &["checkout", "-q", "-f", "main"]);
         }
         let bare = self.root.join("remotes").join(format!("{name}.git"));
         self.git(
@@ -236,7 +282,24 @@ impl Case {
     }
 
     fn fork(&self, commits: &[Vec<(String, String)>]) {
-        self.remote("winget-pkgs", &[], commits);
+        let branches: &[Branch] = if commits.is_empty() {
+            &[]
+        } else {
+            &[(BRANCH, commits)]
+        };
+        self.remote("winget-pkgs", &[], branches);
+    }
+
+    fn sha(&self, branch: &str) -> String {
+        let bare = self.root.join("remotes/winget-pkgs.git");
+        self.git(&bare, &["rev-parse", &format!("refs/heads/{branch}")])
+    }
+
+    fn open(&self) -> String {
+        format!(
+            "OPEN https://github.com/microsoft/winget-pkgs/pull/7 {}",
+            self.sha(BRANCH)
+        )
     }
 
     fn run(&self, mode: &str, prs: &str) -> Run {
@@ -257,6 +320,7 @@ impl Case {
             .env("STUB_VERSION", VERSION)
             .env("STUB_PRS", prs)
             .env("STUB_SYNC_FAILS", if self.sync_fails { "1" } else { "" })
+            .env("STUB_MOVE_TO", self.move_to)
             .output()
             .unwrap_or_else(|e| panic!("{} runs scripts/package-managers.sh: {e}", sh.display()));
         let calls = fs::read_to_string(&log).unwrap_or_default();
@@ -335,15 +399,14 @@ fn winget_with_its_branch_and_no_pull_request_opens_one_and_pushes_nothing() {
     assert!(run.passed(), "{}", run.said());
     assert_eq!(run.pushes(), 0, "{}", run.said());
     assert_eq!(run.opened(), 1, "{}", run.said());
-    assert!(run.said().contains("found the branch"), "{}", run.said());
+    assert!(run.said().contains("nothing pushed"), "{}", run.said());
 }
 
 #[test]
 fn winget_with_its_branch_and_pull_request_does_nothing() {
     let case = Case::new("winget-both");
     case.fork(&[versioned(manifests())]);
-    let open = "OPEN https://github.com/microsoft/winget-pkgs/pull/7";
-    let run = case.run("--winget", open);
+    let run = case.run("--winget", &case.open());
     assert!(run.passed(), "{}", run.said());
     assert_eq!(run.pushes(), 0, "{}", run.said());
     assert_eq!(run.opened(), 0, "{}", run.said());
@@ -476,10 +539,7 @@ fn winget_with_its_branch_and_pull_request_on_a_diverged_fork_does_nothing() {
     let mut case = Case::new("winget-diverged-both");
     case.sync_fails = true;
     case.fork(&[versioned(manifests())]);
-    let run = case.run(
-        "--winget",
-        "OPEN https://github.com/microsoft/winget-pkgs/pull/7",
-    );
+    let run = case.run("--winget", &case.open());
     assert!(run.passed(), "{}", run.said());
     assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
 }
@@ -503,4 +563,61 @@ fn winget_stops_at_a_branch_with_an_unrelated_commit() {
     let run = case.run("--winget", "");
     assert!(!run.passed(), "{}", run.said());
     assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+const OLD: &str = "manifests/x/Old/1.0/Old.installer.yaml";
+
+fn renamed() -> Vec<(String, String)> {
+    let mut files = versioned(manifests());
+    files.push((format!("rm:{OLD}"), String::new()));
+    files
+}
+
+fn old_main() -> Vec<(String, String)> {
+    vec![(OLD.to_string(), manifests()[0].1.clone())]
+}
+
+#[test]
+fn winget_stops_at_a_branch_that_renames_a_file_into_a_manifest() {
+    let case = Case::new("winget-rename");
+    case.remote("winget-pkgs", &old_main(), &[(BRANCH, &[renamed()])]);
+    let run = case.run("--winget", "");
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+}
+
+#[test]
+fn winget_stops_when_its_branch_moves_after_it_was_read() {
+    let mut case = Case::new("winget-moved");
+    case.move_to = "moved";
+    let good = versioned(manifests());
+    case.remote(
+        "winget-pkgs",
+        &old_main(),
+        &[(BRANCH, &[good]), ("moved", &[renamed()])],
+    );
+    let (checked, moved) = (case.sha(BRANCH), case.sha("moved"));
+    let run = case.run("--winget", "");
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes(), 0, "{}", run.said());
+    assert!(run.said().contains(&checked), "{}", run.said());
+    assert!(run.said().contains(&moved), "{}", run.said());
+}
+
+#[test]
+fn winget_stops_at_a_symlink_in_place_of_a_manifest_and_writes_nothing_through_it() {
+    let case = Case::new("winget-symlink");
+    let outside = case.root.join("outside.txt");
+    fs::write(&outside, "outside\n").expect("the outside file");
+    let mut files = versioned(manifests());
+    let last = files.pop().expect("a manifest");
+    files.push((format!("link:{}", last.0), slash(&outside)));
+    case.fork(&[files]);
+    let run = case.run("--winget", "");
+    assert!(!run.passed(), "{}", run.said());
+    assert_eq!(run.pushes() + run.opened(), 0, "{}", run.said());
+    assert_eq!(
+        fs::read_to_string(&outside).expect("the outside file"),
+        "outside\n"
+    );
 }
