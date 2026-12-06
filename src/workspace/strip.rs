@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use ely_gpui_component::{
-    primitives::Tooltip,
+    primitives::{Icon, IconName, Tooltip},
     theme::{ActiveTheme, IconSize, Radius},
 };
 use gpui::{Context, IntoElement, MouseButton, div, prelude::*};
@@ -27,7 +27,7 @@ pub fn chosen(show_sessions: bool, session_strip: bool) -> Left {
 }
 
 impl Workspace {
-    /// Each session's mark and bell in the list's order, the shown one selected, its name on hover; a click shows it.
+    /// Each session's mark and bell, else a terminal, in the list's order, the shown one selected, its name on hover; a click shows it.
     pub(super) fn strip(&self, now: Instant, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let colors = &theme.colors;
@@ -56,7 +56,13 @@ impl Workspace {
                 .on_click(move |_, window, cx| {
                     workspace.update(cx, |this, cx| this.select(index, window, cx))
                 })
-                .children(sessions::signs(session, now, false, cx))
+                .child(match sessions::signs(session, now, false, cx) {
+                    Some(signs) => signs.into_any_element(),
+                    None => Icon::new(IconName::Terminal)
+                        .size(IconSize::Xl)
+                        .color(colors.fg_muted)
+                        .into_any_element(),
+                })
         });
         div()
             .id("session-strip")
