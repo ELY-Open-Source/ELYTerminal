@@ -8,6 +8,9 @@ description = "A terminal on GPUI and Ely."
 repository = "https://github.com/ELY-Open-Source/ELYTerminal"
 publish = false
 
+[workspace]
+members = ["verify"]
+
 [dependencies]
 alacritty_terminal = { version = "=0.26.0", default-features = false }
 anyhow = "1"

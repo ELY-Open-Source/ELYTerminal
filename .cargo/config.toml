@@ -1,3 +1,6 @@
 # The C runtime goes inside, so Windows needs no Visual C++ redistributable.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+[alias]
+verify = "run --quiet --locked --package verify --"

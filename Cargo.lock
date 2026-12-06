@@ -7115,6 +7115,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "verify"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "regex",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

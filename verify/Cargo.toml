@@ -1,0 +1,16 @@
+[package]
+name = "verify"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+description = "ELYTerminal's gate: `cargo verify`."
+publish = false
+
+[dependencies]
+regex = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
