@@ -12,7 +12,7 @@ verify runs, in order: format and lint, type check, build, tests, one real run (
 
 Mechanical rules are implemented only with existing lint and tools; don't write your own parser. What existing tools can't check stays below as a written rule. verify checks: no hand-written source file over 1000 lines; no unused code; comments at most 1 line, doc comments excepted.
 
-Not met yet, each a line in TASKS.md: CI runs clippy, tests and `scripts/lint.sh`, not verify (T314); `scripts/lint.sh` reads Rust with its own patterns and holds doc comments to one line too (T315).
+Not met yet, each a line in TASKS.md: `scripts/lint.sh` reads Rust with its own patterns and holds doc comments to one line too (T315).
 
 ## Rules
 

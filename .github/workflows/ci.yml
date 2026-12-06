@@ -13,7 +13,7 @@ jobs:
       # The runner's PATH lacks the host's rustup.
       - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: rustup toolchain install --no-self-update
-      - run: scripts/check.sh
+      - run: cargo verify
       - run: cargo build --locked
 
   windows-arm:
@@ -67,10 +67,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Windows PowerShell warm-up failed with exit code $LASTEXITCODE"
           }
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: sh scripts/lint.sh
-        shell: bash
-      - run: cargo test --locked --quiet
+      - run: cargo verify
       - run: cargo build --locked
       - name: Build Windows ARM64 package
         shell: pwsh
@@ -100,10 +97,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --no-self-update
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: sh scripts/lint.sh
-        shell: bash
-      - run: cargo test --locked --quiet
+      - run: cargo verify
       - run: cargo build --locked
 
   linux:
@@ -128,11 +122,12 @@ jobs:
       - run: |
           apt-get update && apt-get install -y --no-install-recommends pkg-config libwayland-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev libfontconfig-dev \
-            libfreetype-dev zsh fish xvfb
+            libfreetype-dev zsh fish xvfb xauth libgl1-mesa-dri libegl1 mesa-vulkan-drivers
           useradd --create-home ci
           chmod o+x "$HOME"
           chown -R ci "$GITHUB_WORKSPACE" "$HOME/.cargo" "$HOME/.rustup"
-          runuser -u ci -- env HOME=/home/ci CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" PATH="$PATH" cargo clippy --locked --all-targets -- -D warnings
-          runuser -u ci -- env HOME=/home/ci CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" PATH="$PATH" cargo test --locked --quiet
-          runuser -u ci -- sh scripts/lint.sh
+          # The real run's window: Xvfb with Mesa's software OpenGL, as packaging/linux/README.md's GUI test; its shell: bash.
+          runuser -u ci -- env HOME=/home/ci CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" PATH="$PATH" \
+            SHELL=/bin/bash LIBGL_ALWAYS_SOFTWARE=1 VK_ICD_FILENAMES=/dev/null \
+            xvfb-run -a -s '-screen 0 1280x900x24' cargo verify
       - run: cargo build --locked
