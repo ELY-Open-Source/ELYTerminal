@@ -13,18 +13,18 @@ docker build --network "${LINUX_DOCKER_NETWORK:-default}" \
     -t elyterminal-release packaging/linux
 mkdir -p target/release target/linux-cargo
 # huacnlee's cargo always writes target/release; the stamp proves this build wrote it.
-linux_run \
+linux_run -i \
     -e CARGO_HOME=/src/target/linux-cargo -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
-    elyterminal-release sh -eu -c '
-        version=$(cargo --version)
-        echo "linux-build: $version"
-        case $version in *huacnlee*) ;; *) echo "linux-build: cargo is not huacnlee cargo" >&2; exit 1 ;; esac
-        stamp=target/linux-build-start
-        touch "$stamp"
-        cargo clean --release -p elyterminal
-        cargo build --release --locked
-        [ target/release/elyterminal -nt "$stamp" ] || {
-            echo "linux-build: target/release/elyterminal is older than this build" >&2; exit 1
-        }
-        echo "linux-build: built $(sha256sum target/release/elyterminal)"
-    '
+    elyterminal-release sh -eu <<'EOF'
+version=$(cargo --version)
+echo "linux-build: $version"
+case $version in *huacnlee*) ;; *) echo "linux-build: cargo is not huacnlee's" >&2; exit 1 ;; esac
+stamp=target/linux-build-start
+touch "$stamp"
+cargo clean --release -p elyterminal
+cargo build --release --locked
+[ target/release/elyterminal -nt "$stamp" ] || {
+    echo "linux-build: target/release/elyterminal is older than this build" >&2; exit 1
+}
+echo "linux-build: built binary sha256 $(sha256sum < target/release/elyterminal)"
+EOF
