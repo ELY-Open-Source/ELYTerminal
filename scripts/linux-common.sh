@@ -3,6 +3,7 @@
 set -eu
 export LC_ALL=C
 umask 022
+. scripts/receipt.sh
 
 linux_run() {
     docker run --rm --user "$(id -u):$(id -g)" \
@@ -32,14 +33,17 @@ linux_init() {
             echo "linux-packaging: this format supports $1 only; use linux-tar.sh for ARM64" >&2
             exit 1
         fi
+        LINUX_COMMIT=$(receipt_commit)
+        export LINUX_COMMIT
         scripts/linux-build.sh
         linux_run \
-            -e LINUX_BINARY=/src/target/release/elyterminal \
+            -e LINUX_BINARY=/src/target/release/elyterminal -e LINUX_COMMIT \
             -e LINUX_HOST_ARCH="$(uname -m)" \
             elyterminal-release "scripts/$(basename "$0")"
         exit
     fi
     linux_require readelf objdump
+    [ -n "${LINUX_COMMIT:-}" ] || { echo "linux-packaging: LINUX_COMMIT names no commit for $LINUX_BINARY" >&2; exit 1; }
     linux_version
     out=${LINUX_OUT_DIR:-"$PWD/target/release"}
     mkdir -p "$out"
@@ -73,6 +77,7 @@ linux_init() {
 linux_stage() {
     dest=$1
     install -Dm755 "$binary" "$dest/usr/bin/elyterminal"
+    receipt_check "$dest/usr/bin/elyterminal" "$binary.receipt" "$LINUX_COMMIT"
     install -Dm644 "packaging/linux/$id.desktop" "$dest/usr/share/applications/$id.desktop"
     install -Dm644 assets/icons/elyterminal.svg "$dest/usr/share/icons/hicolor/scalable/apps/$id.svg"
     docs=$dest/usr/share/doc/elyterminal

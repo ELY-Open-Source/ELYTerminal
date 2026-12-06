@@ -12,8 +12,10 @@ docker build --network "${LINUX_DOCKER_NETWORK:-default}" \
     --build-arg HTTP_PROXY --build-arg HTTPS_PROXY --build-arg NO_PROXY \
     -t elyterminal-release packaging/linux
 mkdir -p target/release target/linux-cargo
-# huacnlee's cargo always writes target/release; the stamp proves this build wrote it.
-linux_run -i \
+# huacnlee's cargo always writes target/release; the stamp proves this build wrote it, the receipt what.
+LINUX_COMMIT=$(receipt_commit)
+export LINUX_COMMIT
+linux_run -i -e LINUX_COMMIT \
     -e CARGO_HOME=/src/target/linux-cargo -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
     elyterminal-release sh -eu <<'EOF'
 version=$(cargo --version)
@@ -26,5 +28,6 @@ cargo build --release --locked
 [ target/release/elyterminal -nt "$stamp" ] || {
     echo "linux-build: target/release/elyterminal is older than this build" >&2; exit 1
 }
-echo "linux-build: built binary sha256 $(sha256sum < target/release/elyterminal)"
+. scripts/receipt.sh
+receipt_write target/release/elyterminal "$LINUX_COMMIT"
 EOF

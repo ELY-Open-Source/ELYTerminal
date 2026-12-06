@@ -2,6 +2,8 @@
 # mac-app.sh: ELYTerminal.app in target/release and its disk image, signed ad hoc, or by SIGN_IDENTITY and notarized.
 set -eu
 cd "$(dirname "$0")/.."
+. scripts/receipt.sh
+commit=$(receipt_commit)
 sign=${SIGN_IDENTITY:-}
 if [ -n "$sign" ]; then
   [ -s "${NOTARY_KEY:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ] || {
@@ -27,13 +29,14 @@ case $version in [0-9]*) ;; *) echo "mac-app: cargo pkgid names no version" >&2;
 # huacnlee's cargo always writes ./target.
 out=target/release
 [ "$out/elyterminal" -nt "$work/start" ] || { echo "mac-app: $out/elyterminal is older than this build" >&2; exit 1; }
-echo "mac-app: built $(shasum -a 256 "$out/elyterminal")"
+receipt_write "$out/elyterminal" "$commit"
 app=$out/ELYTerminal.app
 cargo run --release --locked --quiet --example icons -- \
   iconset assets/icons/elyterminal-macos.svg "$work/ELYTerminal.iconset"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$out/elyterminal" "$app/Contents/MacOS/"
+receipt_check "$app/Contents/MacOS/elyterminal" "$out/elyterminal.receipt" "$commit"
 iconutil -c icns "$work/ELYTerminal.iconset" -o "$app/Contents/Resources/ELYTerminal.icns"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

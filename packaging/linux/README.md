@@ -48,7 +48,7 @@ the AppImage bundler uses Ubuntu's library paths and license records:
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" \
   -v "$PWD:/src" -w /src \
-  -e LINUX_BINARY=/src/target/release/elyterminal \
+  -e LINUX_BINARY=/src/target/release/elyterminal -e LINUX_COMMIT="$(git rev-parse HEAD)" \
   -e LINUX_OUT_DIR=/src/target/release \
   elyterminal-release scripts/linux-deb.sh
 ```
