@@ -54,6 +54,7 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
 }
 
 /// Fails naming the `data` folder the app at `bin` would keep its settings in, beside its real file or its `.app` bundle.
+/// Checked before the start, once the door answers and before cleaning; one that comes and goes between checks is unseen here, and `clean_start` reads the app's own choice.
 fn refuse_data(bin: &Path) -> Result<(), String> {
     let real = fs::canonicalize(bin)
         .map_err(|error| format!("could not resolve {}: {error}", bin.display()))?;
@@ -78,6 +79,23 @@ fn refuse_data(bin: &Path) -> Result<(), String> {
         )),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(format!("could not read {}: {error}", data.display())),
+    }
+}
+
+/// Fails unless the app's log says it took no `data` folder, the line it writes as it loads its settings.
+fn clean_start(log: &str) -> Result<(), String> {
+    if log.contains("settings: no data folder beside the executable") {
+        return Ok(());
+    }
+    match log
+        .lines()
+        .find(|line| line.contains("settings: keeping data in"))
+    {
+        Some(line) => Err(format!("the app took a data folder: {line}")),
+        None => Err(format!(
+            "the app's log names no data folder choice:
+{log}"
+        )),
     }
 }
 
@@ -367,12 +385,14 @@ impl Run {
             .lines()
             .find_map(|line| line.find(window).map(|at| &line[at..]));
         println!("verify: a window opened: {}", line.unwrap_or_default());
+        clean_start(&log)?;
 
         let control = self.config.join("control");
         self.wait_for(30, "control file", |_| {
             Ok(fs::metadata(&control).is_ok_and(|meta| meta.len() > 0))
         })?;
         let sessions = self.ctl(&["sessions"])?;
+        refuse_data(&self.bin)?;
         let pid = sessions
             .lines()
             .find_map(|line| {
@@ -431,6 +451,9 @@ impl Run {
     /// Stops the app and removes the data folder; only an app ended by verify's kill passes.
     fn clean(&mut self) -> Result<(), String> {
         let mut failures = Vec::new();
+        if let Err(error) = refuse_data(&self.bin) {
+            failures.push(error);
+        }
         if let Some(mut app) = self.app.take() {
             let pid = app.id();
             match app.try_wait() {
@@ -890,7 +913,19 @@ mod tests {
 mod data_tests {
     use std::{fs, path::Path, process};
 
-    use super::{now, refuse_data};
+    use super::{clean_start, now, refuse_data};
+
+    #[test]
+    fn a_start_that_took_a_data_folder_is_not_a_clean_one() {
+        let clean = "[INFO elyterminal::settings::store] settings: no data folder beside the executable; settings in a, shell integration in b
+";
+        assert_eq!(clean_start(clean), Ok(()));
+        let portable = "[INFO elyterminal::settings::store] settings: keeping data in /x/data beside the executable
+";
+        let error = clean_start(portable).expect_err("a portable start");
+        assert!(error.contains("/x/data"), "{error}");
+        assert!(clean_start("").is_err(), "a log that names no choice");
+    }
 
     #[test]
     fn a_binary_with_a_data_folder_beside_it_or_its_bundle_is_refused_by_name() {

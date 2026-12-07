@@ -104,4 +104,4 @@ Linux 的 `$XDG_CONFIG_HOME/ELYTerminal`（未设置时为 `~/.config/ELYTermina
 
 # 便携数据文件夹
 
-在可执行文件的实际路径旁（解析符号链接后，例如解压后的 Windows zip 或 Linux 压缩包目录里，或在 macOS 上 `ELYTerminal.app` 旁边，而非其内部）新建一个名为 `data` 的空文件夹；如需保留原有设置，把现有的 `settings.json` 复制进去即可。放在 Linux `.AppImage` 文件旁的 `data` 文件夹不会被读取，请改用解压后的压缩包。检测到 `data` 文件夹时，ELYTerminal 会把 `settings.json`、保存的会话、命令行控制文件和 shell 集成脚本放在其中，而非平台的配置和数据文件夹。更新的下载缓存仍留在平台的缓存文件夹里，其他程序的文件和 Windows 注册表项也保持原位。ELYTerminal 不会自动创建 `data`，也没有对应的设置项或命令行参数。如果在应用运行时删掉 `data`，应用不会重新创建它，保存时会报错并指出该文件夹；要回到平台默认目录，请先关闭应用再移除 `data`。
+在可执行文件的实际路径旁（解析符号链接后，例如解压后的 Windows zip 或 Linux 压缩包目录里，或在 macOS 上 `ELYTerminal.app` 旁边，而非其内部）新建一个名为 `data` 的空文件夹；如需保留原有设置，把现有的 `settings.json` 复制进去即可。放在 Linux `.AppImage` 文件旁的 `data` 文件夹不会被读取，请改用解压后的压缩包。检测到 `data` 文件夹时，ELYTerminal 会把 `settings.json`、保存的会话和 shell 集成脚本放在其中，而非平台的配置和数据文件夹。命令行控制文件留在平台的配置文件夹里（它存有仅用于本机的令牌），更新的下载缓存仍留在平台的缓存文件夹里，其他程序的文件和 Windows 注册表项也保持原位。ELYTerminal 不会自动创建 `data`，也没有对应的设置项或命令行参数。如果在应用运行时删掉 `data`，应用不会重新创建它，保存时会报错并指出该文件夹；要回到平台默认目录，请先关闭应用再移除 `data`。

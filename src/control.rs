@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::{settings::SettingsStore, workspace::Workspace};
 
 /// The file beside the settings that names the door's port and token.
-pub const FILE: &str = "control";
+const FILE: &str = "control";
 
 pub const USAGE: &str = "usage: elyterminal ctl sessions
        elyterminal ctl read SESSION [LINES]
@@ -137,17 +137,21 @@ fn sync(cx: &mut App) {
     cx.set_global(Control(door));
 }
 
+/// The folder the settings and the door's file live in.
+fn folder() -> anyhow::Result<PathBuf> {
+    let config = dirs::config_dir().context("control: the platform names no config folder")?;
+    Ok(config.join("ELYTerminal"))
+}
+
 fn open(cx: &mut App) -> anyhow::Result<Door> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context("no loopback port")?;
     let port = listener.local_addr()?.port();
     let mut token = [0; 32];
     getrandom::fill(&mut token).map_err(|error| anyhow::anyhow!("no random token: {error}"))?;
     let token: String = token.iter().map(|byte| format!("{byte:02x}")).collect();
-    let file = crate::stored::stored()?.door.clone();
+    let file = folder()?.join(FILE);
     let named = format!("{port} {token}\n");
     write_private(&file, &named)?;
-    #[cfg(unix)]
-    private(&file)?;
     let open = Arc::new(AtomicBool::new(true));
     let (asks, mut asked) = unbounded::<Ask>();
     let (serving, answering) = (open.clone(), open.clone());
@@ -184,8 +188,10 @@ fn open(cx: &mut App) -> anyhow::Result<Door> {
     })
 }
 
-/// Writes `text` where only the user reads it, whole or not at all.
+/// Writes `text` where only the user reads it, whole or not at all, making its folder.
 fn write_private(file: &Path, text: &str) -> anyhow::Result<()> {
+    let folder = file.parent().context("the door's file lies in no folder")?;
+    fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
     let fresh = file.with_extension("new");
     match fs::remove_file(&fresh) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -202,25 +208,6 @@ fn write_private(file: &Path, text: &str) -> anyhow::Result<()> {
         .with_context(|| format!("cannot create {}", fresh.display()))?;
     written.write_all(text.as_bytes())?;
     fs::rename(&fresh, file).with_context(|| format!("cannot name {}", file.display()))
-}
-
-/// Removes `file` and fails when its mode lets group or others read it, as a FAT drive's mount can.
-#[cfg(unix)]
-fn private(file: &Path) -> anyhow::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(file)
-        .with_context(|| format!("cannot read {}'s mode", file.display()))?
-        .permissions()
-        .mode()
-        & 0o777;
-    if mode & 0o077 == 0 {
-        return Ok(());
-    }
-    fs::remove_file(file).with_context(|| format!("cannot remove {}", file.display()))?;
-    bail!(
-        "{} has mode {mode:o}, so others could read the token; it is removed",
-        file.display()
-    )
 }
 
 /// Answers each caller in turn until the door shuts.
@@ -367,8 +354,8 @@ fn console() {
 
 fn ask(words: &[String]) -> anyhow::Result<String> {
     ensure!(!words.is_empty(), "no command\n{USAGE}");
-    let file = &crate::stored::stored()?.door;
-    let named = match fs::read_to_string(file) {
+    let file = folder()?.join(FILE);
+    let named = match fs::read_to_string(&file) {
         Ok(named) => named,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => bail!(
             "no door at {}: ELYTerminal is not running, or Settings › General › Advanced › Command line control is off",

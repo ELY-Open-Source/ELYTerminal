@@ -5,6 +5,8 @@ use std::{
     sync::OnceLock,
 };
 
+use std::io::ErrorKind;
+
 use anyhow::{Context as _, bail};
 
 /// The paths of what the app stores.
@@ -14,7 +16,6 @@ pub struct Stored {
     pub data: Option<PathBuf>,
     pub settings: PathBuf,
     pub sessions: PathBuf,
-    pub door: PathBuf,
     pub shell_integration: PathBuf,
 }
 
@@ -30,33 +31,52 @@ pub fn stored() -> anyhow::Result<&'static Stored> {
     Ok(STORED.get_or_init(|| stored))
 }
 
-/// Creates `folder` for `owner`, refusing where it lies in a `data` folder that is gone.
+/// Creates `folder` for `owner`; inside a `data` folder one level at a time below it, so a `data` folder that is gone is never made again.
 pub fn make(folder: &Path, owner: &str) -> anyhow::Result<()> {
     made(stored()?.data.as_deref(), folder, owner)
 }
 
 fn made(data: Option<&Path>, folder: &Path, owner: &str) -> anyhow::Result<()> {
-    if let Some(data) = data.filter(|data| folder.starts_with(data)) {
-        match std::fs::metadata(data) {
-            Ok(found) if found.is_dir() => {}
+    let Some((data, inside)) = data.and_then(|data| Some((data, folder.strip_prefix(data).ok()?)))
+    else {
+        return std::fs::create_dir_all(folder)
+            .with_context(|| format!("{owner}: cannot create {}", folder.display()));
+    };
+    let gone = || {
+        format!(
+            "{owner}: the data folder {} is gone and is not made again",
+            data.display()
+        )
+    };
+    let mut at = data.to_path_buf();
+    let Some(_) = inside.components().next() else {
+        return match std::fs::metadata(data) {
+            Ok(found) if found.is_dir() => Ok(()),
             Ok(_) => bail!(
                 "{owner}: the data folder {} is not a folder",
                 data.display()
             ),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                bail!(
-                    "{owner}: the data folder {} is gone and is not made again",
-                    data.display()
-                )
+            Err(error) if error.kind() == ErrorKind::NotFound => Err(anyhow::Error::msg(gone())),
+            Err(error) => {
+                Err(error).with_context(|| format!("{owner}: {} does not read", data.display()))
+            }
+        };
+    };
+    for part in inside.components() {
+        at.push(part);
+        match std::fs::create_dir(&at) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists && at.is_dir() => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return Err(error).with_context(gone);
             }
             Err(error) => {
                 return Err(error)
-                    .with_context(|| format!("{owner}: {} does not read", data.display()));
+                    .with_context(|| format!("{owner}: cannot create {}", at.display()));
             }
         }
     }
-    std::fs::create_dir_all(folder)
-        .with_context(|| format!("{owner}: cannot create {}", folder.display()))
+    Ok(())
 }
 
 /// `data` beside `exe`'s real file, or beside its `.app` bundle, when it is a folder; else the platform's config and data folders.
@@ -88,7 +108,6 @@ fn beside(exe: &Path) -> anyhow::Result<Stored> {
         return Ok(Stored {
             settings: data.join("settings.json"),
             sessions: data.join("sessions.json"),
-            door: data.join(crate::control::FILE),
             shell_integration: data.join("shell-integration"),
             data: Some(data),
         });
@@ -104,7 +123,6 @@ fn beside(exe: &Path) -> anyhow::Result<Stored> {
         data: None,
         settings: config.join("settings.json"),
         sessions: config.join("sessions.json"),
-        door: config.join(crate::control::FILE),
         shell_integration,
     })
 }
@@ -136,7 +154,6 @@ mod tests {
         Stored {
             settings: data.join("settings.json"),
             sessions: data.join("sessions.json"),
-            door: data.join("control"),
             shell_integration: data.join("shell-integration"),
             data: Some(data),
         }
@@ -153,7 +170,6 @@ mod tests {
             data: None,
             settings: config.join("settings.json"),
             sessions: config.join("sessions.json"),
-            door: config.join("control"),
             shell_integration: dirs::data_local_dir()
                 .expect("a data folder")
                 .join("ELYTerminal")
@@ -222,6 +238,16 @@ mod tests {
         fs::create_dir(&data).expect("data back");
         made(Some(&data), &inside, "shell integration").expect("a folder inside data is made");
         assert!(inside.is_dir());
+        fs::remove_dir_all(&data).expect("data goes while running");
+        let error = made(Some(&data), &inside, "shell integration").expect_err("data is gone");
+        assert!(
+            format!("{error:#}").contains(&data.display().to_string()),
+            "{error:#}"
+        );
+        assert!(
+            !data.exists(),
+            "a folder inside data does not make data again"
+        );
         let elsewhere = folder.join("config");
         made(None, &elsewhere, "settings").expect("the platform's folder is made");
         assert!(elsewhere.is_dir());
