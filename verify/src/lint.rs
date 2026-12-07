@@ -2,6 +2,7 @@
 
 use std::{ffi::OsStr, fs, path::Path, process::Command};
 
+use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use regex::bytes::Regex;
 
 /// Every file `git ls-files -co --exclude-standard` lists: tracked, or untracked and not ignored.
@@ -10,7 +11,6 @@ pub fn check() -> Result<(), String> {
         r#"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}"#,
     )
     .expect("a valid pattern");
-    let comments = Comments::new();
     let listed = Command::new("git")
         .args(["ls-files", "-z", "-co", "--exclude-standard"])
         .output()
@@ -75,12 +75,11 @@ pub fn check() -> Result<(), String> {
         if path.extension() != Some(OsStr::new("rs")) {
             continue;
         }
-        report(
-            &mut failures,
-            path,
-            "a multi-line comment",
-            comments.multi(&lines),
-        );
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            failures.push(format!("{shown} is not UTF-8"));
+            continue;
+        };
+        report(&mut failures, path, "a multi-line comment", multi(text));
     }
     if failures.is_empty() {
         return Ok(());
@@ -91,50 +90,40 @@ pub fn check() -> Result<(), String> {
     Err(format!("{} findings above", failures.len()))
 }
 
-/// Comment lines by line patterns alone, no parser of Rust.
-struct Comments {
-    comment: Regex,
-    block: Regex,
-    doc: Regex,
-}
-
-impl Comments {
-    fn new() -> Self {
-        Self {
-            comment: Regex::new(r"^[[:space:]]*//($|[^/!]|//)").expect("a valid pattern"),
-            block: Regex::new(r"^[[:space:]]*/\*($|[^*!]|\*\*|\*/)").expect("a valid pattern"),
-            doc: Regex::new(r"^[[:space:]]*/\*(!|\*([^*/]|$))").expect("a valid pattern"),
+/// By rustc's own lexer: the second of two plain `//` comments on lines in a row, and a plain `/*` comment spanning lines or opening its line; doc comments pass.
+fn multi(text: &str) -> Vec<usize> {
+    let mut multi = Vec::new();
+    let mut line = 1;
+    let mut opens_line = true;
+    let mut after_plain_line = false;
+    let mut at = 0;
+    for token in tokenize(text, FrontmatterAllowed::No) {
+        let piece = &text[at..at + token.len as usize];
+        at += token.len as usize;
+        let breaks = piece.matches('\n').count();
+        match token.kind {
+            TokenKind::LineComment { doc_style: None } => {
+                if after_plain_line {
+                    multi.push(line);
+                }
+                after_plain_line = true;
+            }
+            TokenKind::BlockComment {
+                doc_style: None, ..
+            } if opens_line || breaks > 0 => {
+                multi.push(line);
+                after_plain_line = false;
+            }
+            TokenKind::Whitespace if breaks == 1 => {}
+            _ => after_plain_line = false,
         }
+        line += breaks;
+        opens_line = match token.kind {
+            TokenKind::Whitespace => opens_line || breaks > 0,
+            _ => false,
+        };
     }
-
-    /// The second of two plain `//` lines in a row, and each line opening a plain `/*`; lines from a `/**` or `/*!` opener to its `*/` are documentation.
-    fn multi(&self, lines: &[&[u8]]) -> Vec<usize> {
-        let closes = |rest: &[u8]| rest.windows(2).any(|pair| pair == b"*/");
-        let mut multi = Vec::new();
-        let mut previous = false;
-        let mut doc = false;
-        for (index, line) in lines.iter().enumerate() {
-            if doc {
-                doc = !closes(line);
-                previous = false;
-                continue;
-            }
-            if let Some(opener) = self.doc.find(line) {
-                doc = !closes(&line[opener.end()..]);
-                previous = false;
-                continue;
-            }
-            let this = self.comment.is_match(line);
-            if this && previous {
-                multi.push(index + 1);
-            }
-            if !this && self.block.is_match(line) {
-                multi.push(index + 1);
-            }
-            previous = this;
-        }
-        multi
-    }
+    multi
 }
 
 fn report(failures: &mut Vec<String>, path: &Path, what: &str, lines: Vec<usize>) {
@@ -151,17 +140,13 @@ fn report(failures: &mut Vec<String>, path: &Path, what: &str, lines: Vec<usize>
 
 #[cfg(test)]
 mod tests {
-    use super::Comments;
-
-    fn multi(text: &str) -> Vec<usize> {
-        let lines: Vec<&[u8]> = text.lines().map(str::as_bytes).collect();
-        Comments::new().multi(&lines)
-    }
+    use super::multi;
 
     #[test]
     fn plain_comments_of_two_lines_fail_and_doc_comments_pass() {
         assert_eq!(multi("// one\n// two\nfn f() {}"), [2]);
         assert_eq!(multi("/* one\ntwo */"), [1]);
+        assert_eq!(multi("/* one */\nlet x = 1; /* two */"), [1]);
         let none: [usize; 0] = [];
         assert_eq!(multi("/// one\n/// two\n//! three\n//! four"), none);
         assert_eq!(multi("/** one */\n/*! two */"), none);
@@ -173,5 +158,18 @@ mod tests {
         assert_eq!(multi(doc), [8]);
         let inner = "/*!\n// one\n// two\n*/\n// three\n// four";
         assert_eq!(multi(inner), [6]);
+    }
+
+    #[test]
+    fn a_nested_block_inside_a_doc_example_stays_documentation() {
+        let doc = "/**\n```\n/* inner */\n// one\n// two\n```\n*/\nfn f() {}";
+        let none: [usize; 0] = [];
+        assert_eq!(multi(doc), none);
+    }
+
+    #[test]
+    fn a_doc_opener_inside_a_raw_string_opens_nothing() {
+        let raw = "const S: &str = r#\"\n/**\n\"#;\n// one\n// two";
+        assert_eq!(multi(raw), [5]);
     }
 }
