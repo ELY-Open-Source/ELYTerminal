@@ -149,18 +149,14 @@ impl Run {
     /// Ends every process left in the app's job and waits for each, so none holds the data folder.
     #[cfg(windows)]
     fn end_job(&mut self, failures: &mut Vec<String>) {
-        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::{
             Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
             System::{
                 JobObjects::{
-                    IsProcessInJob, JobObjectBasicProcessIdList, QueryInformationJobObject,
-                    TerminateJobObject,
+                    JobObjectBasicProcessIdList, QueryInformationJobObject, TerminateJobObject,
                 },
-                Threading::{
-                    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-                    WaitForSingleObject,
-                },
+                Threading::WaitForSingleObject,
             },
         };
         /// JOBOBJECT_BASIC_PROCESS_ID_LIST with room for 64 ids.
@@ -198,34 +194,10 @@ impl Run {
         let mut left = Vec::new();
         for &id in &list.ids[..list.listed as usize] {
             let pid = id as u32;
-            // SAFETY: a null handle is checked below.
-            let handle = unsafe {
-                OpenProcess(
-                    PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-                    0,
-                    pid,
-                )
-            };
-            if handle.is_null() {
-                failures.push(format!(
-                    "could not open process {pid} in the app's job: {}",
-                    io::Error::last_os_error()
-                ));
-                continue;
-            }
-            // SAFETY: the handle was just opened and nothing else owns it.
-            let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-            let mut member = 0;
-            // SAFETY: both handles are open.
-            if unsafe { IsProcessInJob(handle.as_raw_handle(), job.as_raw_handle(), &mut member) }
-                == 0
-            {
-                failures.push(format!(
-                    "could not ask whether process {pid} is in the app's job: {}",
-                    io::Error::last_os_error()
-                ));
-            } else if member != 0 {
-                left.push((pid, handle));
+            match open_member(&job, pid) {
+                Ok(Some(handle)) => left.push((pid, handle)),
+                Ok(None) => {}
+                Err(error) => failures.push(error),
             }
         }
         // SAFETY: the job's handle is open.
@@ -461,6 +433,44 @@ impl Run {
     }
 }
 
+/// A handle to process `pid` while it is in the job, or none when it is not.
+#[cfg(windows)]
+fn open_member(
+    job: &std::os::windows::io::OwnedHandle,
+    pid: u32,
+) -> Result<Option<std::os::windows::io::OwnedHandle>, String> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::{
+        JobObjects::IsProcessInJob,
+        Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE},
+    };
+    // SAFETY: a null handle is checked below.
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        )
+    };
+    if handle.is_null() {
+        return Err(format!(
+            "could not open process {pid} in the app's job: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    // SAFETY: the handle was just opened and nothing else owns it.
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut member = 0;
+    // SAFETY: both handles are open.
+    if unsafe { IsProcessInJob(handle.as_raw_handle(), job.as_raw_handle(), &mut member) } == 0 {
+        return Err(format!(
+            "could not ask whether process {pid} is in the app's job: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    Ok((member != 0).then_some(handle))
+}
+
 /// Kills the app and waits for it; only a status that verify's kill gives passes.
 fn stop(app: &mut Child, failures: &mut Vec<String>) {
     let pid = app.id();
@@ -559,7 +569,7 @@ mod tests {
 
     use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
-    use super::{Run, now, stop};
+    use super::{Run, now, open_member, stop};
 
     const EXIT_ONE: &str = "VERIFY_TEST_EXIT_ONE";
 
@@ -601,28 +611,44 @@ mod tests {
     }
 
     const LEAVE: &str = "VERIFY_TEST_LEAVE";
-    const LEAVES: &str =
-        "run::tests::the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started";
+    const SHELLS: &str = "VERIFY_TEST_SHELLS";
+    const TEST: &str = "VERIFY_TEST_NAME";
 
-    /// The test binary, run again with `LEAVE`, is the app, then the shell it leaves in the data folder.
-    #[test]
-    fn the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started() {
+    /// The test binary, run again with `LEAVE`, is the app, then the shells it leaves in the data folder.
+    fn leave(test: &str, shells: usize) {
         let exe = env::current_exe().expect("the test binary's path");
         match env::var(LEAVE).as_deref() {
             Ok("app") => {
-                let mut shell = Command::new(&exe)
-                    .args(["--exact", LEAVES])
-                    .env(LEAVE, "shell")
-                    .current_dir(env::var_os("USERPROFILE").expect("the run's home"))
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .expect("the shell starts");
-                let started = BufReader::new(shell.stdout.take().expect("the shell's output"))
-                    .lines()
-                    .any(|line| line.expect("the shell's output") == "started");
-                assert!(started, "the shell ended before it started");
+                let test = env::var(TEST).expect("the test's name");
+                let count: usize = env::var(SHELLS)
+                    .expect("the shells' count")
+                    .parse()
+                    .expect("a count");
+                let mut shells: Vec<_> = (0..count)
+                    .map(|_| {
+                        Command::new(&exe)
+                            .args(["--exact", &test])
+                            .env(LEAVE, "shell")
+                            .current_dir(env::var_os("USERPROFILE").expect("the run's home"))
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::piped())
+                            .stderr(Stdio::null())
+                            .spawn()
+                            .expect("a shell starts")
+                    })
+                    .collect();
+                let started: Vec<bool> = shells
+                    .iter_mut()
+                    .map(|shell| {
+                        BufReader::new(shell.stdout.take().expect("the shell's output"))
+                            .lines()
+                            .any(|line| line.expect("the shell's output") == "started")
+                    })
+                    .collect();
+                assert!(
+                    started.iter().all(|&started| started),
+                    "a shell ended before it started"
+                );
                 process::exit(1);
             }
             Ok("shell") => {
@@ -646,20 +672,54 @@ mod tests {
         fs::write(&run.log, "").expect("the log");
         let mut command = run.command();
         command
-            .args(["--exact", LEAVES])
+            .args(["--exact", test])
             .env(LEAVE, "app")
+            .env(TEST, test)
+            .env(SHELLS, shells.to_string())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        run.start(command).expect("the app starts");
-        let walked = run.wait_for(30, "exit", |_| Ok(false));
+        let started = run.start(command);
+        let walked = started.and_then(|()| run.wait_for(60, "exit", |_| Ok(false)));
+        let cleaned = run.clean();
+        assert!(!home.exists(), "{} stays: {cleaned:?}", home.display());
         assert!(
             walked
                 .as_ref()
                 .is_err_and(|error| error.starts_with("the app exited with exit code: 1")),
             "{walked:?}"
         );
-        let cleaned = run.clean();
-        assert!(!home.exists(), "{} stays: {cleaned:?}", home.display());
         assert_eq!(cleaned, Ok(()));
+    }
+
+    #[test]
+    fn the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started() {
+        leave(
+            "run::tests::the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started",
+            1,
+        );
+    }
+
+    /// More than the 64 ids a first listing of the job holds.
+    #[test]
+    fn the_data_folder_goes_when_the_app_left_70_shells() {
+        leave(
+            "run::tests::the_data_folder_goes_when_the_app_left_70_shells",
+            70,
+        );
+    }
+
+    /// A pid that names no process, as one that exited before cleaning opened it, is no failure.
+    #[test]
+    fn a_process_gone_before_it_is_opened_is_not_a_member() {
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::CreateJobObjectW;
+
+        // SAFETY: a job with no attributes and no name.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        assert!(!job.is_null(), "{}", io::Error::last_os_error());
+        // SAFETY: the handle was just made and nothing else owns it.
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        let opened = open_member(&job, u32::MAX - 3);
+        assert!(matches!(opened, Ok(None)), "{:?}", opened.err());
     }
 }
