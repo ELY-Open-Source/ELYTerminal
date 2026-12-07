@@ -13,9 +13,16 @@ use regex::Regex;
 
 use crate::interrupt;
 
+mod data;
+
+use data::{clean_start, copy_in, refuse_data};
+
 const POLL: Duration = Duration::from_millis(200);
 
 struct Run {
+    /// The binary verify was given, beside which a `data` folder fails the run.
+    given: PathBuf,
+    /// What runs: `given`, or verify's copy of it in `home`.
     bin: PathBuf,
     home: PathBuf,
     config: PathBuf,
@@ -45,57 +52,11 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
     let home = target.join(format!("verify-run.{}-{}", process::id(), now().as_nanos()));
     fs::create_dir(&home).map_err(|error| format!("could not make {}: {error}", home.display()))?;
     let mut run = Run::new(bin, home);
-    let walked = run.walk();
+    let walked = run.copy().and_then(|()| run.walk());
     let cleaned = run.clean();
     match (walked, cleaned) {
         (Err(walk), Err(clean)) => Err(format!("{walk}\nverify: and cleaning up: {clean}")),
         (walked, cleaned) => walked.and(cleaned),
-    }
-}
-
-/// Fails naming the `data` folder the app at `bin` would keep its settings in, beside its real file or its `.app` bundle.
-/// Checked before the start, once the door answers and before cleaning; one that comes and goes between checks is unseen here, and `clean_start` reads the app's own choice.
-fn refuse_data(bin: &Path) -> Result<(), String> {
-    let real = fs::canonicalize(bin)
-        .map_err(|error| format!("could not resolve {}: {error}", bin.display()))?;
-    let mut folder = real
-        .parent()
-        .ok_or_else(|| format!("{} lies in no folder", real.display()))?;
-    if folder.ends_with(Path::new("Contents").join("MacOS"))
-        && let Some(bundle) = folder.parent().and_then(Path::parent)
-        && bundle
-            .extension()
-            .is_some_and(|extension| extension == "app")
-        && let Some(beside) = bundle.parent()
-    {
-        folder = beside;
-    }
-    let data = folder.join("data");
-    match fs::metadata(&data) {
-        Ok(_) => Err(format!(
-            "{} lies beside {}, and the app would keep its settings there; the real run does not start",
-            data.display(),
-            bin.display()
-        )),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!("could not read {}: {error}", data.display())),
-    }
-}
-
-/// Fails unless the app's log says it took no `data` folder, the line it writes as it loads its settings.
-fn clean_start(log: &str) -> Result<(), String> {
-    if log.contains("settings: no data folder beside the executable") {
-        return Ok(());
-    }
-    match log
-        .lines()
-        .find(|line| line.contains("settings: keeping data in"))
-    {
-        Some(line) => Err(format!("the app took a data folder: {line}")),
-        None => Err(format!(
-            "the app's log names no data folder choice:
-{log}"
-        )),
     }
 }
 
@@ -121,6 +82,7 @@ fn config_in(home: &Path) -> PathBuf {
 impl Run {
     fn new(bin: PathBuf, home: PathBuf) -> Self {
         Run {
+            given: bin.clone(),
             bin,
             config: config_in(&home),
             log: home.join("log"),
@@ -129,6 +91,12 @@ impl Run {
             #[cfg(windows)]
             job: None,
         }
+    }
+
+    /// Runs a copy in `home`, so the app looks for its `data` folder there and never beside the given binary.
+    fn copy(&mut self) -> Result<(), String> {
+        self.bin = copy_in(&self.given, &self.home.join("bin"))?;
+        Ok(())
     }
 
     fn start(&mut self, mut command: Command) -> Result<(), String> {
@@ -392,7 +360,7 @@ impl Run {
             Ok(fs::metadata(&control).is_ok_and(|meta| meta.len() > 0))
         })?;
         let sessions = self.ctl(&["sessions"])?;
-        refuse_data(&self.bin)?;
+        refuse_data(&self.given)?;
         let pid = sessions
             .lines()
             .find_map(|line| {
@@ -451,7 +419,7 @@ impl Run {
     /// Stops the app and removes the data folder; only an app ended by verify's kill passes.
     fn clean(&mut self) -> Result<(), String> {
         let mut failures = Vec::new();
-        if let Err(error) = refuse_data(&self.bin) {
+        if let Err(error) = refuse_data(&self.given) {
             failures.push(error);
         }
         if let Some(mut app) = self.app.take() {
@@ -906,54 +874,5 @@ mod tests {
         let job = unsafe { OwnedHandle::from_raw_handle(job) };
         let opened = open_member(&job, u32::MAX - 3);
         assert!(matches!(opened, Ok(None)), "{:?}", opened.err());
-    }
-}
-
-#[cfg(test)]
-mod data_tests {
-    use std::{fs, path::Path, process};
-
-    use super::{clean_start, now, refuse_data};
-
-    #[test]
-    fn a_start_that_took_a_data_folder_is_not_a_clean_one() {
-        let clean = "[INFO elyterminal::settings::store] settings: no data folder beside the executable; settings in a, shell integration in b
-";
-        assert_eq!(clean_start(clean), Ok(()));
-        let portable = "[INFO elyterminal::settings::store] settings: keeping data in /x/data beside the executable
-";
-        let error = clean_start(portable).expect_err("a portable start");
-        assert!(error.contains("/x/data"), "{error}");
-        assert!(clean_start("").is_err(), "a log that names no choice");
-    }
-
-    #[test]
-    fn a_binary_with_a_data_folder_beside_it_or_its_bundle_is_refused_by_name() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("target")
-            .join(format!(
-                "verify-data.test-{}-{}",
-                process::id(),
-                now().as_nanos()
-            ));
-        let bundle = folder
-            .join("ELYTerminal.app")
-            .join("Contents")
-            .join("MacOS");
-        fs::create_dir_all(&bundle).expect("a folder");
-        let loose = folder.join("elyterminal");
-        let inside = bundle.join("elyterminal");
-        for bin in [&loose, &inside] {
-            fs::write(bin, "").expect("a binary");
-            assert_eq!(refuse_data(bin), Ok(()));
-        }
-        fs::create_dir(folder.join("data")).expect("a data folder");
-        for bin in [&loose, &inside] {
-            let error = refuse_data(bin).expect_err("the data folder is the user's");
-            assert!(error.contains("data"), "{error}");
-            assert!(error.contains("verify-data.test-"), "{error}");
-        }
-        fs::remove_dir_all(&folder).expect("cleanup");
     }
 }
