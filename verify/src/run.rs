@@ -641,7 +641,10 @@ mod tests {
         thread,
     };
 
-    use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_NOT_ENOUGH_QUOTA, WAIT_OBJECT_0},
+        System::Threading::WaitForSingleObject,
+    };
 
     use super::{Run, now, open_member, stop};
 
@@ -688,9 +691,11 @@ mod tests {
     const SHELLS: &str = "VERIFY_TEST_SHELLS";
     const TEST: &str = "VERIFY_TEST_NAME";
     const SPAWN: &str = "VERIFY_TEST_SPAWN";
+    /// The most children a spawning shell starts.
+    const CHILDREN: usize = 32;
 
     /// The test binary, run again with `LEAVE`, is the app, then the shells it leaves in the data folder.
-    /// With `spawn` each shell keeps starting children there while verify cleans.
+    /// With `spawn` each shell starts up to `CHILDREN` children there, noting each start in a record, until the job refuses one.
     fn leave(test: &str, shells: usize, spawn: bool) {
         let exe = env::current_exe().expect("the test binary's path");
         match env::var(LEAVE).as_deref() {
@@ -728,8 +733,18 @@ mod tests {
                 process::exit(1);
             }
             Ok("shell") => {
-                writeln!(io::stdout(), "started").expect("the line to the app");
-                while env::var_os(SPAWN).is_some() {
+                let Some(record) = env::var_os(SPAWN) else {
+                    writeln!(io::stdout(), "started").expect("the line to the app");
+                    loop {
+                        thread::park();
+                    }
+                };
+                let mut record = fs::OpenOptions::new()
+                    .append(true)
+                    .open(record)
+                    .expect("the record");
+                let mut children = Vec::new();
+                for count in 1..=CHILDREN {
                     let child = Command::new(&exe)
                         .args(["--exact", &env::var(TEST).expect("the test's name")])
                         .env_remove(SPAWN)
@@ -737,7 +752,27 @@ mod tests {
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
                         .spawn();
-                    drop(child);
+                    let line = match &child {
+                        Ok(_) => format!("spawned {count}"),
+                        // The closed job refuses a new process with this error.
+                        Err(error)
+                            if error.raw_os_error() == Some(ERROR_NOT_ENOUGH_QUOTA as i32) =>
+                        {
+                            "refused".to_owned()
+                        }
+                        Err(error) => format!("failed: {error:?}"),
+                    };
+                    writeln!(record, "{line}").expect("the record");
+                    if count == 1 {
+                        writeln!(io::stdout(), "started").expect("the line to the app");
+                    }
+                    match child {
+                        Ok(child) => children.push(child),
+                        Err(_) => break,
+                    }
+                }
+                if children.len() == CHILDREN {
+                    writeln!(record, "bound").expect("the record");
                 }
                 loop {
                     thread::park();
@@ -745,14 +780,12 @@ mod tests {
             }
             _ => {}
         }
-        let home = Path::new(env!("CARGO_MANIFEST_DIR"))
+        let name = format!("verify-run.test-{}-{}", process::id(), now().as_nanos());
+        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
-            .join("target")
-            .join(format!(
-                "verify-run.test-{}-{}",
-                process::id(),
-                now().as_nanos()
-            ));
+            .join("target");
+        let home = target.join(&name);
+        let record = target.join(format!("{name}.spawns"));
         fs::create_dir_all(&home).expect("the data folder");
         let mut run = Run::new(exe, home.clone());
         fs::write(&run.log, "").expect("the log");
@@ -765,11 +798,24 @@ mod tests {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         if spawn {
-            command.env(SPAWN, "1");
+            fs::write(&record, "").expect("the record");
+            command.env(SPAWN, &record);
         }
         let started = run.start(command);
         let walked = started.and_then(|()| run.wait_for(60, "exit", |_| Ok(false)));
+        if spawn {
+            let mut noted = fs::OpenOptions::new()
+                .append(true)
+                .open(&record)
+                .expect("the record");
+            writeln!(noted, "cleaning").expect("the record");
+        }
         let cleaned = run.clean();
+        let spawns = spawn.then(|| {
+            let spawns = fs::read_to_string(&record).expect("the record");
+            fs::remove_file(&record).expect("the record goes");
+            spawns
+        });
         assert!(!home.exists(), "{} stays: {cleaned:?}", home.display());
         assert!(
             walked
@@ -778,6 +824,24 @@ mod tests {
             "{walked:?}"
         );
         assert_eq!(cleaned, Ok(()));
+        if let Some(spawns) = spawns {
+            println!(
+                "the spawning shell's record:
+{spawns}"
+            );
+            let before: Vec<&str> = spawns
+                .lines()
+                .take_while(|&line| line != "cleaning")
+                .collect();
+            assert!(
+                !spawns.lines().any(|line| line.starts_with("failed: ")),
+                "a start failed other than by the job's refusal: {spawns}"
+            );
+            assert!(
+                before.iter().any(|line| line.starts_with("spawned ")),
+                "no child was started before cleaning began: {spawns}"
+            );
+        }
     }
 
     #[test]
