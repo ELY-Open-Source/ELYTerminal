@@ -623,6 +623,7 @@ At the owner's word of 2026-12-05 (Cindy session): audit every agent-facing text
 - Restated 2026-12-06 in that day's section, where its mark lives: T290 Ely's `main` `a1de65b`: the pin moves from `c735f82`, as T280 moved it; past it by `ely-documents` alone (a Markdown paragraph join over 128 KiB reads off the UI thread), which ELYTerminal does not draw; tests on this PC and macOS, with CI's Linux and Windows jobs.
 - Scan 2026-12-06 00:00 New York, Cindy: started 2026-12-06T05:00:15Z, done 2026-12-06T05:29:55Z by the lead session below, took T290. The scan's own session 2f4984c9 committed T290's pin (2b11c19) and was archived while its review waited; nothing else changed.
 - Scan 2026-12-06 12:00 New York, Cindy: started 2026-12-06T17:00:15Z, cutoff 2026-12-06T05:00:15Z, done 2026-12-06T18:58:35Z, took #143. #143 (opened 2026-12-06T10:14Z by letrangerj, a strip of sessions while the column is hidden) became T311, which ended [!] after three rounds, and T312, merged as f2a0a3f; answered at https://github.com/ELY-Open-Source/ELYTerminal/issues/143#issuecomment-7462672997 and closed. The other items updated since the cutoff were the lead's own CI-only draft pull requests #141, #142 and #144, all closed. No open issue or pull request; no line waits on an author. crates.io's newest gpui-pre 0.3.15, ours; Ely's `main` at `a1de65bd`, ours; the five fork pins are their branches' heads. CI 47686509688 and Linux packages 47686509714 success on `cc02b82`.
+- Scan 2026-12-07 00:00 New York, Cindy: started 2026-12-07T05:00:05Z
 
 ## 工作清单 2026-12-06
 
