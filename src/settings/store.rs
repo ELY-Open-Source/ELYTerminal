@@ -140,8 +140,7 @@ pub fn save(path: &Path, value: &impl serde::Serialize, owner: &str) -> anyhow::
     let folder = path
         .parent()
         .with_context(|| format!("{owner}: {} has no folder", path.display()))?;
-    fs::create_dir_all(folder)
-        .with_context(|| format!("{owner}: cannot create {}", folder.display()))?;
+    crate::stored::make(folder, owner)?;
     let mut text =
         serde_json::to_string_pretty(value).with_context(|| format!("{owner}: cannot encode"))?;
     text.push('\n');

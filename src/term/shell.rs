@@ -67,8 +67,7 @@ pub fn install(dir: &Path) -> anyhow::Result<()> {
         let folder = path
             .parent()
             .context("shell integration: a script has no folder")?;
-        fs::create_dir_all(folder)
-            .with_context(|| format!("shell integration: cannot create {}", folder.display()))?;
+        crate::stored::make(folder, "shell integration")?;
         fs::write(&path, text)
             .with_context(|| format!("shell integration: cannot write {}", path.display()))?;
         log::info!("shell integration: wrote {}", path.display());

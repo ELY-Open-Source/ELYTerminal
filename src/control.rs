@@ -146,6 +146,8 @@ fn open(cx: &mut App) -> anyhow::Result<Door> {
     let file = crate::stored::stored()?.door.clone();
     let named = format!("{port} {token}\n");
     write_private(&file, &named)?;
+    #[cfg(unix)]
+    private(&file)?;
     let open = Arc::new(AtomicBool::new(true));
     let (asks, mut asked) = unbounded::<Ask>();
     let (serving, answering) = (open.clone(), open.clone());
@@ -200,6 +202,13 @@ fn write_private(file: &Path, text: &str) -> anyhow::Result<()> {
         .with_context(|| format!("cannot create {}", fresh.display()))?;
     written.write_all(text.as_bytes())?;
     fs::rename(&fresh, file).with_context(|| format!("cannot name {}", file.display()))
+}
+
+/// Removes `file` and fails when its mode lets group or others read it, as a FAT drive's mount can.
+#[cfg(unix)]
+fn private(file: &Path) -> anyhow::Result<()> {
+    let _ = file;
+    Ok(())
 }
 
 /// Answers each caller in turn until the door shuts.

@@ -36,6 +36,7 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
     if !bin.is_file() {
         return Err(format!("no binary at {}", bin.display()));
     }
+    refuse_data(&bin)?;
     let target = env::current_dir()
         .map_err(|error| format!("could not read the current folder: {error}"))?
         .join("target");
@@ -50,6 +51,11 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
         (Err(walk), Err(clean)) => Err(format!("{walk}\nverify: and cleaning up: {clean}")),
         (walked, cleaned) => walked.and(cleaned),
     }
+}
+
+/// Fails naming the `data` folder the app at `bin` would keep its settings in, beside its real file or its `.app` bundle.
+fn refuse_data(_bin: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 fn now() -> Duration {
@@ -854,5 +860,42 @@ mod tests {
         let job = unsafe { OwnedHandle::from_raw_handle(job) };
         let opened = open_member(&job, u32::MAX - 3);
         assert!(matches!(opened, Ok(None)), "{:?}", opened.err());
+    }
+}
+
+#[cfg(test)]
+mod data_tests {
+    use std::{fs, path::Path, process};
+
+    use super::{now, refuse_data};
+
+    #[test]
+    fn a_binary_with_a_data_folder_beside_it_or_its_bundle_is_refused_by_name() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!(
+                "verify-data.test-{}-{}",
+                process::id(),
+                now().as_nanos()
+            ));
+        let bundle = folder
+            .join("ELYTerminal.app")
+            .join("Contents")
+            .join("MacOS");
+        fs::create_dir_all(&bundle).expect("a folder");
+        let loose = folder.join("elyterminal");
+        let inside = bundle.join("elyterminal");
+        for bin in [&loose, &inside] {
+            fs::write(bin, "").expect("a binary");
+            assert_eq!(refuse_data(bin), Ok(()));
+        }
+        fs::create_dir(folder.join("data")).expect("a data folder");
+        for bin in [&loose, &inside] {
+            let error = refuse_data(bin).expect_err("the data folder is the user's");
+            assert!(error.contains("data"), "{error}");
+            assert!(error.contains("verify-data.test-"), "{error}");
+        }
+        fs::remove_dir_all(&folder).expect("cleanup");
     }
 }

@@ -80,6 +80,27 @@ fn the_door_s_file_is_the_user_s_alone() {
     fs::remove_dir_all(&dir).expect("removed");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_door_s_file_others_can_read_is_removed_and_named_with_its_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("ely-control-mode-{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("a folder");
+    let file = dir.join(FILE);
+    write_private(
+        &file, "1 a
+",
+    )
+    .expect("written");
+    private(&file).expect("the user's alone");
+    assert!(file.exists(), "a private file stays");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).expect("as a mount shows it");
+    let error = private(&file).expect_err("others can read it");
+    assert!(format!("{error:#}").contains("644"), "{error:#}");
+    assert!(!file.exists(), "the token goes");
+    fs::remove_dir_all(&dir).expect("removed");
+}
+
 #[test]
 fn a_line_that_drips_in_is_cut_at_its_deadline() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");

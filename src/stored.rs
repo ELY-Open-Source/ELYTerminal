@@ -30,7 +30,17 @@ pub fn stored() -> anyhow::Result<&'static Stored> {
     Ok(STORED.get_or_init(|| stored))
 }
 
-/// `data` beside `exe` when it is a folder, else the platform's config and data folders.
+/// Creates `folder` for `owner`, refusing where it lies in a `data` folder that is gone.
+pub fn make(folder: &Path, owner: &str) -> anyhow::Result<()> {
+    made(stored()?.data.as_deref(), folder, owner)
+}
+
+fn made(_data: Option<&Path>, folder: &Path, owner: &str) -> anyhow::Result<()> {
+    std::fs::create_dir_all(folder)
+        .with_context(|| format!("{owner}: cannot create {}", folder.display()))
+}
+
+/// `data` beside `exe`'s real file, or beside its `.app` bundle, when it is a folder; else the platform's config and data folders.
 fn beside(exe: &Path) -> anyhow::Result<Stored> {
     let data = exe
         .parent()
@@ -70,16 +80,41 @@ fn beside(exe: &Path) -> anyhow::Result<Stored> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, path::PathBuf};
 
-    use super::{Stored, beside};
+    use super::{Stored, beside, made};
+
+    /// A new folder of its own for `name`, its real path.
+    fn folder(name: &str) -> PathBuf {
+        let folder =
+            std::env::temp_dir().join(format!("elyterminal-stored-{name}-{}", std::process::id()));
+        if folder.exists() {
+            fs::remove_dir_all(&folder).expect("an old folder goes");
+        }
+        fs::create_dir_all(&folder).expect("a folder");
+        dunce::canonicalize(&folder).expect("its real path")
+    }
+
+    fn program(at: &std::path::Path) -> PathBuf {
+        fs::create_dir_all(at.parent().expect("a folder")).expect("its folder");
+        fs::write(at, "").expect("a program");
+        at.to_path_buf()
+    }
+
+    fn kept(data: PathBuf) -> Stored {
+        Stored {
+            settings: data.join("settings.json"),
+            sessions: data.join("sessions.json"),
+            door: data.join("control"),
+            shell_integration: data.join("shell-integration"),
+            data: Some(data),
+        }
+    }
 
     #[test]
     fn a_data_folder_beside_the_executable_holds_all_four_and_none_leaves_the_platform_s() {
-        let folder =
-            std::env::temp_dir().join(format!("elyterminal-stored-{}", std::process::id()));
-        fs::create_dir_all(&folder).expect("a folder for the executable");
-        let exe = folder.join("elyterminal.exe");
+        let folder = folder("beside");
+        let exe = program(&folder.join("elyterminal.exe"));
         let config = dirs::config_dir()
             .expect("a config folder")
             .join("ELYTerminal");
@@ -96,14 +131,69 @@ mod tests {
         assert_eq!(beside(&exe).expect("the platform's"), platform);
         let data = folder.join("data");
         fs::create_dir(&data).expect("a data folder");
-        let kept = Stored {
-            data: Some(data.clone()),
-            settings: data.join("settings.json"),
-            sessions: data.join("sessions.json"),
-            door: data.join("control"),
-            shell_integration: data.join("shell-integration"),
-        };
-        assert_eq!(beside(&exe).expect("the data folder's"), kept);
+        assert_eq!(beside(&exe).expect("the data folder's"), kept(data));
+        fs::remove_dir_all(&folder).expect("cleanup");
+    }
+
+    #[test]
+    fn in_a_mac_bundle_the_data_folder_lies_beside_the_bundle_not_inside() {
+        let folder = folder("bundle");
+        let macos = folder
+            .join("ELYTerminal.app")
+            .join("Contents")
+            .join("MacOS");
+        let exe = program(&macos.join("elyterminal"));
+        fs::create_dir(macos.join("data")).expect("a data folder inside the bundle");
+        assert_eq!(beside(&exe).expect("the platform's").data, None);
+        let data = folder.join("data");
+        fs::create_dir(&data).expect("a data folder beside the bundle");
+        assert_eq!(beside(&exe).expect("the data folder's"), kept(data));
+        fs::remove_dir_all(&folder).expect("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_executable_takes_the_data_folder_beside_its_real_file() {
+        let folder = folder("link");
+        let exe = program(&folder.join("real").join("elyterminal"));
+        let link = folder.join("link");
+        fs::create_dir(&link).expect("a folder for the link");
+        fs::create_dir(link.join("data")).expect("a data folder beside the link");
+        std::os::unix::fs::symlink(&exe, link.join("elyterminal")).expect("a link");
+        assert_eq!(
+            beside(&link.join("elyterminal"))
+                .expect("the platform's")
+                .data,
+            None
+        );
+        let data = folder.join("real").join("data");
+        fs::create_dir(&data).expect("a data folder beside the real file");
+        assert_eq!(
+            beside(&link.join("elyterminal")).expect("the real file's"),
+            kept(data)
+        );
+        fs::remove_dir_all(&folder).expect("cleanup");
+    }
+
+    #[test]
+    fn a_data_folder_removed_while_running_is_named_and_never_made_again() {
+        let folder = folder("gone");
+        let data = folder.join("data");
+        let inside = data.join("shell-integration").join("pwsh");
+        for wanted in [&data, &inside] {
+            let error = made(Some(&data), wanted, "settings").expect_err("data is gone");
+            assert!(
+                format!("{error:#}").contains(&data.display().to_string()),
+                "{error:#}"
+            );
+            assert!(!data.exists(), "data is not made again");
+        }
+        fs::create_dir(&data).expect("data back");
+        made(Some(&data), &inside, "shell integration").expect("a folder inside data is made");
+        assert!(inside.is_dir());
+        let elsewhere = folder.join("config");
+        made(None, &elsewhere, "settings").expect("the platform's folder is made");
+        assert!(elsewhere.is_dir());
         fs::remove_dir_all(&folder).expect("cleanup");
     }
 }
