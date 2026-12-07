@@ -21,6 +21,9 @@ struct Run {
     config: PathBuf,
     log: PathBuf,
     app: Option<Child>,
+    /// The job the app and every process it starts run in, so cleaning ends what the app left.
+    #[cfg(windows)]
+    job: Option<std::os::windows::io::OwnedHandle>,
 }
 
 /// Starts BINARY, by default the release build, and proves a window, a shell and a marker back from the PTY.
@@ -76,10 +79,17 @@ impl Run {
             log: home.join("log"),
             home,
             app: None,
+            #[cfg(windows)]
+            job: None,
         }
     }
 
     fn start(&mut self, mut command: Command) -> Result<(), String> {
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(
+            &mut command,
+            windows_sys::Win32::System::Threading::CREATE_SUSPENDED,
+        );
         let app = command
             .spawn()
             .map_err(|error| format!("could not start {}: {error}", self.bin.display()))?;
@@ -90,7 +100,167 @@ impl Run {
             self.home.display()
         );
         self.app = Some(app);
+        #[cfg(windows)]
+        self.contain()?;
         Ok(())
+    }
+
+    /// Puts the suspended app in a job of its own, then lets it run.
+    #[cfg(windows)]
+    fn contain(&mut self) -> Result<(), String> {
+        use std::os::windows::{
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
+            process::ChildExt,
+        };
+        use windows_sys::Win32::System::{
+            JobObjects::{AssignProcessToJobObject, CreateJobObjectW},
+            Threading::ResumeThread,
+        };
+        let app = self.app.as_ref().expect("the app was started");
+        let pid = app.id();
+        // SAFETY: a job with no attributes and no name.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(format!(
+                "could not make a job for the app ({pid}): {}",
+                io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: the handle was just made and nothing else owns it.
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        // SAFETY: both handles are open.
+        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), app.as_raw_handle()) } == 0 {
+            return Err(format!(
+                "could not put the app ({pid}) in its job: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        self.job = Some(job);
+        // SAFETY: the main thread's handle stays open while `app` lives.
+        if unsafe { ResumeThread(app.main_thread_handle().as_raw_handle()) } == u32::MAX {
+            return Err(format!(
+                "could not let the app ({pid}) run: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Ends every process left in the app's job and waits for each, so none holds the data folder.
+    #[cfg(windows)]
+    fn end_job(&mut self, failures: &mut Vec<String>) {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::{
+            Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::{
+                JobObjects::{
+                    IsProcessInJob, JobObjectBasicProcessIdList, QueryInformationJobObject,
+                    TerminateJobObject,
+                },
+                Threading::{
+                    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                    WaitForSingleObject,
+                },
+            },
+        };
+        /// JOBOBJECT_BASIC_PROCESS_ID_LIST with room for 64 ids.
+        #[repr(C)]
+        struct Listed {
+            assigned: u32,
+            listed: u32,
+            ids: [usize; 64],
+        }
+        let Some(job) = self.job.take() else {
+            return;
+        };
+        let mut list = Listed {
+            assigned: 0,
+            listed: 0,
+            ids: [0; 64],
+        };
+        // SAFETY: the buffer has the list's layout and its size is passed.
+        let listed = unsafe {
+            QueryInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectBasicProcessIdList,
+                (&raw mut list).cast(),
+                size_of::<Listed>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if listed == 0 {
+            failures.push(format!(
+                "could not list the processes in the app's job: {}",
+                io::Error::last_os_error()
+            ));
+            return;
+        }
+        let mut left = Vec::new();
+        for &id in &list.ids[..list.listed as usize] {
+            let pid = id as u32;
+            // SAFETY: a null handle is checked below.
+            let handle = unsafe {
+                OpenProcess(
+                    PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                    0,
+                    pid,
+                )
+            };
+            if handle.is_null() {
+                failures.push(format!(
+                    "could not open process {pid} in the app's job: {}",
+                    io::Error::last_os_error()
+                ));
+                continue;
+            }
+            // SAFETY: the handle was just opened and nothing else owns it.
+            let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+            let mut member = 0;
+            // SAFETY: both handles are open.
+            if unsafe { IsProcessInJob(handle.as_raw_handle(), job.as_raw_handle(), &mut member) }
+                == 0
+            {
+                failures.push(format!(
+                    "could not ask whether process {pid} is in the app's job: {}",
+                    io::Error::last_os_error()
+                ));
+            } else if member != 0 {
+                left.push((pid, handle));
+            }
+        }
+        // SAFETY: the job's handle is open.
+        if unsafe { TerminateJobObject(job.as_raw_handle(), KILLED) } == 0 {
+            failures.push(format!(
+                "could not end the app's job: {}",
+                io::Error::last_os_error()
+            ));
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut alive = Vec::new();
+        for (pid, handle) in &left {
+            let wait = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis() as u32;
+            // SAFETY: the handle is open.
+            match unsafe { WaitForSingleObject(handle.as_raw_handle(), wait) } {
+                WAIT_OBJECT_0 => {}
+                WAIT_TIMEOUT => alive.push(pid.to_string()),
+                _ => failures.push(format!(
+                    "could not wait for process {pid} in the app's job: {}",
+                    io::Error::last_os_error()
+                )),
+            }
+        }
+        if !alive.is_empty() {
+            failures.push(format!(
+                "processes {} the app left did not end in 20 seconds after verify ended its job",
+                alive.join(", ")
+            ));
+        } else if !left.is_empty() {
+            let pids: Vec<String> = left.iter().map(|(pid, _)| pid.to_string()).collect();
+            println!("verify: ended processes {} the app left", pids.join(", "));
+        }
     }
 
     /// The run's own home for the app and its `ctl`.
@@ -275,6 +445,8 @@ impl Run {
                 Ok(None) => stop(&mut app, &mut failures),
             }
         }
+        #[cfg(windows)]
+        self.end_job(&mut failures);
         if let Err(error) = fs::remove_dir_all(&self.home) {
             failures.push(format!(
                 "the data folder {} stays: {error}",
