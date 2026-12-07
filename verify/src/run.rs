@@ -688,9 +688,14 @@ mod tests {
     const SHELLS: &str = "VERIFY_TEST_SHELLS";
     const TEST: &str = "VERIFY_TEST_NAME";
     const SPAWN: &str = "VERIFY_TEST_SPAWN";
+    /// The children a spawning shell starts before it reports ready, every start required to succeed.
+    const READY_CHILDREN: usize = 4;
+    /// The most children a spawning shell starts in all.
+    const CHILDREN: usize = 32;
 
     /// The test binary, run again with `LEAVE`, is the app, then the shells it leaves in the data folder.
-    /// With `spawn` each shell keeps starting children there while verify cleans.
+    /// With `spawn` each shell starts `READY_CHILDREN` children there, reporting any error in place of ready,
+    /// then more up to `CHILDREN`, stopping at the first error, which after ready cannot be told from cleaning's refusal, so the test claims nothing about it.
     fn leave(test: &str, shells: usize, spawn: bool) {
         let exe = env::current_exe().expect("the test binary's path");
         match env::var(LEAVE).as_deref() {
@@ -713,31 +718,58 @@ mod tests {
                             .expect("a shell starts")
                     })
                     .collect();
-                let started: Vec<bool> = shells
-                    .iter_mut()
-                    .map(|shell| {
-                        BufReader::new(shell.stdout.take().expect("the shell's output"))
-                            .lines()
-                            .any(|line| line.expect("the shell's output") == "started")
-                    })
-                    .collect();
-                assert!(
-                    started.iter().all(|&started| started),
-                    "a shell ended before it started"
-                );
+                for shell in &mut shells {
+                    let report = BufReader::new(shell.stdout.take().expect("the shell's output"))
+                        .lines()
+                        .map(|line| line.expect("the shell's output"))
+                        .find(|line| line == "started" || line.starts_with("failed: "))
+                        .expect("a shell ended before it started");
+                    if report != "started" {
+                        let home = env::var_os("USERPROFILE").expect("the run's home");
+                        fs::write(
+                            Path::new(&home).join("log"),
+                            format!(
+                                "a shell's child before ready {report}
+"
+                            ),
+                        )
+                        .expect("the log");
+                        process::exit(2);
+                    }
+                }
                 process::exit(1);
             }
             Ok("shell") => {
-                writeln!(io::stdout(), "started").expect("the line to the app");
-                while env::var_os(SPAWN).is_some() {
-                    let child = Command::new(&exe)
+                let mut children = Vec::new();
+                let start = || {
+                    Command::new(&exe)
                         .args(["--exact", &env::var(TEST).expect("the test's name")])
                         .env_remove(SPAWN)
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
-                        .spawn();
-                    drop(child);
+                        .spawn()
+                };
+                if env::var_os(SPAWN).is_some() {
+                    for _ in 0..READY_CHILDREN {
+                        match start() {
+                            Ok(child) => children.push(child),
+                            Err(error) => {
+                                writeln!(io::stdout(), "failed: {error:?}")
+                                    .expect("the line to the app");
+                                process::exit(1);
+                            }
+                        }
+                    }
+                }
+                writeln!(io::stdout(), "started").expect("the line to the app");
+                if env::var_os(SPAWN).is_some() {
+                    while children.len() < CHILDREN {
+                        match start() {
+                            Ok(child) => children.push(child),
+                            Err(_) => break,
+                        }
+                    }
                 }
                 loop {
                     thread::park();
