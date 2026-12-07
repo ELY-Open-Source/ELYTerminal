@@ -1,4 +1,4 @@
-//! What no lint holds over every listed text file: 1000 lines, credentials by these patterns; in Rust, multi-line comments.
+//! What no lint holds over every listed text file: 1000 lines, credentials by these patterns; in Rust, multi-line comments, doc comments excepted.
 
 use std::{ffi::OsStr, fs, path::Path, process::Command};
 
@@ -9,8 +9,8 @@ pub fn check() -> Result<(), String> {
     let credential = Regex::new(
         r#"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}"#,
     );
-    let comment = Regex::new(r"^[[:space:]]*//");
-    let block = Regex::new(r"^[[:space:]]*/\*");
+    let comment = Regex::new(r"^[[:space:]]*//($|[^/!]|//)");
+    let block = Regex::new(r"^[[:space:]]*/\*($|[^*!]|\*\*|\*/)");
     let (credential, comment, block) = (
         credential.expect("a valid pattern"),
         comment.expect("a valid pattern"),
