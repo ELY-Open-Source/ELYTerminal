@@ -217,8 +217,8 @@ fn a_program_at_a_path_not_in_utf_8_counts_for_none() {
 fn a_relative_folder_counts_for_none() {
     // Tests run in the crate, whose scripts folder holds a program.
     let scripts = OsStr::new("scripts");
-    assert!(program(Path::new("scripts/check.sh")));
-    assert!(find("check.sh", scripts, false).is_err());
+    assert!(program(Path::new("scripts/linux.sh")));
+    assert!(find("linux.sh", scripts, false).is_err());
 }
 
 #[test]

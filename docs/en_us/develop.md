@@ -13,4 +13,4 @@ sudo apt-get install pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11
 
 The app writes its log to stderr, its own info lines and Ely's. `RUST_LOG=elyterminal=debug,ely_gpui_component=info` writes more; `trace` logs each paint. A Windows release build opens no console: `elyterminal.exe 2> log.txt` keeps its log.
 
-`scripts/check.sh` runs fmt, clippy, the tests and `scripts/lint.sh` (the 1000-line rule, credentials, comments, versioned names and color literals). [AGENTS.md](../../AGENTS.md) covers the rules and the decisions no code holds.
+`cargo verify` first checks that cargo is huacnlee's and stops otherwise, then runs fmt, clippy, the release build, the tests, a real run and the mechanical checks. [AGENTS.md](../../AGENTS.md) covers the rules and the decisions no code holds.

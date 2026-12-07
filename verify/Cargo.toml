@@ -7,6 +7,7 @@ description = "ELYTerminal's gate: `cargo verify`."
 publish = false
 
 [dependencies]
+ra-ap-rustc_lexer = "0.145.0"
 regex = "1"
 
 [target.'cfg(unix)'.dependencies]
