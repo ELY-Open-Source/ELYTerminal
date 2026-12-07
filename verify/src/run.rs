@@ -745,6 +745,8 @@ mod tests {
                     .expect("the record");
                 let mut children = Vec::new();
                 for count in 1..=CHILDREN {
+                    // Noted first, so an attempt whose result never came stays visible.
+                    writeln!(record, "attempt {count}").expect("the record");
                     let child = Command::new(&exe)
                         .args(["--exact", &env::var(TEST).expect("the test's name")])
                         .env_remove(SPAWN)
@@ -758,9 +760,9 @@ mod tests {
                         Err(error)
                             if error.raw_os_error() == Some(ERROR_NOT_ENOUGH_QUOTA as i32) =>
                         {
-                            "refused".to_owned()
+                            format!("refused {count}")
                         }
-                        Err(error) => format!("failed: {error:?}"),
+                        Err(error) => format!("failed {count}: {error:?}"),
                     };
                     writeln!(record, "{line}").expect("the record");
                     if count == 1 {
@@ -803,18 +805,16 @@ mod tests {
         }
         let started = run.start(command);
         let walked = started.and_then(|()| run.wait_for(60, "exit", |_| Ok(false)));
-        if spawn {
-            let mut noted = fs::OpenOptions::new()
+        let noted = spawn.then(|| {
+            fs::OpenOptions::new()
                 .append(true)
                 .open(&record)
-                .expect("the record");
-            writeln!(noted, "cleaning").expect("the record");
-        }
+                .and_then(|mut noted| writeln!(noted, "cleaning"))
+        });
         let cleaned = run.clean();
         let spawns = spawn.then(|| {
-            let spawns = fs::read_to_string(&record).expect("the record");
-            fs::remove_file(&record).expect("the record goes");
-            spawns
+            let spawns = fs::read_to_string(&record);
+            (spawns, fs::remove_file(&record))
         });
         assert!(!home.exists(), "{} stays: {cleaned:?}", home.display());
         assert!(
@@ -824,23 +824,128 @@ mod tests {
             "{walked:?}"
         );
         assert_eq!(cleaned, Ok(()));
-        if let Some(spawns) = spawns {
+        if let Some(noted) = noted {
+            assert!(noted.is_ok(), "could not mark the record: {noted:?}");
+        }
+        if let Some((spawns, removed)) = spawns {
+            assert!(removed.is_ok(), "the record stays: {removed:?}");
+            let spawns = spawns.expect("the record");
             println!(
                 "the spawning shell's record:
 {spawns}"
             );
-            let before: Vec<&str> = spawns
-                .lines()
-                .take_while(|&line| line != "cleaning")
-                .collect();
-            assert!(
-                !spawns.lines().any(|line| line.starts_with("failed: ")),
-                "a start failed other than by the job's refusal: {spawns}"
-            );
-            assert!(
-                before.iter().any(|line| line.starts_with("spawned ")),
-                "no child was started before cleaning began: {spawns}"
-            );
+            assert_eq!(check_record(&spawns), Ok(()), "{spawns}");
+        }
+    }
+
+    /// What a spawning shell's record must hold. A result the job's end cut off is seen only as an attempt with none.
+    fn check_record(record: &str) -> Result<(), String> {
+        let lines: Vec<&str> = record.lines().collect();
+        let cleaning = lines
+            .iter()
+            .position(|&line| line == "cleaning")
+            .ok_or("no cleaning mark")?;
+        if let Some(failed) = lines.iter().find(|line| line.starts_with("failed ")) {
+            return Err(format!(
+                "a start failed other than by the job's refusal: {failed}"
+            ));
+        }
+        if let Some(refused) = lines[..cleaning]
+            .iter()
+            .find(|line| line.starts_with("refused "))
+        {
+            return Err(format!(
+                "a start was refused before cleaning began: {refused}"
+            ));
+        }
+        let attempts: Vec<&str> = lines
+            .iter()
+            .filter_map(|line| line.strip_prefix("attempt "))
+            .collect();
+        for (at, count) in attempts.iter().enumerate() {
+            let answered = lines.iter().any(|line| {
+                [format!("spawned {count}"), format!("refused {count}")].contains(&line.to_string())
+            });
+            if !answered && at + 1 < attempts.len() {
+                return Err(format!(
+                    "attempt {count} has no result, and a later one came"
+                ));
+            }
+        }
+        if !lines[..cleaning]
+            .iter()
+            .any(|line| line.starts_with("spawned "))
+        {
+            return Err("no child was started before cleaning began".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_record_check_holds_order_and_results() {
+        let passing = [
+            "attempt 1
+spawned 1
+cleaning
+",
+            "attempt 1
+spawned 1
+attempt 2
+cleaning
+refused 2
+",
+            "attempt 1
+spawned 1
+attempt 2
+cleaning
+",
+        ];
+        for record in passing {
+            assert_eq!(check_record(record), Ok(()), "{record}");
+        }
+        let failing = [
+            (
+                "attempt 1
+spawned 1
+attempt 2
+refused 2
+cleaning
+",
+                "a start was refused before cleaning began: refused 2",
+            ),
+            (
+                "attempt 1
+spawned 1
+attempt 2
+attempt 3
+spawned 3
+cleaning
+",
+                "attempt 2 has no result, and a later one came",
+            ),
+            (
+                "attempt 1
+failed 1: NotFound
+cleaning
+",
+                "a start failed other than by the job's refusal: failed 1: NotFound",
+            ),
+            (
+                "attempt 1
+cleaning
+spawned 1
+",
+                "no child was started before cleaning began",
+            ),
+            (
+                "attempt 1
+spawned 1
+",
+                "no cleaning mark",
+            ),
+        ];
+        for (record, error) in failing {
+            assert_eq!(check_record(record), Err(error.to_owned()), "{record}");
         }
     }
 
