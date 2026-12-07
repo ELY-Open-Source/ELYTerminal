@@ -207,8 +207,20 @@ fn write_private(file: &Path, text: &str) -> anyhow::Result<()> {
 /// Removes `file` and fails when its mode lets group or others read it, as a FAT drive's mount can.
 #[cfg(unix)]
 fn private(file: &Path) -> anyhow::Result<()> {
-    let _ = file;
-    Ok(())
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(file)
+        .with_context(|| format!("cannot read {}'s mode", file.display()))?
+        .permissions()
+        .mode()
+        & 0o777;
+    if mode & 0o077 == 0 {
+        return Ok(());
+    }
+    fs::remove_file(file).with_context(|| format!("cannot remove {}", file.display()))?;
+    bail!(
+        "{} has mode {mode:o}, so others could read the token; it is removed",
+        file.display()
+    )
 }
 
 /// Answers each caller in turn until the door shuts.

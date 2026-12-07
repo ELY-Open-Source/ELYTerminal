@@ -45,7 +45,7 @@ The settings window saves each change at once to `settings.json` in the platform
 - Linux: `$XDG_CONFIG_HOME/ELYTerminal/settings.json`, else `~/.config/ELYTerminal/settings.json`
 - Windows: `%APPDATA%\ELYTerminal\settings.json`
 
-To keep settings with the app, create a folder named `data` beside the executable: ELYTerminal then keeps `settings.json`, saved sessions, the control file and shell-integration scripts there instead of the platform's config and data folders. Only the update download cache stays in the platform's cache folder.
+To keep settings with the app, create a folder named `data` beside the executable: ELYTerminal then keeps `settings.json`, saved sessions, the control file and its shell-integration scripts there instead of in the platform's config and data folders. The update download cache stays in the platform's cache folder; see [docs/en_us/install.md](docs/en_us/install.md#portable-data-folder) for macOS, Linux and removal details.
 
 A file that does not parse, or holds a value out of range, stops the start with an error naming the file and the field. The app never overwrites it.
 

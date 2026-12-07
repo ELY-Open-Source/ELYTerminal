@@ -5,7 +5,7 @@ use std::{
     sync::OnceLock,
 };
 
-use anyhow::Context as _;
+use anyhow::{Context as _, bail};
 
 /// The paths of what the app stores.
 #[derive(Debug, PartialEq)]
@@ -35,17 +35,48 @@ pub fn make(folder: &Path, owner: &str) -> anyhow::Result<()> {
     made(stored()?.data.as_deref(), folder, owner)
 }
 
-fn made(_data: Option<&Path>, folder: &Path, owner: &str) -> anyhow::Result<()> {
+fn made(data: Option<&Path>, folder: &Path, owner: &str) -> anyhow::Result<()> {
+    if let Some(data) = data.filter(|data| folder.starts_with(data)) {
+        match std::fs::metadata(data) {
+            Ok(found) if found.is_dir() => {}
+            Ok(_) => bail!(
+                "{owner}: the data folder {} is not a folder",
+                data.display()
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                bail!(
+                    "{owner}: the data folder {} is gone and is not made again",
+                    data.display()
+                )
+            }
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("{owner}: {} does not read", data.display()));
+            }
+        }
+    }
     std::fs::create_dir_all(folder)
         .with_context(|| format!("{owner}: cannot create {}", folder.display()))
 }
 
 /// `data` beside `exe`'s real file, or beside its `.app` bundle, when it is a folder; else the platform's config and data folders.
 fn beside(exe: &Path) -> anyhow::Result<Stored> {
-    let data = exe
+    let real = dunce::canonicalize(exe)
+        .with_context(|| format!("stored: {} does not resolve", exe.display()))?;
+    let mut folder = real
         .parent()
-        .with_context(|| format!("stored: {} lies in no folder", exe.display()))?
-        .join("data");
+        .with_context(|| format!("stored: {} lies in no folder", real.display()))?;
+    if folder.ends_with(Path::new("Contents").join("MacOS"))
+        && let Some(bundle) = folder.parent().and_then(Path::parent)
+        && bundle
+            .extension()
+            .is_some_and(|extension| extension == "app")
+    {
+        folder = bundle
+            .parent()
+            .with_context(|| format!("stored: {} lies in no folder", bundle.display()))?;
+    }
+    let data = folder.join("data");
     let folder = match std::fs::metadata(&data) {
         Ok(found) => found.is_dir(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,

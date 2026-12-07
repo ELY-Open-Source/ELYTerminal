@@ -54,8 +54,31 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
 }
 
 /// Fails naming the `data` folder the app at `bin` would keep its settings in, beside its real file or its `.app` bundle.
-fn refuse_data(_bin: &Path) -> Result<(), String> {
-    Ok(())
+fn refuse_data(bin: &Path) -> Result<(), String> {
+    let real = fs::canonicalize(bin)
+        .map_err(|error| format!("could not resolve {}: {error}", bin.display()))?;
+    let mut folder = real
+        .parent()
+        .ok_or_else(|| format!("{} lies in no folder", real.display()))?;
+    if folder.ends_with(Path::new("Contents").join("MacOS"))
+        && let Some(bundle) = folder.parent().and_then(Path::parent)
+        && bundle
+            .extension()
+            .is_some_and(|extension| extension == "app")
+        && let Some(beside) = bundle.parent()
+    {
+        folder = beside;
+    }
+    let data = folder.join("data");
+    match fs::metadata(&data) {
+        Ok(_) => Err(format!(
+            "{} lies beside {}, and the app would keep its settings there; the real run does not start",
+            data.display(),
+            bin.display()
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("could not read {}: {error}", data.display())),
+    }
 }
 
 fn now() -> Duration {
