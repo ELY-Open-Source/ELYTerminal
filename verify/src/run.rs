@@ -667,9 +667,11 @@ mod tests {
     const LEAVE: &str = "VERIFY_TEST_LEAVE";
     const SHELLS: &str = "VERIFY_TEST_SHELLS";
     const TEST: &str = "VERIFY_TEST_NAME";
+    const SPAWN: &str = "VERIFY_TEST_SPAWN";
 
     /// The test binary, run again with `LEAVE`, is the app, then the shells it leaves in the data folder.
-    fn leave(test: &str, shells: usize) {
+    /// With `spawn` each shell keeps starting children there while verify cleans.
+    fn leave(test: &str, shells: usize, spawn: bool) {
         let exe = env::current_exe().expect("the test binary's path");
         match env::var(LEAVE).as_deref() {
             Ok("app") => {
@@ -707,6 +709,16 @@ mod tests {
             }
             Ok("shell") => {
                 writeln!(io::stdout(), "started").expect("the line to the app");
+                while env::var_os(SPAWN).is_some() {
+                    let child = Command::new(&exe)
+                        .args(["--exact", &env::var(TEST).expect("the test's name")])
+                        .env_remove(SPAWN)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn();
+                    drop(child);
+                }
                 loop {
                     thread::park();
                 }
@@ -732,6 +744,9 @@ mod tests {
             .env(SHELLS, shells.to_string())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if spawn {
+            command.env(SPAWN, "1");
+        }
         let started = run.start(command);
         let walked = started.and_then(|()| run.wait_for(60, "exit", |_| Ok(false)));
         let cleaned = run.clean();
@@ -750,6 +765,7 @@ mod tests {
         leave(
             "run::tests::the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started",
             1,
+            false,
         );
     }
 
@@ -759,6 +775,17 @@ mod tests {
         leave(
             "run::tests::the_data_folder_goes_when_the_app_left_70_shells",
             70,
+            false,
+        );
+    }
+
+    /// A member that keeps starting children in the data folder while verify cleans.
+    #[test]
+    fn the_data_folder_goes_while_a_shell_keeps_starting_children() {
+        leave(
+            "run::tests::the_data_folder_goes_while_a_shell_keeps_starting_children",
+            1,
+            true,
         );
     }
 
