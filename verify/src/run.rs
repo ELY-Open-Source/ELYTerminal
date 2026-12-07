@@ -115,8 +115,6 @@ impl Run {
         use windows_sys::Win32::System::{
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-                SetInformationJobObject,
             },
             Threading::ResumeThread,
         };
@@ -132,21 +130,9 @@ impl Run {
         }
         // SAFETY: the handle was just made and nothing else owns it.
         let job = unsafe { OwnedHandle::from_raw_handle(job) };
-        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        // SAFETY: the limits are the class's structure and their size is passed.
-        let limited = unsafe {
-            SetInformationJobObject(
-                job.as_raw_handle(),
-                JobObjectExtendedLimitInformation,
-                (&raw const limits).cast(),
-                size_of_val(&limits) as u32,
-            )
-        };
-        if limited == 0 {
+        if let Err(error) = limit_job(&job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, 0) {
             return Err(format!(
-                "could not make the app's ({pid}) job end its processes when verify lets go of it: {}",
-                io::Error::last_os_error()
+                "could not make the app's ({pid}) job end its processes when verify lets go of it: {error}"
             ));
         }
         // SAFETY: both handles are open.
@@ -173,64 +159,72 @@ impl Run {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::{
             Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
-            System::{JobObjects::TerminateJobObject, Threading::WaitForSingleObject},
+            System::{
+                JobObjects::{
+                    JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    TerminateJobObject,
+                },
+                Threading::WaitForSingleObject,
+            },
         };
         let Some(job) = self.job.take() else {
             return;
         };
+        // No process joins the job from here on, so the listing below holds every member.
+        if let Err(error) = limit_job(
+            &job,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+            1,
+        ) {
+            failures.push(format!(
+                "could not close the app's job to new processes: {error}"
+            ));
+        }
+        let listed = job_pids(&job);
+        let mut left = Vec::new();
+        for &pid in listed.iter().flatten() {
+            match open_member(&job, pid) {
+                Ok(Some(handle)) => left.push((pid, handle)),
+                Ok(None) => {}
+                Err(error) => failures.push(error),
+            }
+        }
+        // SAFETY: the job's handle is open.
+        if unsafe { TerminateJobObject(job.as_raw_handle(), KILLED) } == 0 {
+            failures.push(format!(
+                "could not end the app's job: {}",
+                io::Error::last_os_error()
+            ));
+            return;
+        }
+        if let Err(error) = listed {
+            failures.push(error);
+            return;
+        }
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut ended = Vec::new();
-        // A process leaves the job's list once ended, still holding its handles, so each pass opens them first.
-        loop {
-            let listed = job_pids(&job);
-            let mut left = Vec::new();
-            for &pid in listed.iter().flatten() {
-                match open_member(&job, pid) {
-                    Ok(Some(handle)) => left.push((pid, handle)),
-                    Ok(None) => {}
-                    Err(error) => failures.push(error),
-                }
-            }
-            // SAFETY: the job's handle is open.
-            if unsafe { TerminateJobObject(job.as_raw_handle(), KILLED) } == 0 {
-                failures.push(format!(
-                    "could not end the app's job: {}",
+        let mut alive = Vec::new();
+        for (pid, handle) in &left {
+            ended.push(*pid);
+            let wait = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis() as u32;
+            // SAFETY: the handle is open.
+            match unsafe { WaitForSingleObject(handle.as_raw_handle(), wait) } {
+                WAIT_OBJECT_0 => {}
+                WAIT_TIMEOUT => alive.push(pid.to_string()),
+                _ => failures.push(format!(
+                    "could not wait for process {pid} in the app's job: {}",
                     io::Error::last_os_error()
-                ));
-                return;
+                )),
             }
-            if let Err(error) = listed {
-                failures.push(error);
-                return;
-            }
-            if left.is_empty() {
-                break;
-            }
-            let mut alive = Vec::new();
-            for (pid, handle) in &left {
-                if !ended.contains(pid) {
-                    ended.push(*pid);
-                }
-                let wait = deadline
-                    .saturating_duration_since(Instant::now())
-                    .as_millis() as u32;
-                // SAFETY: the handle is open.
-                match unsafe { WaitForSingleObject(handle.as_raw_handle(), wait) } {
-                    WAIT_OBJECT_0 => {}
-                    WAIT_TIMEOUT => alive.push(pid.to_string()),
-                    _ => failures.push(format!(
-                        "could not wait for process {pid} in the app's job: {}",
-                        io::Error::last_os_error()
-                    )),
-                }
-            }
-            if !alive.is_empty() {
-                failures.push(format!(
-                    "processes {} the app left did not end in 20 seconds after verify ended its job",
-                    alive.join(", ")
-                ));
-                return;
-            }
+        }
+        if !alive.is_empty() {
+            failures.push(format!(
+                "processes {} the app left did not end in 20 seconds after verify ended its job",
+                alive.join(", ")
+            ));
+            return;
         }
         if !ended.is_empty() {
             let pids: Vec<String> = ended.iter().map(u32::to_string).collect();
@@ -434,6 +428,32 @@ impl Run {
             Err(failures.join("; "))
         }
     }
+}
+
+/// Sets the job's limits: `flags`, and `active` processes at most when they hold the active-process limit.
+#[cfg(windows)]
+fn limit_job(job: &std::os::windows::io::OwnedHandle, flags: u32, active: u32) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = flags;
+    limits.BasicLimitInformation.ActiveProcessLimit = active;
+    // SAFETY: the limits are the class's structure and their size is passed.
+    let limited = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        )
+    };
+    if limited == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// The ids of every process in the job, the list sized by the job's own count.
