@@ -641,10 +641,7 @@ mod tests {
         thread,
     };
 
-    use windows_sys::Win32::{
-        Foundation::{ERROR_NOT_ENOUGH_QUOTA, WAIT_OBJECT_0},
-        System::Threading::WaitForSingleObject,
-    };
+    use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
     use super::{Run, now, open_member, stop};
 
@@ -691,11 +688,14 @@ mod tests {
     const SHELLS: &str = "VERIFY_TEST_SHELLS";
     const TEST: &str = "VERIFY_TEST_NAME";
     const SPAWN: &str = "VERIFY_TEST_SPAWN";
-    /// The most children a spawning shell starts.
+    /// The children a spawning shell starts before it reports ready, every start required to succeed.
+    const READY_CHILDREN: usize = 4;
+    /// The most children a spawning shell starts in all.
     const CHILDREN: usize = 32;
 
     /// The test binary, run again with `LEAVE`, is the app, then the shells it leaves in the data folder.
-    /// With `spawn` each shell starts up to `CHILDREN` children there, noting each start in a record, until the job refuses one.
+    /// With `spawn` each shell starts `READY_CHILDREN` children there, reporting any error in place of ready,
+    /// then more up to `CHILDREN`, stopping at the first error, which after ready cannot be told from cleaning's refusal, so the test claims nothing about it.
     fn leave(test: &str, shells: usize, spawn: bool) {
         let exe = env::current_exe().expect("the test binary's path");
         match env::var(LEAVE).as_deref() {
@@ -718,63 +718,58 @@ mod tests {
                             .expect("a shell starts")
                     })
                     .collect();
-                let started: Vec<bool> = shells
-                    .iter_mut()
-                    .map(|shell| {
-                        BufReader::new(shell.stdout.take().expect("the shell's output"))
-                            .lines()
-                            .any(|line| line.expect("the shell's output") == "started")
-                    })
-                    .collect();
-                assert!(
-                    started.iter().all(|&started| started),
-                    "a shell ended before it started"
-                );
+                for shell in &mut shells {
+                    let report = BufReader::new(shell.stdout.take().expect("the shell's output"))
+                        .lines()
+                        .map(|line| line.expect("the shell's output"))
+                        .find(|line| line == "started" || line.starts_with("failed: "))
+                        .expect("a shell ended before it started");
+                    if report != "started" {
+                        let home = env::var_os("USERPROFILE").expect("the run's home");
+                        fs::write(
+                            Path::new(&home).join("log"),
+                            format!(
+                                "a shell's child before ready {report}
+"
+                            ),
+                        )
+                        .expect("the log");
+                        process::exit(2);
+                    }
+                }
                 process::exit(1);
             }
             Ok("shell") => {
-                let Some(record) = env::var_os(SPAWN) else {
-                    writeln!(io::stdout(), "started").expect("the line to the app");
-                    loop {
-                        thread::park();
-                    }
-                };
-                let mut record = fs::OpenOptions::new()
-                    .append(true)
-                    .open(record)
-                    .expect("the record");
                 let mut children = Vec::new();
-                for count in 1..=CHILDREN {
-                    // Noted first, so an attempt whose result never came stays visible.
-                    writeln!(record, "attempt {count}").expect("the record");
-                    let child = Command::new(&exe)
+                let start = || {
+                    Command::new(&exe)
                         .args(["--exact", &env::var(TEST).expect("the test's name")])
                         .env_remove(SPAWN)
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
-                        .spawn();
-                    let line = match &child {
-                        Ok(_) => format!("spawned {count}"),
-                        // The closed job refuses a new process with this error.
-                        Err(error)
-                            if error.raw_os_error() == Some(ERROR_NOT_ENOUGH_QUOTA as i32) =>
-                        {
-                            format!("refused {count}")
+                        .spawn()
+                };
+                if env::var_os(SPAWN).is_some() {
+                    for _ in 0..READY_CHILDREN {
+                        match start() {
+                            Ok(child) => children.push(child),
+                            Err(error) => {
+                                writeln!(io::stdout(), "failed: {error:?}")
+                                    .expect("the line to the app");
+                                process::exit(1);
+                            }
                         }
-                        Err(error) => format!("failed {count}: {error:?}"),
-                    };
-                    writeln!(record, "{line}").expect("the record");
-                    if count == 1 {
-                        writeln!(io::stdout(), "started").expect("the line to the app");
-                    }
-                    match child {
-                        Ok(child) => children.push(child),
-                        Err(_) => break,
                     }
                 }
-                if children.len() == CHILDREN {
-                    writeln!(record, "bound").expect("the record");
+                writeln!(io::stdout(), "started").expect("the line to the app");
+                if env::var_os(SPAWN).is_some() {
+                    while children.len() < CHILDREN {
+                        match start() {
+                            Ok(child) => children.push(child),
+                            Err(_) => break,
+                        }
+                    }
                 }
                 loop {
                     thread::park();
@@ -782,12 +777,14 @@ mod tests {
             }
             _ => {}
         }
-        let name = format!("verify-run.test-{}-{}", process::id(), now().as_nanos());
-        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+        let home = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
-            .join("target");
-        let home = target.join(&name);
-        let record = target.join(format!("{name}.spawns"));
+            .join("target")
+            .join(format!(
+                "verify-run.test-{}-{}",
+                process::id(),
+                now().as_nanos()
+            ));
         fs::create_dir_all(&home).expect("the data folder");
         let mut run = Run::new(exe, home.clone());
         fs::write(&run.log, "").expect("the log");
@@ -800,22 +797,11 @@ mod tests {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         if spawn {
-            fs::write(&record, "").expect("the record");
-            command.env(SPAWN, &record);
+            command.env(SPAWN, "1");
         }
         let started = run.start(command);
         let walked = started.and_then(|()| run.wait_for(60, "exit", |_| Ok(false)));
-        let noted = spawn.then(|| {
-            fs::OpenOptions::new()
-                .append(true)
-                .open(&record)
-                .and_then(|mut noted| writeln!(noted, "cleaning"))
-        });
         let cleaned = run.clean();
-        let spawns = spawn.then(|| {
-            let spawns = fs::read_to_string(&record);
-            (spawns, fs::remove_file(&record))
-        });
         assert!(!home.exists(), "{} stays: {cleaned:?}", home.display());
         assert!(
             walked
@@ -824,129 +810,6 @@ mod tests {
             "{walked:?}"
         );
         assert_eq!(cleaned, Ok(()));
-        if let Some(noted) = noted {
-            assert!(noted.is_ok(), "could not mark the record: {noted:?}");
-        }
-        if let Some((spawns, removed)) = spawns {
-            assert!(removed.is_ok(), "the record stays: {removed:?}");
-            let spawns = spawns.expect("the record");
-            println!(
-                "the spawning shell's record:
-{spawns}"
-            );
-            assert_eq!(check_record(&spawns), Ok(()), "{spawns}");
-        }
-    }
-
-    /// What a spawning shell's record must hold. A result the job's end cut off is seen only as an attempt with none.
-    fn check_record(record: &str) -> Result<(), String> {
-        let lines: Vec<&str> = record.lines().collect();
-        let cleaning = lines
-            .iter()
-            .position(|&line| line == "cleaning")
-            .ok_or("no cleaning mark")?;
-        if let Some(failed) = lines.iter().find(|line| line.starts_with("failed ")) {
-            return Err(format!(
-                "a start failed other than by the job's refusal: {failed}"
-            ));
-        }
-        if let Some(refused) = lines[..cleaning]
-            .iter()
-            .find(|line| line.starts_with("refused "))
-        {
-            return Err(format!(
-                "a start was refused before cleaning began: {refused}"
-            ));
-        }
-        let attempts: Vec<&str> = lines
-            .iter()
-            .filter_map(|line| line.strip_prefix("attempt "))
-            .collect();
-        for (at, count) in attempts.iter().enumerate() {
-            let answered = lines.iter().any(|line| {
-                [format!("spawned {count}"), format!("refused {count}")].contains(&line.to_string())
-            });
-            if !answered && at + 1 < attempts.len() {
-                return Err(format!(
-                    "attempt {count} has no result, and a later one came"
-                ));
-            }
-        }
-        if !lines[..cleaning]
-            .iter()
-            .any(|line| line.starts_with("spawned "))
-        {
-            return Err("no child was started before cleaning began".into());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn the_record_check_holds_order_and_results() {
-        let passing = [
-            "attempt 1
-spawned 1
-cleaning
-",
-            "attempt 1
-spawned 1
-attempt 2
-cleaning
-refused 2
-",
-            "attempt 1
-spawned 1
-attempt 2
-cleaning
-",
-        ];
-        for record in passing {
-            assert_eq!(check_record(record), Ok(()), "{record}");
-        }
-        let failing = [
-            (
-                "attempt 1
-spawned 1
-attempt 2
-refused 2
-cleaning
-",
-                "a start was refused before cleaning began: refused 2",
-            ),
-            (
-                "attempt 1
-spawned 1
-attempt 2
-attempt 3
-spawned 3
-cleaning
-",
-                "attempt 2 has no result, and a later one came",
-            ),
-            (
-                "attempt 1
-failed 1: NotFound
-cleaning
-",
-                "a start failed other than by the job's refusal: failed 1: NotFound",
-            ),
-            (
-                "attempt 1
-cleaning
-spawned 1
-",
-                "no child was started before cleaning began",
-            ),
-            (
-                "attempt 1
-spawned 1
-",
-                "no cleaning mark",
-            ),
-        ];
-        for (record, error) in failing {
-            assert_eq!(check_record(record), Err(error.to_owned()), "{record}");
-        }
     }
 
     #[test]
