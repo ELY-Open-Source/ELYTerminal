@@ -113,7 +113,11 @@ impl Run {
             process::ChildExt,
         };
         use windows_sys::Win32::System::{
-            JobObjects::{AssignProcessToJobObject, CreateJobObjectW},
+            JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+                SetInformationJobObject,
+            },
             Threading::ResumeThread,
         };
         let app = self.app.as_ref().expect("the app was started");
@@ -128,6 +132,23 @@ impl Run {
         }
         // SAFETY: the handle was just made and nothing else owns it.
         let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: the limits are the class's structure and their size is passed.
+        let limited = unsafe {
+            SetInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of_val(&limits) as u32,
+            )
+        };
+        if limited == 0 {
+            return Err(format!(
+                "could not make the app's ({pid}) job end its processes when verify lets go of it: {}",
+                io::Error::last_os_error()
+            ));
+        }
         // SAFETY: both handles are open.
         if unsafe { AssignProcessToJobObject(job.as_raw_handle(), app.as_raw_handle()) } == 0 {
             return Err(format!(
@@ -146,91 +167,73 @@ impl Run {
         Ok(())
     }
 
-    /// Ends every process left in the app's job and waits for each, so none holds the data folder.
+    /// Ends the app's job and waits until none of its processes runs, so none holds the data folder.
     #[cfg(windows)]
     fn end_job(&mut self, failures: &mut Vec<String>) {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::{
             Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
-            System::{
-                JobObjects::{
-                    JobObjectBasicProcessIdList, QueryInformationJobObject, TerminateJobObject,
-                },
-                Threading::WaitForSingleObject,
-            },
+            System::{JobObjects::TerminateJobObject, Threading::WaitForSingleObject},
         };
-        /// JOBOBJECT_BASIC_PROCESS_ID_LIST with room for 64 ids.
-        #[repr(C)]
-        struct Listed {
-            assigned: u32,
-            listed: u32,
-            ids: [usize; 64],
-        }
         let Some(job) = self.job.take() else {
             return;
         };
-        let mut list = Listed {
-            assigned: 0,
-            listed: 0,
-            ids: [0; 64],
-        };
-        // SAFETY: the buffer has the list's layout and its size is passed.
-        let listed = unsafe {
-            QueryInformationJobObject(
-                job.as_raw_handle(),
-                JobObjectBasicProcessIdList,
-                (&raw mut list).cast(),
-                size_of::<Listed>() as u32,
-                std::ptr::null_mut(),
-            )
-        };
-        if listed == 0 {
-            failures.push(format!(
-                "could not list the processes in the app's job: {}",
-                io::Error::last_os_error()
-            ));
-            return;
-        }
-        let mut left = Vec::new();
-        for &id in &list.ids[..list.listed as usize] {
-            let pid = id as u32;
-            match open_member(&job, pid) {
-                Ok(Some(handle)) => left.push((pid, handle)),
-                Ok(None) => {}
-                Err(error) => failures.push(error),
-            }
-        }
-        // SAFETY: the job's handle is open.
-        if unsafe { TerminateJobObject(job.as_raw_handle(), KILLED) } == 0 {
-            failures.push(format!(
-                "could not end the app's job: {}",
-                io::Error::last_os_error()
-            ));
-            return;
-        }
         let deadline = Instant::now() + Duration::from_secs(20);
-        let mut alive = Vec::new();
-        for (pid, handle) in &left {
-            let wait = deadline
-                .saturating_duration_since(Instant::now())
-                .as_millis() as u32;
-            // SAFETY: the handle is open.
-            match unsafe { WaitForSingleObject(handle.as_raw_handle(), wait) } {
-                WAIT_OBJECT_0 => {}
-                WAIT_TIMEOUT => alive.push(pid.to_string()),
-                _ => failures.push(format!(
-                    "could not wait for process {pid} in the app's job: {}",
+        let mut ended = Vec::new();
+        // A process leaves the job's list once ended, still holding its handles, so each pass opens them first.
+        loop {
+            let listed = job_pids(&job);
+            let mut left = Vec::new();
+            for &pid in listed.iter().flatten() {
+                match open_member(&job, pid) {
+                    Ok(Some(handle)) => left.push((pid, handle)),
+                    Ok(None) => {}
+                    Err(error) => failures.push(error),
+                }
+            }
+            // SAFETY: the job's handle is open.
+            if unsafe { TerminateJobObject(job.as_raw_handle(), KILLED) } == 0 {
+                failures.push(format!(
+                    "could not end the app's job: {}",
                     io::Error::last_os_error()
-                )),
+                ));
+                return;
+            }
+            if let Err(error) = listed {
+                failures.push(error);
+                return;
+            }
+            if left.is_empty() {
+                break;
+            }
+            let mut alive = Vec::new();
+            for (pid, handle) in &left {
+                if !ended.contains(pid) {
+                    ended.push(*pid);
+                }
+                let wait = deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis() as u32;
+                // SAFETY: the handle is open.
+                match unsafe { WaitForSingleObject(handle.as_raw_handle(), wait) } {
+                    WAIT_OBJECT_0 => {}
+                    WAIT_TIMEOUT => alive.push(pid.to_string()),
+                    _ => failures.push(format!(
+                        "could not wait for process {pid} in the app's job: {}",
+                        io::Error::last_os_error()
+                    )),
+                }
+            }
+            if !alive.is_empty() {
+                failures.push(format!(
+                    "processes {} the app left did not end in 20 seconds after verify ended its job",
+                    alive.join(", ")
+                ));
+                return;
             }
         }
-        if !alive.is_empty() {
-            failures.push(format!(
-                "processes {} the app left did not end in 20 seconds after verify ended its job",
-                alive.join(", ")
-            ));
-        } else if !left.is_empty() {
-            let pids: Vec<String> = left.iter().map(|(pid, _)| pid.to_string()).collect();
+        if !ended.is_empty() {
+            let pids: Vec<String> = ended.iter().map(u32::to_string).collect();
             println!("verify: ended processes {} the app left", pids.join(", "));
         }
     }
@@ -433,6 +436,50 @@ impl Run {
     }
 }
 
+/// The ids of every process in the job, the list sized by the job's own count.
+#[cfg(windows)]
+fn job_pids(job: &std::os::windows::io::OwnedHandle) -> Result<Vec<u32>, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{
+        Foundation::ERROR_MORE_DATA,
+        System::JobObjects::{
+            JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
+        },
+    };
+    let head = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() / size_of::<usize>() - 1;
+    let mut room = 64;
+    loop {
+        let mut buffer = vec![0usize; head + room];
+        // SAFETY: the buffer is aligned for the list, holds its counts and its size is passed.
+        let queried = unsafe {
+            QueryInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectBasicProcessIdList,
+                buffer.as_mut_ptr().cast(),
+                size_of_val(buffer.as_slice()) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        let error = io::Error::last_os_error();
+        // SAFETY: the buffer is at least the list's size and its counts lead it.
+        let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+        let assigned = list.NumberOfAssignedProcesses as usize;
+        let listed = list.NumberOfProcessIdsInList as usize;
+        if queried != 0 && listed >= assigned {
+            return Ok(buffer[head..head + listed]
+                .iter()
+                .map(|&id| id as u32)
+                .collect());
+        }
+        if queried == 0 && error.raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+            return Err(format!(
+                "could not list the processes in the app's job: {error}"
+            ));
+        }
+        room = assigned.max(room * 2);
+    }
+}
+
 /// A handle to process `pid` while it is in the job, or none when it is not.
 #[cfg(windows)]
 fn open_member(
@@ -440,9 +487,12 @@ fn open_member(
     pid: u32,
 ) -> Result<Option<std::os::windows::io::OwnedHandle>, String> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::System::{
-        JobObjects::IsProcessInJob,
-        Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE},
+    use windows_sys::Win32::{
+        Foundation::ERROR_INVALID_PARAMETER,
+        System::{
+            JobObjects::IsProcessInJob,
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE},
+        },
     };
     // SAFETY: a null handle is checked below.
     let handle = unsafe {
@@ -453,9 +503,13 @@ fn open_member(
         )
     };
     if handle.is_null() {
+        let error = io::Error::last_os_error();
+        // OpenProcess gives this error for a pid that names no process, as one that has exited.
+        if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            return Ok(None);
+        }
         return Err(format!(
-            "could not open process {pid} in the app's job: {}",
-            io::Error::last_os_error()
+            "could not open process {pid} in the app's job: {error}"
         ));
     }
     // SAFETY: the handle was just opened and nothing else owns it.
