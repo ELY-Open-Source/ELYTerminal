@@ -19,10 +19,21 @@ pub struct SettingsStore {
 impl Global for SettingsStore {}
 
 impl SettingsStore {
-    /// Loads `settings.json` from the platform config folder into the app.
+    /// Loads `settings.json` from the folder `stored` names into the app.
     pub fn init(cx: &mut App) -> anyhow::Result<()> {
-        let folder = dirs::config_dir().context("settings: the platform names no config folder")?;
-        let path = folder.join("ELYTerminal").join("settings.json");
+        let stored = crate::stored::stored()?;
+        match &stored.data {
+            Some(data) => log::info!(
+                "settings: keeping data in {} beside the executable",
+                data.display()
+            ),
+            None => log::info!(
+                "settings: no data folder beside the executable; settings in {}, shell integration in {}",
+                stored.settings.display(),
+                stored.shell_integration.display()
+            ),
+        }
+        let path = stored.settings.clone();
         let settings = load(&path)?;
         fonts(&settings, cx)
             .with_context(|| format!("settings: {} holds a bad value", path.display()))?;

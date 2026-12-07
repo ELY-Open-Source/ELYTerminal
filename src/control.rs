@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::{settings::SettingsStore, workspace::Workspace};
 
 /// The file beside the settings that names the door's port and token.
-const FILE: &str = "control";
+pub const FILE: &str = "control";
 
 pub const USAGE: &str = "usage: elyterminal ctl sessions
        elyterminal ctl read SESSION [LINES]
@@ -137,19 +137,13 @@ fn sync(cx: &mut App) {
     cx.set_global(Control(door));
 }
 
-/// The folder the settings and the door's file live in.
-fn folder() -> anyhow::Result<PathBuf> {
-    let config = dirs::config_dir().context("control: the platform names no config folder")?;
-    Ok(config.join("ELYTerminal"))
-}
-
 fn open(cx: &mut App) -> anyhow::Result<Door> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context("no loopback port")?;
     let port = listener.local_addr()?.port();
     let mut token = [0; 32];
     getrandom::fill(&mut token).map_err(|error| anyhow::anyhow!("no random token: {error}"))?;
     let token: String = token.iter().map(|byte| format!("{byte:02x}")).collect();
-    let file = folder()?.join(FILE);
+    let file = crate::stored::stored()?.door.clone();
     let named = format!("{port} {token}\n");
     write_private(&file, &named)?;
     let open = Arc::new(AtomicBool::new(true));
@@ -352,8 +346,8 @@ fn console() {
 
 fn ask(words: &[String]) -> anyhow::Result<String> {
     ensure!(!words.is_empty(), "no command\n{USAGE}");
-    let file = folder()?.join(FILE);
-    let named = match fs::read_to_string(&file) {
+    let file = &crate::stored::stored()?.door;
+    let named = match fs::read_to_string(file) {
         Ok(named) => named,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => bail!(
             "no door at {}: ELYTerminal is not running, or Settings › General › Advanced › Command line control is off",

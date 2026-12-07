@@ -101,3 +101,7 @@ zip 里只有 `elyterminal.exe`、`LICENSE-conpty`，以及来自 NuGet
 `settings.json` 删去该字段，或把文件移走，以默认设置启动。文件位于 macOS 的
 `~/Library/Application Support/ELYTerminal`、Windows 的 `%APPDATA%\ELYTerminal`、
 Linux 的 `$XDG_CONFIG_HOME/ELYTerminal`（未设置时为 `~/.config/ELYTerminal`）。
+
+# 便携数据文件夹
+
+在可执行文件旁（例如解压后的 Windows zip 或 Linux 压缩包目录里）新建一个名为 `data` 的空文件夹；如需保留原有设置，把现有的 `settings.json` 复制进去即可。检测到 `data` 文件夹时，ELYTerminal 会把 `settings.json`、保存的会话、命令行控制文件和 shell 集成脚本都放在其中，不再读写平台的配置和数据文件夹。更新的下载缓存仍留在平台的缓存文件夹里。ELYTerminal 不会自动创建 `data`，也没有对应的设置项或命令行参数；去掉该文件夹就会回到平台默认目录。

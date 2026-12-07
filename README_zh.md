@@ -45,6 +45,8 @@
 - Linux：`$XDG_CONFIG_HOME/ELYTerminal/settings.json`，否则 `~/.config/ELYTerminal/settings.json`
 - Windows：`%APPDATA%\ELYTerminal\settings.json`
 
+要让设置随程序一起带走，在可执行文件旁新建一个名为 `data` 的文件夹：ELYTerminal 会把 `settings.json`、保存的会话、命令行控制文件和 shell 集成脚本都存到里面，不再读写平台的配置和数据文件夹。只有更新下载缓存仍留在平台的缓存文件夹里。
+
 文件解析失败，或某个值超出范围，启动会停下来，错误指出文件和字段。应用从不覆盖它。
 
 设置 › 通用 › 语言 把界面显示为 English 或简体中文。

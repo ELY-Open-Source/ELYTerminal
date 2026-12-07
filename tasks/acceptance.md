@@ -35,6 +35,7 @@ What no check reached: issue #29's physical keyboard and fcitx5's own forwarding
 | PRD line | Task | Evidence | Status |
 |---|---|---|---|
 | One `settings.json` in `dirs::config_dir()/ELYTerminal` | T02 | `settings::store` tests | Pass |
+| A `data` folder beside the executable holds `settings.json`, saved sessions, the control file and shell-integration scripts, touching neither platform config nor data folders, while the update cache stays in the platform cache folder; not created by the app, with no setting or flag (issue #149) | T322 | `stored::tests::a_data_folder_beside_the_executable_holds_all_four_and_none_leaves_the_platform_s` fails on main's paths and passes; a copy of the Windows release binary under `target` with `data` beside it and its own home wrote `data/settings.json`, `data/control` and `data/shell-integration`, `ctl sessions` from the copy answered through `data/control`, and the run's `AppData\Roaming` and `AppData\Local` held no `ELYTerminal` folder | Pass |
 | Every field has a default; a missing file or field means its default | T02 | `settings::tests`, `settings::store` tests | Pass |
 | A bad file or value stops the start, naming file and field; never overwritten | T02 | `a_bad_file_is_an_error_naming_it`, `a_bad_value_is_an_error_naming_the_field` | Pass |
 | Temp file in the same folder, then rename; one writer | T02 | T02 rounds 1–2 | Pass |

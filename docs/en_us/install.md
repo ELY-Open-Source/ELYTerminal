@@ -116,3 +116,7 @@ stops an older one, and the dialog names the field the older one does not know.
 To go back, remove that field from `settings.json`, or move the file away to
 start from the defaults. The file lies in `~/Library/Application Support/ELYTerminal`
 on macOS, `%APPDATA%\ELYTerminal` on Windows and `$XDG_CONFIG_HOME/ELYTerminal` on Linux, `~/.config/ELYTerminal` while that is unset.
+
+# Portable data folder
+
+Create an empty folder named `data` beside the executable (such as in the unpacked Windows zip or Linux tarball) and, if you want to keep existing settings, copy your `settings.json` into it. When `data` is present, ELYTerminal keeps `settings.json`, saved sessions, the control file and its shell-integration scripts there, and reads and writes nothing in the platform's config and data folders. The update download cache stays in the platform's cache folder. ELYTerminal does not create `data` on its own, and there is no setting or command-line flag for it; remove the folder to return to the platform folders.
