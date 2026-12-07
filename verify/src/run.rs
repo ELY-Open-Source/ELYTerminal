@@ -82,7 +82,7 @@ fn refuse_data(bin: &Path) -> Result<(), String> {
     }
 }
 
-/// Fails unless the app's log says it took no `data` folder, the line it writes as it loads its settings.
+/// Fails unless the app's log says it took no `data` folder, the line it writes as it loads its settings; a log without either line is from a binary older than this check or not ELYTerminal's.
 fn clean_start(log: &str) -> Result<(), String> {
     if log.contains("settings: no data folder beside the executable") {
         return Ok(());
@@ -92,10 +92,7 @@ fn clean_start(log: &str) -> Result<(), String> {
         .find(|line| line.contains("settings: keeping data in"))
     {
         Some(line) => Err(format!("the app took a data folder: {line}")),
-        None => Err(format!(
-            "the app's log names no data folder choice:
-{log}"
-        )),
+        None => Err("the app's log does not say which folder it took, so it is older than this check or not ELYTerminal's, and the real run proves nothing about it".into()),
     }
 }
 
@@ -924,7 +921,12 @@ mod data_tests {
 ";
         let error = clean_start(portable).expect_err("a portable start");
         assert!(error.contains("/x/data"), "{error}");
-        assert!(clean_start("").is_err(), "a log that names no choice");
+        let older = "[INFO elyterminal::app] app: main window open at Bounds
+";
+        assert_eq!(
+            clean_start(older),
+            Err("the app's log does not say which folder it took, so it is older than this check or not ELYTerminal's, and the real run proves nothing about it".into())
+        );
     }
 
     #[test]
