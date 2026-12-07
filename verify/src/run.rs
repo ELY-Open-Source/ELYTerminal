@@ -21,6 +21,9 @@ struct Run {
     config: PathBuf,
     log: PathBuf,
     app: Option<Child>,
+    /// The job the app and every process it starts run in, so cleaning ends what the app left.
+    #[cfg(windows)]
+    job: Option<std::os::windows::io::OwnedHandle>,
 }
 
 /// Starts BINARY, by default the release build, and proves a window, a shell and a marker back from the PTY.
@@ -40,13 +43,7 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
         .map_err(|error| format!("could not make {}: {error}", target.display()))?;
     let home = target.join(format!("verify-run.{}-{}", process::id(), now().as_nanos()));
     fs::create_dir(&home).map_err(|error| format!("could not make {}: {error}", home.display()))?;
-    let mut run = Run {
-        bin,
-        config: config_in(&home),
-        log: home.join("log"),
-        home,
-        app: None,
-    };
+    let mut run = Run::new(bin, home);
     let walked = run.walk();
     let cleaned = run.clean();
     match (walked, cleaned) {
@@ -75,6 +72,166 @@ fn config_in(home: &Path) -> PathBuf {
 }
 
 impl Run {
+    fn new(bin: PathBuf, home: PathBuf) -> Self {
+        Run {
+            bin,
+            config: config_in(&home),
+            log: home.join("log"),
+            home,
+            app: None,
+            #[cfg(windows)]
+            job: None,
+        }
+    }
+
+    fn start(&mut self, mut command: Command) -> Result<(), String> {
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(
+            &mut command,
+            windows_sys::Win32::System::Threading::CREATE_SUSPENDED,
+        );
+        let app = command
+            .spawn()
+            .map_err(|error| format!("could not start {}: {error}", self.bin.display()))?;
+        println!(
+            "verify: started {} ({}) with its data in {}",
+            self.bin.display(),
+            app.id(),
+            self.home.display()
+        );
+        self.app = Some(app);
+        #[cfg(windows)]
+        self.contain()?;
+        Ok(())
+    }
+
+    /// Puts the suspended app in a job of its own, then lets it run.
+    #[cfg(windows)]
+    fn contain(&mut self) -> Result<(), String> {
+        use std::os::windows::{
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
+            process::ChildExt,
+        };
+        use windows_sys::Win32::System::{
+            JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            },
+            Threading::ResumeThread,
+        };
+        let app = self.app.as_ref().expect("the app was started");
+        let pid = app.id();
+        // SAFETY: a job with no attributes and no name.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(format!(
+                "could not make a job for the app ({pid}): {}",
+                io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: the handle was just made and nothing else owns it.
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        if let Err(error) = limit_job(&job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, 0) {
+            return Err(format!(
+                "could not make the app's ({pid}) job end its processes when verify lets go of it: {error}"
+            ));
+        }
+        // SAFETY: both handles are open.
+        if unsafe { AssignProcessToJobObject(job.as_raw_handle(), app.as_raw_handle()) } == 0 {
+            return Err(format!(
+                "could not put the app ({pid}) in its job: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        self.job = Some(job);
+        // SAFETY: the main thread's handle stays open while `app` lives.
+        if unsafe { ResumeThread(app.main_thread_handle().as_raw_handle()) } == u32::MAX {
+            return Err(format!(
+                "could not let the app ({pid}) run: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Ends the app's job and waits until none of its processes runs, so none holds the data folder.
+    #[cfg(windows)]
+    fn end_job(&mut self, failures: &mut Vec<String>) {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::{
+                JobObjects::{
+                    JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    TerminateJobObject,
+                },
+                Threading::WaitForSingleObject,
+            },
+        };
+        let Some(job) = self.job.take() else {
+            return;
+        };
+        // No process joins the job from here on, so the listing below holds every member.
+        if let Err(error) = limit_job(
+            &job,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+            1,
+        ) {
+            failures.push(format!(
+                "could not close the app's job to new processes: {error}"
+            ));
+        }
+        let listed = job_pids(&job);
+        let mut left = Vec::new();
+        for &pid in listed.iter().flatten() {
+            match open_member(&job, pid) {
+                Ok(Some(handle)) => left.push((pid, handle)),
+                Ok(None) => {}
+                Err(error) => failures.push(error),
+            }
+        }
+        // SAFETY: the job's handle is open.
+        if unsafe { TerminateJobObject(job.as_raw_handle(), KILLED) } == 0 {
+            failures.push(format!(
+                "could not end the app's job: {}",
+                io::Error::last_os_error()
+            ));
+            return;
+        }
+        if let Err(error) = listed {
+            failures.push(error);
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut ended = Vec::new();
+        let mut alive = Vec::new();
+        for (pid, handle) in &left {
+            ended.push(*pid);
+            let wait = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis() as u32;
+            // SAFETY: the handle is open.
+            match unsafe { WaitForSingleObject(handle.as_raw_handle(), wait) } {
+                WAIT_OBJECT_0 => {}
+                WAIT_TIMEOUT => alive.push(pid.to_string()),
+                _ => failures.push(format!(
+                    "could not wait for process {pid} in the app's job: {}",
+                    io::Error::last_os_error()
+                )),
+            }
+        }
+        if !alive.is_empty() {
+            failures.push(format!(
+                "processes {} the app left did not end in 20 seconds after verify ended its job",
+                alive.join(", ")
+            ));
+            return;
+        }
+        if !ended.is_empty() {
+            let pids: Vec<String> = ended.iter().map(u32::to_string).collect();
+            println!("verify: ended processes {} the app left", pids.join(", "));
+        }
+    }
+
     /// The run's own home for the app and its `ctl`.
     fn command(&self) -> Command {
         let mut command = Command::new(&self.bin);
@@ -166,21 +323,13 @@ impl Run {
         let err = log
             .try_clone()
             .map_err(|error| format!("could not share {}: {error}", self.log.display()))?;
-        let app = self
-            .command()
+        let mut command = self.command();
+        command
             .arg(&self.home)
             .env("RUST_LOG", "elyterminal=info")
             .stdout(log)
-            .stderr(err)
-            .spawn()
-            .map_err(|error| format!("could not start {}: {error}", self.bin.display()))?;
-        println!(
-            "verify: started {} ({}) with its data in {}",
-            self.bin.display(),
-            app.id(),
-            self.home.display()
-        );
-        self.app = Some(app);
+            .stderr(err);
+        self.start(command)?;
 
         let window = "app: main window open at";
         self.wait_for(60, "window", |run| Ok(run.read_log()?.contains(window)))?;
@@ -265,6 +414,8 @@ impl Run {
                 Ok(None) => stop(&mut app, &mut failures),
             }
         }
+        #[cfg(windows)]
+        self.end_job(&mut failures);
         if let Err(error) = fs::remove_dir_all(&self.home) {
             failures.push(format!(
                 "the data folder {} stays: {error}",
@@ -277,6 +428,121 @@ impl Run {
             Err(failures.join("; "))
         }
     }
+}
+
+/// Sets the job's limits: `flags`, and `active` processes at most when they hold the active-process limit.
+#[cfg(windows)]
+fn limit_job(job: &std::os::windows::io::OwnedHandle, flags: u32, active: u32) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = flags;
+    limits.BasicLimitInformation.ActiveProcessLimit = active;
+    // SAFETY: the limits are the class's structure and their size is passed.
+    let limited = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        )
+    };
+    if limited == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// The ids of every process in the job, the list sized by the job's own count.
+#[cfg(windows)]
+fn job_pids(job: &std::os::windows::io::OwnedHandle) -> Result<Vec<u32>, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{
+        Foundation::ERROR_MORE_DATA,
+        System::JobObjects::{
+            JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList, QueryInformationJobObject,
+        },
+    };
+    let head = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() / size_of::<usize>() - 1;
+    let mut room = 64;
+    loop {
+        let mut buffer = vec![0usize; head + room];
+        // SAFETY: the buffer is aligned for the list, holds its counts and its size is passed.
+        let queried = unsafe {
+            QueryInformationJobObject(
+                job.as_raw_handle(),
+                JobObjectBasicProcessIdList,
+                buffer.as_mut_ptr().cast(),
+                size_of_val(buffer.as_slice()) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        let error = io::Error::last_os_error();
+        // SAFETY: the buffer is at least the list's size and its counts lead it.
+        let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+        let assigned = list.NumberOfAssignedProcesses as usize;
+        let listed = list.NumberOfProcessIdsInList as usize;
+        if queried != 0 && listed >= assigned {
+            return Ok(buffer[head..head + listed]
+                .iter()
+                .map(|&id| id as u32)
+                .collect());
+        }
+        if queried == 0 && error.raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+            return Err(format!(
+                "could not list the processes in the app's job: {error}"
+            ));
+        }
+        room = assigned.max(room * 2);
+    }
+}
+
+/// A handle to process `pid` while it is in the job, or none when it is not.
+#[cfg(windows)]
+fn open_member(
+    job: &std::os::windows::io::OwnedHandle,
+    pid: u32,
+) -> Result<Option<std::os::windows::io::OwnedHandle>, String> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::ERROR_INVALID_PARAMETER,
+        System::{
+            JobObjects::IsProcessInJob,
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE},
+        },
+    };
+    // SAFETY: a null handle is checked below.
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        )
+    };
+    if handle.is_null() {
+        let error = io::Error::last_os_error();
+        // OpenProcess gives this error for a pid that names no process, as one that has exited.
+        if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            return Ok(None);
+        }
+        return Err(format!(
+            "could not open process {pid} in the app's job: {error}"
+        ));
+    }
+    // SAFETY: the handle was just opened and nothing else owns it.
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut member = 0;
+    // SAFETY: both handles are open.
+    if unsafe { IsProcessInJob(handle.as_raw_handle(), job.as_raw_handle(), &mut member) } == 0 {
+        return Err(format!(
+            "could not ask whether process {pid} is in the app's job: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    Ok((member != 0).then_some(handle))
 }
 
 /// Kills the app and waits for it; only a status that verify's kill gives passes.
@@ -367,14 +633,17 @@ fn killed(status: &process::ExitStatus) -> bool {
 #[cfg(all(test, windows))]
 mod tests {
     use std::{
-        env,
+        env, fs,
+        io::{self, BufRead, BufReader, Write},
         os::windows::io::AsRawHandle,
+        path::Path,
         process::{self, Command, Stdio},
+        thread,
     };
 
     use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
-    use super::stop;
+    use super::{Run, now, open_member, stop};
 
     const EXIT_ONE: &str = "VERIFY_TEST_EXIT_ONE";
 
@@ -413,5 +682,145 @@ mod tests {
                 .any(|failure| failure.contains("left by itself")),
             "{failures:?}"
         );
+    }
+
+    const LEAVE: &str = "VERIFY_TEST_LEAVE";
+    const SHELLS: &str = "VERIFY_TEST_SHELLS";
+    const TEST: &str = "VERIFY_TEST_NAME";
+    const SPAWN: &str = "VERIFY_TEST_SPAWN";
+
+    /// The test binary, run again with `LEAVE`, is the app, then the shells it leaves in the data folder.
+    /// With `spawn` each shell keeps starting children there while verify cleans.
+    fn leave(test: &str, shells: usize, spawn: bool) {
+        let exe = env::current_exe().expect("the test binary's path");
+        match env::var(LEAVE).as_deref() {
+            Ok("app") => {
+                let test = env::var(TEST).expect("the test's name");
+                let count: usize = env::var(SHELLS)
+                    .expect("the shells' count")
+                    .parse()
+                    .expect("a count");
+                let mut shells: Vec<_> = (0..count)
+                    .map(|_| {
+                        Command::new(&exe)
+                            .args(["--exact", &test])
+                            .env(LEAVE, "shell")
+                            .current_dir(env::var_os("USERPROFILE").expect("the run's home"))
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::piped())
+                            .stderr(Stdio::null())
+                            .spawn()
+                            .expect("a shell starts")
+                    })
+                    .collect();
+                let started: Vec<bool> = shells
+                    .iter_mut()
+                    .map(|shell| {
+                        BufReader::new(shell.stdout.take().expect("the shell's output"))
+                            .lines()
+                            .any(|line| line.expect("the shell's output") == "started")
+                    })
+                    .collect();
+                assert!(
+                    started.iter().all(|&started| started),
+                    "a shell ended before it started"
+                );
+                process::exit(1);
+            }
+            Ok("shell") => {
+                writeln!(io::stdout(), "started").expect("the line to the app");
+                while env::var_os(SPAWN).is_some() {
+                    let child = Command::new(&exe)
+                        .args(["--exact", &env::var(TEST).expect("the test's name")])
+                        .env_remove(SPAWN)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn();
+                    drop(child);
+                }
+                loop {
+                    thread::park();
+                }
+            }
+            _ => {}
+        }
+        let home = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!(
+                "verify-run.test-{}-{}",
+                process::id(),
+                now().as_nanos()
+            ));
+        fs::create_dir_all(&home).expect("the data folder");
+        let mut run = Run::new(exe, home.clone());
+        fs::write(&run.log, "").expect("the log");
+        let mut command = run.command();
+        command
+            .args(["--exact", test])
+            .env(LEAVE, "app")
+            .env(TEST, test)
+            .env(SHELLS, shells.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if spawn {
+            command.env(SPAWN, "1");
+        }
+        let started = run.start(command);
+        let walked = started.and_then(|()| run.wait_for(60, "exit", |_| Ok(false)));
+        let cleaned = run.clean();
+        assert!(!home.exists(), "{} stays: {cleaned:?}", home.display());
+        assert!(
+            walked
+                .as_ref()
+                .is_err_and(|error| error.starts_with("the app exited with exit code: 1")),
+            "{walked:?}"
+        );
+        assert_eq!(cleaned, Ok(()));
+    }
+
+    #[test]
+    fn the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started() {
+        leave(
+            "run::tests::the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started",
+            1,
+            false,
+        );
+    }
+
+    /// More than the 64 ids a first listing of the job holds.
+    #[test]
+    fn the_data_folder_goes_when_the_app_left_70_shells() {
+        leave(
+            "run::tests::the_data_folder_goes_when_the_app_left_70_shells",
+            70,
+            false,
+        );
+    }
+
+    /// A member that keeps starting children in the data folder while verify cleans.
+    #[test]
+    fn the_data_folder_goes_while_a_shell_keeps_starting_children() {
+        leave(
+            "run::tests::the_data_folder_goes_while_a_shell_keeps_starting_children",
+            1,
+            true,
+        );
+    }
+
+    /// A pid that names no process, as one that exited before cleaning opened it, is no failure.
+    #[test]
+    fn a_process_gone_before_it_is_opened_is_not_a_member() {
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::CreateJobObjectW;
+
+        // SAFETY: a job with no attributes and no name.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        assert!(!job.is_null(), "{}", io::Error::last_os_error());
+        // SAFETY: the handle was just made and nothing else owns it.
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        let opened = open_member(&job, u32::MAX - 3);
+        assert!(matches!(opened, Ok(None)), "{:?}", opened.err());
     }
 }
