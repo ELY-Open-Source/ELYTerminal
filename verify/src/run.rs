@@ -40,13 +40,7 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
         .map_err(|error| format!("could not make {}: {error}", target.display()))?;
     let home = target.join(format!("verify-run.{}-{}", process::id(), now().as_nanos()));
     fs::create_dir(&home).map_err(|error| format!("could not make {}: {error}", home.display()))?;
-    let mut run = Run {
-        bin,
-        config: config_in(&home),
-        log: home.join("log"),
-        home,
-        app: None,
-    };
+    let mut run = Run::new(bin, home);
     let walked = run.walk();
     let cleaned = run.clean();
     match (walked, cleaned) {
@@ -75,6 +69,30 @@ fn config_in(home: &Path) -> PathBuf {
 }
 
 impl Run {
+    fn new(bin: PathBuf, home: PathBuf) -> Self {
+        Run {
+            bin,
+            config: config_in(&home),
+            log: home.join("log"),
+            home,
+            app: None,
+        }
+    }
+
+    fn start(&mut self, mut command: Command) -> Result<(), String> {
+        let app = command
+            .spawn()
+            .map_err(|error| format!("could not start {}: {error}", self.bin.display()))?;
+        println!(
+            "verify: started {} ({}) with its data in {}",
+            self.bin.display(),
+            app.id(),
+            self.home.display()
+        );
+        self.app = Some(app);
+        Ok(())
+    }
+
     /// The run's own home for the app and its `ctl`.
     fn command(&self) -> Command {
         let mut command = Command::new(&self.bin);
@@ -166,21 +184,13 @@ impl Run {
         let err = log
             .try_clone()
             .map_err(|error| format!("could not share {}: {error}", self.log.display()))?;
-        let app = self
-            .command()
+        let mut command = self.command();
+        command
             .arg(&self.home)
             .env("RUST_LOG", "elyterminal=info")
             .stdout(log)
-            .stderr(err)
-            .spawn()
-            .map_err(|error| format!("could not start {}: {error}", self.bin.display()))?;
-        println!(
-            "verify: started {} ({}) with its data in {}",
-            self.bin.display(),
-            app.id(),
-            self.home.display()
-        );
-        self.app = Some(app);
+            .stderr(err);
+        self.start(command)?;
 
         let window = "app: main window open at";
         self.wait_for(60, "window", |run| Ok(run.read_log()?.contains(window)))?;
@@ -367,14 +377,17 @@ fn killed(status: &process::ExitStatus) -> bool {
 #[cfg(all(test, windows))]
 mod tests {
     use std::{
-        env,
+        env, fs,
+        io::{self, BufRead, BufReader, Write},
         os::windows::io::AsRawHandle,
+        path::Path,
         process::{self, Command, Stdio},
+        thread,
     };
 
     use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
-    use super::stop;
+    use super::{Run, now, stop};
 
     const EXIT_ONE: &str = "VERIFY_TEST_EXIT_ONE";
 
@@ -413,5 +426,68 @@ mod tests {
                 .any(|failure| failure.contains("left by itself")),
             "{failures:?}"
         );
+    }
+
+    const LEAVE: &str = "VERIFY_TEST_LEAVE";
+    const LEAVES: &str =
+        "run::tests::the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started";
+
+    /// The test binary, run again with `LEAVE`, is the app, then the shell it leaves in the data folder.
+    #[test]
+    fn the_data_folder_goes_when_the_app_left_by_itself_after_its_shell_started() {
+        let exe = env::current_exe().expect("the test binary's path");
+        match env::var(LEAVE).as_deref() {
+            Ok("app") => {
+                let mut shell = Command::new(&exe)
+                    .args(["--exact", LEAVES])
+                    .env(LEAVE, "shell")
+                    .current_dir(env::var_os("USERPROFILE").expect("the run's home"))
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .expect("the shell starts");
+                let started = BufReader::new(shell.stdout.take().expect("the shell's output"))
+                    .lines()
+                    .any(|line| line.expect("the shell's output") == "started");
+                assert!(started, "the shell ended before it started");
+                process::exit(1);
+            }
+            Ok("shell") => {
+                writeln!(io::stdout(), "started").expect("the line to the app");
+                loop {
+                    thread::park();
+                }
+            }
+            _ => {}
+        }
+        let home = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!(
+                "verify-run.test-{}-{}",
+                process::id(),
+                now().as_nanos()
+            ));
+        fs::create_dir_all(&home).expect("the data folder");
+        let mut run = Run::new(exe, home.clone());
+        fs::write(&run.log, "").expect("the log");
+        let mut command = run.command();
+        command
+            .args(["--exact", LEAVES])
+            .env(LEAVE, "app")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        run.start(command).expect("the app starts");
+        let walked = run.wait_for(30, "exit", |_| Ok(false));
+        assert!(
+            walked
+                .as_ref()
+                .is_err_and(|error| error.starts_with("the app exited with exit code: 1")),
+            "{walked:?}"
+        );
+        let cleaned = run.clean();
+        assert!(!home.exists(), "{} stays: {cleaned:?}", home.display());
+        assert_eq!(cleaned, Ok(()));
     }
 }
