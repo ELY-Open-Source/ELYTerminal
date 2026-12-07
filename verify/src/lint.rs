@@ -8,14 +8,9 @@ use regex::bytes::Regex;
 pub fn check() -> Result<(), String> {
     let credential = Regex::new(
         r#"gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}"#,
-    );
-    let comment = Regex::new(r"^[[:space:]]*//($|[^/!]|//)");
-    let block = Regex::new(r"^[[:space:]]*/\*($|[^*!]|\*\*|\*/)");
-    let (credential, comment, block) = (
-        credential.expect("a valid pattern"),
-        comment.expect("a valid pattern"),
-        block.expect("a valid pattern"),
-    );
+    )
+    .expect("a valid pattern");
+    let comments = Comments::new();
     let listed = Command::new("git")
         .args(["ls-files", "-z", "-co", "--exclude-standard"])
         .output()
@@ -80,19 +75,12 @@ pub fn check() -> Result<(), String> {
         if path.extension() != Some(OsStr::new("rs")) {
             continue;
         }
-        let mut multi = Vec::new();
-        let mut previous = false;
-        for (index, line) in lines.iter().enumerate() {
-            let this = comment.is_match(line);
-            if this && previous {
-                multi.push(index + 1);
-            }
-            if !this && block.is_match(line) {
-                multi.push(index + 1);
-            }
-            previous = this;
-        }
-        report(&mut failures, path, "a multi-line comment", multi);
+        report(
+            &mut failures,
+            path,
+            "a multi-line comment",
+            comments.multi(&lines),
+        );
     }
     if failures.is_empty() {
         return Ok(());
@@ -101,6 +89,52 @@ pub fn check() -> Result<(), String> {
         println!("{failure}");
     }
     Err(format!("{} findings above", failures.len()))
+}
+
+/// Comment lines by line patterns alone, no parser of Rust.
+struct Comments {
+    comment: Regex,
+    block: Regex,
+    doc: Regex,
+}
+
+impl Comments {
+    fn new() -> Self {
+        Self {
+            comment: Regex::new(r"^[[:space:]]*//($|[^/!]|//)").expect("a valid pattern"),
+            block: Regex::new(r"^[[:space:]]*/\*($|[^*!]|\*\*|\*/)").expect("a valid pattern"),
+            doc: Regex::new(r"^[[:space:]]*/\*(!|\*([^*/]|$))").expect("a valid pattern"),
+        }
+    }
+
+    /// The second of two plain `//` lines in a row, and each line opening a plain `/*`; lines from a `/**` or `/*!` opener to its `*/` are documentation.
+    fn multi(&self, lines: &[&[u8]]) -> Vec<usize> {
+        let closes = |rest: &[u8]| rest.windows(2).any(|pair| pair == b"*/");
+        let mut multi = Vec::new();
+        let mut previous = false;
+        let mut doc = false;
+        for (index, line) in lines.iter().enumerate() {
+            if doc {
+                doc = !closes(line);
+                previous = false;
+                continue;
+            }
+            if let Some(opener) = self.doc.find(line) {
+                doc = !closes(&line[opener.end()..]);
+                previous = false;
+                continue;
+            }
+            let this = self.comment.is_match(line);
+            if this && previous {
+                multi.push(index + 1);
+            }
+            if !this && self.block.is_match(line) {
+                multi.push(index + 1);
+            }
+            previous = this;
+        }
+        multi
+    }
 }
 
 fn report(failures: &mut Vec<String>, path: &Path, what: &str, lines: Vec<usize>) {
@@ -113,4 +147,31 @@ fn report(failures: &mut Vec<String>, path: &Path, what: &str, lines: Vec<usize>
         path.display(),
         lines.join(" ")
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Comments;
+
+    fn multi(text: &str) -> Vec<usize> {
+        let lines: Vec<&[u8]> = text.lines().map(str::as_bytes).collect();
+        Comments::new().multi(&lines)
+    }
+
+    #[test]
+    fn plain_comments_of_two_lines_fail_and_doc_comments_pass() {
+        assert_eq!(multi("// one\n// two\nfn f() {}"), [2]);
+        assert_eq!(multi("/* one\ntwo */"), [1]);
+        let none: [usize; 0] = [];
+        assert_eq!(multi("/// one\n/// two\n//! three\n//! four"), none);
+        assert_eq!(multi("/** one */\n/*! two */"), none);
+    }
+
+    #[test]
+    fn lines_inside_a_doc_block_are_documentation() {
+        let doc = "/**\n```\n// one\n// two\n```\n*/\n// three\n// four";
+        assert_eq!(multi(doc), [8]);
+        let inner = "/*!\n// one\n// two\n*/\n// three\n// four";
+        assert_eq!(multi(inner), [6]);
+    }
 }
