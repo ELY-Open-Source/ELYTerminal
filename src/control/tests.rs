@@ -63,6 +63,16 @@ fn a_caller_with_the_token_is_answered_and_one_without_is_refused() {
     app.join().expect("the app ends");
 }
 
+/// The door's folder takes no executable path, so a `data` folder beside one never moves it.
+#[test]
+fn the_door_s_file_lies_in_the_platform_config_folder() {
+    let config = dirs::config_dir().expect("a config folder");
+    assert_eq!(
+        folder().expect("the door's folder"),
+        config.join("ELYTerminal")
+    );
+}
+
 #[test]
 fn the_door_s_file_is_the_user_s_alone() {
     let dir = std::env::temp_dir().join(format!("ely-control-{}", std::process::id()));
@@ -77,6 +87,24 @@ fn the_door_s_file_is_the_user_s_alone() {
         let mode = fs::metadata(&file).expect("its mode").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+    fs::remove_dir_all(&dir).expect("removed");
+}
+
+/// A portable start saves its settings in `data`, so nothing else makes the door's folder.
+#[test]
+fn the_door_s_file_makes_its_folder() {
+    let dir = std::env::temp_dir().join(format!("ely-control-folder-{}", std::process::id()));
+    let file = dir.join("ELYTerminal").join(FILE);
+    write_private(
+        &file, "1 a
+",
+    )
+    .expect("written with its folder");
+    assert_eq!(
+        fs::read_to_string(&file).expect("read"),
+        "1 a
+"
+    );
     fs::remove_dir_all(&dir).expect("removed");
 }
 

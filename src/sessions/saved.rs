@@ -155,8 +155,7 @@ impl Saved {
 
 /// `sessions.json`, beside the settings.
 pub fn path() -> anyhow::Result<PathBuf> {
-    let folder = dirs::config_dir().context("sessions: the platform names no config folder")?;
-    Ok(folder.join("ELYTerminal").join("sessions.json"))
+    Ok(crate::stored::stored()?.sessions.clone())
 }
 
 /// The sessions `path` keeps; none while it is missing.

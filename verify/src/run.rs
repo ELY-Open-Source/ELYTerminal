@@ -36,6 +36,7 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
     if !bin.is_file() {
         return Err(format!("no binary at {}", bin.display()));
     }
+    refuse_data(&bin)?;
     let target = env::current_dir()
         .map_err(|error| format!("could not read the current folder: {error}"))?
         .join("target");
@@ -49,6 +50,52 @@ pub fn real_run(binary: Option<PathBuf>) -> Result<(), String> {
     match (walked, cleaned) {
         (Err(walk), Err(clean)) => Err(format!("{walk}\nverify: and cleaning up: {clean}")),
         (walked, cleaned) => walked.and(cleaned),
+    }
+}
+
+/// Fails naming the `data` folder the app at `bin` would keep its settings in, beside its real file or its `.app` bundle.
+/// Checked before the start, once the door answers and before cleaning; one that comes and goes between checks is unseen here, and `clean_start` reads the app's own choice.
+fn refuse_data(bin: &Path) -> Result<(), String> {
+    let real = fs::canonicalize(bin)
+        .map_err(|error| format!("could not resolve {}: {error}", bin.display()))?;
+    let mut folder = real
+        .parent()
+        .ok_or_else(|| format!("{} lies in no folder", real.display()))?;
+    if folder.ends_with(Path::new("Contents").join("MacOS"))
+        && let Some(bundle) = folder.parent().and_then(Path::parent)
+        && bundle
+            .extension()
+            .is_some_and(|extension| extension == "app")
+        && let Some(beside) = bundle.parent()
+    {
+        folder = beside;
+    }
+    let data = folder.join("data");
+    match fs::metadata(&data) {
+        Ok(_) => Err(format!(
+            "{} lies beside {}, and the app would keep its settings there; the real run does not start",
+            data.display(),
+            bin.display()
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("could not read {}: {error}", data.display())),
+    }
+}
+
+/// Fails unless the app's log says it took no `data` folder, the line it writes as it loads its settings.
+fn clean_start(log: &str) -> Result<(), String> {
+    if log.contains("settings: no data folder beside the executable") {
+        return Ok(());
+    }
+    match log
+        .lines()
+        .find(|line| line.contains("settings: keeping data in"))
+    {
+        Some(line) => Err(format!("the app took a data folder: {line}")),
+        None => Err(format!(
+            "the app's log names no data folder choice:
+{log}"
+        )),
     }
 }
 
@@ -338,12 +385,14 @@ impl Run {
             .lines()
             .find_map(|line| line.find(window).map(|at| &line[at..]));
         println!("verify: a window opened: {}", line.unwrap_or_default());
+        clean_start(&log)?;
 
         let control = self.config.join("control");
         self.wait_for(30, "control file", |_| {
             Ok(fs::metadata(&control).is_ok_and(|meta| meta.len() > 0))
         })?;
         let sessions = self.ctl(&["sessions"])?;
+        refuse_data(&self.bin)?;
         let pid = sessions
             .lines()
             .find_map(|line| {
@@ -402,6 +451,9 @@ impl Run {
     /// Stops the app and removes the data folder; only an app ended by verify's kill passes.
     fn clean(&mut self) -> Result<(), String> {
         let mut failures = Vec::new();
+        if let Err(error) = refuse_data(&self.bin) {
+            failures.push(error);
+        }
         if let Some(mut app) = self.app.take() {
             let pid = app.id();
             match app.try_wait() {
@@ -854,5 +906,54 @@ mod tests {
         let job = unsafe { OwnedHandle::from_raw_handle(job) };
         let opened = open_member(&job, u32::MAX - 3);
         assert!(matches!(opened, Ok(None)), "{:?}", opened.err());
+    }
+}
+
+#[cfg(test)]
+mod data_tests {
+    use std::{fs, path::Path, process};
+
+    use super::{clean_start, now, refuse_data};
+
+    #[test]
+    fn a_start_that_took_a_data_folder_is_not_a_clean_one() {
+        let clean = "[INFO elyterminal::settings::store] settings: no data folder beside the executable; settings in a, shell integration in b
+";
+        assert_eq!(clean_start(clean), Ok(()));
+        let portable = "[INFO elyterminal::settings::store] settings: keeping data in /x/data beside the executable
+";
+        let error = clean_start(portable).expect_err("a portable start");
+        assert!(error.contains("/x/data"), "{error}");
+        assert!(clean_start("").is_err(), "a log that names no choice");
+    }
+
+    #[test]
+    fn a_binary_with_a_data_folder_beside_it_or_its_bundle_is_refused_by_name() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!(
+                "verify-data.test-{}-{}",
+                process::id(),
+                now().as_nanos()
+            ));
+        let bundle = folder
+            .join("ELYTerminal.app")
+            .join("Contents")
+            .join("MacOS");
+        fs::create_dir_all(&bundle).expect("a folder");
+        let loose = folder.join("elyterminal");
+        let inside = bundle.join("elyterminal");
+        for bin in [&loose, &inside] {
+            fs::write(bin, "").expect("a binary");
+            assert_eq!(refuse_data(bin), Ok(()));
+        }
+        fs::create_dir(folder.join("data")).expect("a data folder");
+        for bin in [&loose, &inside] {
+            let error = refuse_data(bin).expect_err("the data folder is the user's");
+            assert!(error.contains("data"), "{error}");
+            assert!(error.contains("verify-data.test-"), "{error}");
+        }
+        fs::remove_dir_all(&folder).expect("cleanup");
     }
 }

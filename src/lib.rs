@@ -17,6 +17,7 @@ pub mod profiles;
 pub mod registry;
 pub mod sessions;
 pub mod settings;
+pub mod stored;
 pub mod term;
 #[cfg(test)]
 mod testlog;

@@ -42,12 +42,9 @@ pub struct ShellIntegration(pub PathBuf);
 impl Global for ShellIntegration {}
 
 impl ShellIntegration {
-    /// Writes the scripts into the platform's data folder and keeps its path.
+    /// Writes the scripts into the folder `stored` names and keeps its path.
     pub fn init(cx: &mut App) -> anyhow::Result<()> {
-        let dir = dirs::data_local_dir()
-            .context("shell integration: the platform names no data folder")?
-            .join("ELYTerminal")
-            .join("shell-integration");
+        let dir = crate::stored::stored()?.shell_integration.clone();
         install(&dir)?;
         cx.set_global(Self(dir));
         Ok(())
@@ -70,8 +67,7 @@ pub fn install(dir: &Path) -> anyhow::Result<()> {
         let folder = path
             .parent()
             .context("shell integration: a script has no folder")?;
-        fs::create_dir_all(folder)
-            .with_context(|| format!("shell integration: cannot create {}", folder.display()))?;
+        crate::stored::make(folder, "shell integration")?;
         fs::write(&path, text)
             .with_context(|| format!("shell integration: cannot write {}", path.display()))?;
         log::info!("shell integration: wrote {}", path.display());

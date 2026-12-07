@@ -188,8 +188,10 @@ fn open(cx: &mut App) -> anyhow::Result<Door> {
     })
 }
 
-/// Writes `text` where only the user reads it, whole or not at all.
+/// Writes `text` where only the user reads it, whole or not at all, making its folder.
 fn write_private(file: &Path, text: &str) -> anyhow::Result<()> {
+    let folder = file.parent().context("the door's file lies in no folder")?;
+    fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
     let fresh = file.with_extension("new");
     match fs::remove_file(&fresh) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {

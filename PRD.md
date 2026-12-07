@@ -26,6 +26,7 @@ Chapters run in build order. `TASKS.md` follows them line by line.
 ## 3. Settings model and storage
 
 - One JSON file, `settings.json`, in the platform config folder (`dirs::config_dir()/ELYTerminal`).
+- When a folder named `data` lies beside the executable's real path (beside `ELYTerminal.app` on macOS; not beside a Linux `.AppImage`), ELYTerminal keeps `settings.json`, saved sessions and the shell-integration scripts there instead of in the platform config and data folders, while the control door's file stays in the platform config folder and the update download cache stays in the platform cache folder; the app never creates `data` (removing it while running fails a save naming the folder) and takes no setting or flag for it.
 - Every field has a default. A missing file means defaults. A missing field means its default.
 - A file that does not parse, or a value out of range, stops the start with an error naming the file and the field, shown in the system's dialog, which quits when answered; a field a newer version wrote is named so. The app never overwrites a file it could not read.
 - Writes go to a temp file in the same folder, then rename. One writer: the app's settings entity.
