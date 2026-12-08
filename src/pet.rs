@@ -220,7 +220,6 @@ fn show(
         ..Default::default()
     };
     let workspace = main.entity(cx)?;
-    let start = feeling(workspace.read(cx), cx);
     let opening = cx.open_window(options, move |window, cx| {
         if skirt > 0.0 {
             // Presses on the skirt go to the main window under it.
@@ -228,6 +227,8 @@ fn show(
             window.set_input_region(Some(&[box_]));
         }
         cx.new(|cx| {
+            // Read as her watch on the session begins, so no change between the ask and the open is missed.
+            let start = feeling(workspace.read(cx), cx);
             let feel = cx.observe(&workspace, move |pet: &mut Pet, workspace, cx| {
                 let mood = feeling(workspace.read(cx), cx);
                 if mood != pet.mood {
@@ -271,6 +272,7 @@ fn show(
                 ("a window kept there", edge)
             };
             let edge = format!("{edge:?}").to_lowercase();
+            let start = pet.read(cx)?.mood;
             log::info!(
                 "pet: Ely peeks over the main window, {way}, on the pane's {edge} edge, feeling {start:?}"
             );

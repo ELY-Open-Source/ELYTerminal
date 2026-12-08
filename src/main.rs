@@ -178,17 +178,16 @@ fn left(cx: &App) -> anyhow::Result<Option<(Saved, (String, Vec<String>, std::pa
     Ok(Some((saved, first)))
 }
 
-/// A copy COM started that holds no session after 30 seconds stops.
+/// A copy COM started stops once, from 30 seconds on, it holds no session and has no window.
 #[cfg(windows)]
 fn wait_for_handoff(held: elyterminal::defterm::Held, cx: &mut App) {
     let deadline = cx
         .background_executor()
         .timer(std::time::Duration::from_secs(30));
-    cx.spawn(async move |cx| {
-        // A handoff that failed after its window opened leaves that window, which keeps the copy as before.
-        if elyterminal::defterm::none_held(deadline, &held).await
-            && cx.update(|cx| cx.windows().is_empty())
-        {
+    let app = cx.to_async();
+    cx.spawn(async move |_| {
+        let windowless = || app.update(|cx| cx.windows().is_empty());
+        if elyterminal::defterm::until_none_held(deadline, held, windowless).await {
             log::error!("app: COM started this copy, and no console session came in 30 seconds");
             std::process::exit(1);
         }

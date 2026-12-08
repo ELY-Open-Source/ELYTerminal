@@ -2,6 +2,11 @@
 
 use std::{cell::Cell, ffi::OsString, future::Future, path::Path, rc::Rc};
 
+use futures::{
+    StreamExt as _,
+    channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded},
+};
+
 use anyhow::Context as _;
 
 use gpui::App;
@@ -120,26 +125,71 @@ pub fn restore(keys: &Keys) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The handed sessions taken and not failed, counted as each is taken, before its window opens.
-#[derive(Clone, Default)]
-pub struct Held(Rc<Cell<usize>>);
+/// The handed sessions taken and not failed, counted as each is taken, before its window opens; each change is told.
+pub struct Held {
+    count: Rc<Cell<usize>>,
+    changed: UnboundedReceiver<()>,
+}
 
-/// Waits out `deadline`; true when no handed session is held then, so a copy COM started stops.
-pub async fn none_held(deadline: impl Future<Output = ()>, held: &Held) -> bool {
+/// The listener's side of `Held`.
+struct Holding {
+    count: Rc<Cell<usize>>,
+    changed: UnboundedSender<()>,
+}
+
+impl Holding {
+    fn add(&self, by: isize) {
+        self.count.set(self.count.get().saturating_add_signed(by));
+        if self.changed.unbounded_send(()).is_err() {
+            log::error!(
+                "defterm: the 30-second watch is gone, so a change of the sessions held is not told"
+            );
+        }
+    }
+}
+
+fn held() -> (Holding, Held) {
+    let count = Rc::new(Cell::new(0));
+    let (changed, told) = unbounded();
+    (
+        Holding {
+            count: count.clone(),
+            changed,
+        },
+        Held {
+            count,
+            changed: told,
+        },
+    )
+}
+
+/// Waits out `deadline`, then, from then on, until no handed session is held while `windowless`; false should the listener go.
+pub async fn until_none_held(
+    deadline: impl Future<Output = ()>,
+    mut held: Held,
+    mut windowless: impl FnMut() -> bool,
+) -> bool {
     deadline.await;
-    held.0.get() == 0
+    loop {
+        if held.count.get() == 0 && windowless() {
+            return true;
+        }
+        if held.changed.next().await.is_none() {
+            log::error!("defterm: the listener is gone, so the 30-second watch ends");
+            return false;
+        }
+    }
 }
 
 /// Takes each session OpenConsole hands over, for as long as the app runs.
 pub fn listen(cx: &mut App) -> anyhow::Result<Held> {
-    let (sender, handed) = futures::channel::mpsc::unbounded();
+    let (sender, handed) = unbounded();
     com::register(sender)?;
-    let held = Held::default();
-    let count = held.clone();
+    let (holding, held) = held();
     crate::app::after_start(handed, "defterm", cx, async move |handoff, cx| {
-        count.0.set(count.0.get() + 1);
+        holding.add(1);
         if let Err(error) = crate::app::adopt(handoff, cx).await {
-            count.0.set(count.0.get() - 1);
+            holding.add(-1);
             log::error!("{error:#}");
         }
     });
