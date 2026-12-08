@@ -271,7 +271,19 @@ impl Drop for Tree {
         if let Some(failed) = failed {
             eprintln!("taskkill for pwsh {pid} failed, {failed}; pwsh {pid} is killed alone");
             if let Err(error) = self.0.kill() {
-                eprintln!("pwsh {pid} was not killed: {error}");
+                match self.0.try_wait() {
+                    Ok(Some(_)) => {}
+                    Ok(None) => {
+                        return eprintln!(
+                            "pwsh {pid} was not killed: {error}; pwsh {pid} is left running"
+                        );
+                    }
+                    Err(waited) => {
+                        return eprintln!(
+                            "pwsh {pid} was not killed: {error}, nor read: {waited}; pwsh {pid} is left running"
+                        );
+                    }
+                }
             }
         }
         if let Err(error) = self.0.wait() {
@@ -331,8 +343,8 @@ fn a_nested_interactive_powershell_is_the_one_leaf() {
     let said = "[Console]::Out.WriteLine(\"ready $PID\")";
     let (nested, ..) = read("pwsh -NoLogo -NoProfile", format!("{said}\n").as_bytes());
     assert!(nested);
-    // From the one reading of the ready leaf, so a failed read cannot pass as the false.
-    let (_, name, args) = read(
+    // The read proved first, a false from `nested` is the command's.
+    let (nested, name, args) = read(
         &format!("pwsh -NoLogo -NoProfile -Command '{said}; Start-Sleep 30'"),
         b"",
     );
@@ -342,6 +354,7 @@ fn a_nested_interactive_powershell_is_the_one_leaf() {
     );
     let options = shell::options(Path::new(&name)).expect("pwsh's options");
     assert!(!options.interactive(&args[1..]), "{args:?}");
+    assert!(!nested, "{args:?}");
 }
 
 #[cfg(unix)]
