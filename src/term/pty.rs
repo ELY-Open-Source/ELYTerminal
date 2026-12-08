@@ -321,17 +321,26 @@ fn start(launch: &Launch, env: HashMap<String, String>, size: WindowSize) -> std
     Ok(pty)
 }
 
-/// A test runs from a folder of its own; ConPTY goes beside it once.
+/// A test runs from a folder of its own; ConPTY goes beside it once, and what a test starts ends with the test process.
 #[cfg(all(windows, test))]
 pub(crate) fn beside_test() -> std::io::Result<()> {
     static COPIED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
     COPIED
         .get_or_init(|| {
+            job::own()?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             for file in ["conpty.dll", "OpenConsole.exe", "OpenConsoleProxy.dll"] {
                 let from = std::path::Path::new(env!("ELY_CONPTY")).join(file);
-                std::fs::copy(&from, exe.with_file_name(file)).map_err(|e| {
-                    format!("pty: {} not copied beside the test: {e}", from.display())
+                let to = exe.with_file_name(file);
+                std::fs::copy(&from, &to).map_err(|e| {
+                    let held = holders::holders(&to).map_or_else(
+                        |why| format!("its holders unread: {why}"),
+                        |held| held.join(", "),
+                    );
+                    format!(
+                        "pty: {} not copied beside the test: {e}; held by: {held}",
+                        from.display()
+                    )
                 })?;
             }
             Ok(())
@@ -469,6 +478,10 @@ mod resets;
 #[cfg(all(test, unix))]
 mod tests;
 
+#[cfg(all(test, windows))]
+mod holders;
+#[cfg(all(test, windows))]
+mod job;
 #[cfg(all(test, windows))]
 mod through_conpty;
 
