@@ -63,3 +63,74 @@ fn a_program_without_openconsole_beside_it_is_refused() {
     let error = make(&keys, Path::new(r"C:\nowhere\elyterminal.exe")).expect_err("no ConPTY");
     assert!(error.to_string().contains("OpenConsole.exe"), "{error}");
 }
+
+/// What the listener does to the count: takes a handoff, or sees its adoption fail.
+#[derive(Clone, Copy)]
+enum Step {
+    Take,
+    Fail,
+}
+
+/// `until_none_held` raced on one thread: the steps `before` and `after` the deadline; true once it says stop.
+fn stopped(before: &[Step], after: &[Step], windowless: bool) -> bool {
+    use std::{cell::RefCell, rc::Rc};
+
+    use futures::{channel::oneshot, executor::LocalPool, task::LocalSpawnExt as _};
+    let mut pool = LocalPool::new();
+    let (holding, held) = held();
+    let (deadline, reached) = oneshot::channel::<()>();
+    let answer = Rc::new(RefCell::new(None));
+    let into = answer.clone();
+    pool.spawner()
+        .spawn_local(async move {
+            let stops =
+                until_none_held(async { reached.await.unwrap() }, held, || windowless).await;
+            *into.borrow_mut() = Some(stops);
+        })
+        .unwrap();
+    let run = |steps: &[Step], pool: &mut LocalPool| {
+        for step in steps {
+            holding.add(match step {
+                Step::Take => 1,
+                Step::Fail => -1,
+            });
+            pool.run_until_stalled();
+        }
+    };
+    run(before, &mut pool);
+    deadline.send(()).unwrap();
+    pool.run_until_stalled();
+    run(after, &mut pool);
+    let answered = *answer.borrow();
+    answered == Some(true)
+}
+
+#[test]
+fn a_copy_com_started_stops_once_it_holds_no_session_and_no_window_from_its_deadline_on() {
+    use Step::{Fail, Take};
+    assert!(
+        !stopped(&[Take], &[], true),
+        "a session taken at 29 s, its window still opening at 30 s"
+    );
+    assert!(stopped(&[], &[], true), "no session by 30 s");
+    assert!(
+        stopped(&[Take, Fail], &[], true),
+        "the one session taken failed"
+    );
+    assert!(
+        stopped(&[Take], &[Fail], true),
+        "pending at 30 s, failed after"
+    );
+    assert!(
+        !stopped(&[Take], &[], true),
+        "pending at 30 s, then adopted"
+    );
+    assert!(
+        !stopped(&[Take, Take], &[Fail], true),
+        "two pending at 30 s, one failed after"
+    );
+    assert!(
+        !stopped(&[Take], &[Fail], false),
+        "failed after its window opened"
+    );
+}

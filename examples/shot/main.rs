@@ -41,11 +41,22 @@ fn main() {
         .with_assets(Assets)
         .run(move |cx: &mut gpui::App| {
             ely_gpui_component::init(cx).expect("Ely starts");
-            app::start(cx).expect("the app starts");
-            let main = app::open(launch, written, cx).expect("the window opens");
-            app::in_cells(main, cx).expect("the window sized in cells");
-            let main: AnyWindowHandle = main.into();
+            let ready = app::start(cx).expect("the app starts");
+            // gpui lists a window only once it opens, after the action that asked for it returns.
+            let (made, mut settings_made) = futures::channel::mpsc::unbounded();
+            cx.observe_new::<SettingsWindow>(move |_, _, _| {
+                if made.unbounded_send(()).is_err() {
+                    log::error!("shot: a settings window opened with no step waiting for it");
+                }
+            })
+            .detach();
+            let opening = app::open(launch, written, cx).expect("the window opens");
             cx.spawn(async move |cx| {
+                let main = opening.await.expect("the window opens");
+                cx.update(|cx| app::in_cells(main, cx))
+                    .expect("the window sized in cells");
+                ready.send();
+                let main: AnyWindowHandle = main.into();
                 let number = |aim: AnyWindowHandle, cx: &mut gpui::AsyncApp| {
                     let number = aim.update(cx, |_, window, _| capture::number(window));
                     number.expect("the window lives").expect("a window number")
@@ -75,11 +86,9 @@ fn main() {
                             capture::front(number(aim, cx)).expect("the window on screen");
                         }
                         "to:settings" => {
-                            let windows = cx.update(|cx| cx.windows());
-                            let settings = windows
-                                .into_iter()
-                                .find(|window| window.downcast::<SettingsWindow>().is_some());
-                            aim = settings.expect("a settings window");
+                            aim = settings(&mut settings_made, cx)
+                                .await
+                                .expect("a settings window");
                             capture::front(number(aim, cx)).expect("the window on screen");
                         }
                         "close" => {
@@ -132,6 +141,37 @@ fn main() {
             })
             .detach();
         });
+}
+
+/// The settings window: the one open, else the next gpui opens, within ten seconds.
+#[cfg(target_os = "macos")]
+async fn settings(
+    made: &mut futures::channel::mpsc::UnboundedReceiver<()>,
+    cx: &mut gpui::AsyncApp,
+) -> anyhow::Result<gpui::AnyWindowHandle> {
+    use elyterminal::settings::window::SettingsWindow;
+    use futures::{FutureExt as _, StreamExt as _};
+    let mut limit = cx
+        .background_executor()
+        .timer(std::time::Duration::from_secs(10))
+        .fuse();
+    loop {
+        // A notice of a settings window since closed names none open.
+        let open = cx.update(|cx| {
+            cx.windows()
+                .into_iter()
+                .find(|window| window.downcast::<SettingsWindow>().is_some())
+        });
+        if let Some(window) = open {
+            return Ok(window);
+        }
+        futures::select! {
+            made = made.next() => if made.is_none() {
+                anyhow::bail!("shot: gpui's notice of new settings windows ended");
+            },
+            _ = limit => anyhow::bail!("shot: no settings window opened within 10 seconds"),
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

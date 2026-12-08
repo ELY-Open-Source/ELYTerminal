@@ -12,10 +12,10 @@ use ely_gpui_component::{
     theme::{ActiveTheme, ControlSize, IconSize, Radius},
 };
 use gpui::{
-    App, AppContext, Bounds, Context, Div, Entity, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, ScrollAnchor, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
-    WindowDecorations, WindowOptions, actions, div, prelude::FluentBuilder, px, size,
+    App, AppContext, Bounds, Context, Div, Entity, FocusHandle, FontWeight, Global,
+    InteractiveElement, IntoElement, ParentElement, Render, ScrollAnchor, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window,
+    WindowBounds, WindowDecorations, WindowOptions, actions, div, prelude::FluentBuilder, px, size,
 };
 
 use super::{Settings, SettingsStore, StartIn};
@@ -47,19 +47,46 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| open_window(cx));
 }
 
+/// A settings window asked of gpui and not yet open, which gpui does not list.
+struct Opening(bool);
+
+impl Global for Opening {}
+
+/// What an Open Settings does.
+#[derive(Debug, PartialEq)]
+enum Step {
+    Forward,
+    Wait,
+    Open,
+}
+
+/// The step for a settings window `open`, or `opening` and not yet listed.
+fn step(open: bool, opening: bool) -> Step {
+    match (open, opening) {
+        (true, _) => Step::Forward,
+        (false, true) => Step::Wait,
+        (false, false) => Step::Open,
+    }
+}
+
 /// Opens the settings window, or brings the open one forward.
 fn open_window(cx: &mut App) {
     let open = cx
         .windows()
         .into_iter()
         .find_map(|window| window.downcast::<SettingsWindow>());
-    if let Some(window) = open {
-        log::info!("settings: the window comes forward");
-        let forward = window.update(cx, |_, window, _| window.activate_window());
-        if let Err(error) = forward {
-            log::error!("settings: the window did not come forward: {error:#}");
+    let opening = cx.try_global::<Opening>().is_some_and(|opening| opening.0);
+    match (step(open.is_some(), opening), open) {
+        (Step::Forward, Some(window)) => {
+            log::info!("settings: the window comes forward");
+            let forward = window.update(cx, |_, window, _| window.activate_window());
+            if let Err(error) = forward {
+                log::error!("settings: the window did not come forward: {error:#}");
+            }
+            return;
         }
-        return;
+        (Step::Wait, _) => return log::info!("settings: the window is already opening"),
+        _ => {}
     }
     let bounds = Bounds::centered(None, size(px(900.0), px(640.0)), cx);
     let options = WindowOptions {
@@ -73,13 +100,20 @@ fn open_window(cx: &mut App) {
         window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     };
-    match cx.open_window(options, |window, cx| {
+    cx.set_global(Opening(true));
+    let opening = cx.open_window(options, |window, cx| {
         window.set_app_id(APP_ID);
         cx.new(|cx| SettingsWindow::new(window, cx))
-    }) {
-        Ok(_) => log::info!("settings: the window opens"),
-        Err(error) => log::error!("settings: the window did not open: {error:#}"),
-    }
+    });
+    cx.spawn(async move |cx| {
+        let opened = opening.await;
+        cx.update(|cx| cx.set_global(Opening(false)));
+        match opened {
+            Ok(_) => log::info!("settings: the window opens"),
+            Err(error) => log::error!("settings: the window did not open: {error:#}"),
+        }
+    })
+    .detach();
 }
 
 /// The settings window: categories in one column, the open one's rows in the next, each scrolling on its own.
@@ -524,5 +558,18 @@ impl Render for SettingsWindow {
                 ResizeBorder::new()
                     .child(FocusScope::new(&self.focus).root().size_full().child(shell)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_open_settings_while_the_first_opens_opens_none() {
+        assert_eq!(step(false, false), Step::Open);
+        assert_eq!(step(false, true), Step::Wait);
+        assert_eq!(step(true, false), Step::Forward);
+        assert_eq!(step(true, true), Step::Forward);
     }
 }
