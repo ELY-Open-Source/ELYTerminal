@@ -2,8 +2,8 @@
 
 use ely_gpui_component::i18n::{I18n, text};
 use gpui::{
-    App, AppContext as _, Bounds, Context, IntoElement, PromptLevel, Render, Window, WindowBounds,
-    WindowOptions, div, px, size,
+    App, AppContext as _, Bounds, Context, IntoElement, PromptLevel, Render, Task, Window,
+    WindowBounds, WindowOptions, div, px, size,
 };
 
 use crate::{i18n, settings::Language};
@@ -17,8 +17,8 @@ impl Render for Refused {
     }
 }
 
-/// Logs `error`, shows it, and quits once the dialog is answered.
-pub fn refused(error: &anyhow::Error, cx: &mut App) -> anyhow::Result<()> {
+/// Logs `error`, shows it, and quits once the dialog is answered; the task fails when its window does not open.
+pub fn refused(error: &anyhow::Error, cx: &mut App) -> Task<anyhow::Result<()>> {
     log::error!("{error:#}");
     // The settings may be what failed, so their language may be unknown.
     if !cx.has_global::<I18n>() {
@@ -32,7 +32,7 @@ pub fn refused(error: &anyhow::Error, cx: &mut App) -> anyhow::Result<()> {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         ..WindowOptions::default()
     };
-    cx.open_window(options, |window, cx| {
+    let opening = cx.open_window(options, move |window, cx| {
         let answer = window.prompt(
             PromptLevel::Critical,
             &title,
@@ -52,6 +52,9 @@ pub fn refused(error: &anyhow::Error, cx: &mut App) -> anyhow::Result<()> {
             true
         });
         cx.new(|_| Refused)
-    })?;
-    Ok(())
+    });
+    cx.spawn(async move |_| {
+        opening.await?;
+        Ok(())
+    })
 }
