@@ -257,8 +257,22 @@ impl Drop for Tree {
         let ended = std::process::Command::new("taskkill")
             .args(["/T", "/F", "/PID", &pid])
             .output();
-        if let Err(error) = ended {
-            eprintln!("taskkill for pwsh {pid} did not run: {error}");
+        let failed = match ended {
+            Ok(out) if out.status.success() => None,
+            Ok(out) => Some(format!(
+                "{}: {}{}",
+                out.status,
+                String::from_utf8_lossy(&out.stdout).trim(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )),
+            Err(error) => Some(format!("it did not run: {error}")),
+        };
+        // The outer shell goes by itself, so the wait cannot hang on it.
+        if let Some(failed) = failed {
+            eprintln!("taskkill for pwsh {pid} failed, {failed}; pwsh {pid} is killed alone");
+            if let Err(error) = self.0.kill() {
+                eprintln!("pwsh {pid} was not killed: {error}");
+            }
         }
         if let Err(error) = self.0.wait() {
             eprintln!("pwsh {pid} was not waited for: {error}");
@@ -269,9 +283,10 @@ impl Drop for Tree {
 #[cfg(windows)]
 #[test]
 fn a_nested_interactive_powershell_is_the_one_leaf() {
-    use crate::term::procs;
+    use crate::term::{procs, shell};
     use std::{
         io::{BufRead, BufReader, Write},
+        path::Path,
         process::{Command, Stdio},
         sync::mpsc,
         time::Duration,
@@ -308,26 +323,25 @@ fn a_nested_interactive_powershell_is_the_one_leaf() {
             .trim()
             .parse()
             .unwrap_or_else(|error| panic!("the inner pwsh said {line:?}, not its id: {error}"));
-        assert_eq!(
-            leaf(outer).map(|(pid, _)| pid),
-            Some(ready),
-            "the leaf under {outer}"
-        );
+        let (leaf, name) = leaf(outer).unwrap_or_else(|| panic!("no one leaf under {outer}"));
+        assert_eq!(leaf, ready, "the leaf under {outer}");
         let (args, _) = procs::launch(ready).expect("the inner pwsh's arguments read");
-        (nested(outer), args)
+        (nested(outer), name, args)
     };
     let said = "[Console]::Out.WriteLine(\"ready $PID\")";
-    let (shell, _) = read("pwsh -NoLogo -NoProfile", format!("{said}\n").as_bytes());
-    assert!(shell);
-    let (shell, args) = read(
+    let (nested, ..) = read("pwsh -NoLogo -NoProfile", format!("{said}\n").as_bytes());
+    assert!(nested);
+    // From the one reading of the ready leaf, so a failed read cannot pass as the false.
+    let (_, name, args) = read(
         &format!("pwsh -NoLogo -NoProfile -Command '{said}; Start-Sleep 30'"),
         b"",
     );
-    assert!(!shell);
     assert!(
         args.iter().any(|arg| arg.contains("Start-Sleep")),
         "{args:?}"
     );
+    let options = shell::options(Path::new(&name)).expect("pwsh's options");
+    assert!(!options.interactive(&args[1..]), "{args:?}");
 }
 
 #[cfg(unix)]
@@ -431,7 +445,7 @@ fn an_option_s_value_is_no_operand() {
 #[test]
 fn a_shell_caught_in_its_exec_names_no_shell() {
     use std::{
-        io::{BufRead, BufReader, Write},
+        io::{BufRead, BufReader},
         os::unix::process::CommandExt,
         process::{Command, Stdio},
     };
