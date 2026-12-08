@@ -248,7 +248,8 @@ fn serve_one(
             taken: taken.clone(),
         };
         asks.unbounded_send(ask).context("the app is quitting")?;
-        awaited(&answered, &taken, ANSWERING)?
+        // The caller reads for ANSWERING and PATIENCE, so half of PATIENCE leaves time to write.
+        awaited(&answered, &taken, ANSWERING, PATIENCE / 2)?
     } else {
         log::warn!("control: a caller without the token was refused");
         Reply::Error("the token is not this door's".into())
@@ -256,16 +257,17 @@ fn serve_one(
     write_line(stream, &reply)
 }
 
-/// The app's answer within `within`, or past it for a `new` the app already began.
+/// The app's answer within `within`, or within `begun` more for a `new` the app already began.
 fn awaited(
     answered: &mpsc::Receiver<Reply>,
     taken: &AtomicBool,
     within: Duration,
+    begun: Duration,
 ) -> anyhow::Result<Reply> {
     match answered.recv_timeout(within) {
-        Err(mpsc::RecvTimeoutError::Timeout) if taken.swap(true, Ordering::SeqCst) => {
-            answered.recv().context("the app did not answer in time")
-        }
+        Err(mpsc::RecvTimeoutError::Timeout) if taken.swap(true, Ordering::SeqCst) => answered
+            .recv_timeout(begun)
+            .context("a session may have opened; the app did not answer in time"),
         answer => answer.context("the app did not answer in time"),
     }
 }
@@ -379,10 +381,14 @@ fn from_here(
 
 /// `folder` as asked, failing unless it is an existing folder.
 pub fn existing(folder: &str) -> anyhow::Result<PathBuf> {
-    let path = PathBuf::from(folder);
-    match fs::metadata(&path) {
-        Ok(meta) if meta.is_dir() => Ok(path),
-        Ok(_) => bail!("{folder} is not a folder"),
+    folder_in(folder, fs::metadata(folder).map(|meta| meta.is_dir()))
+}
+
+/// `folder` as asked, given whether it is a folder or why that could not be read.
+fn folder_in(folder: &str, is_dir: std::io::Result<bool>) -> anyhow::Result<PathBuf> {
+    match is_dir {
+        Ok(true) => Ok(PathBuf::from(folder)),
+        Ok(false) => bail!("{folder} is not a folder"),
         Err(error)
             if matches!(
                 error.kind(),

@@ -234,7 +234,10 @@ fn a_drive_relative_folder_is_made_absolute() {
 
 #[test]
 fn new_in_a_missing_folder_answers_that_it_is_not_one() {
-    let missing = std::env::temp_dir().join(format!("ely-control-missing-{}", std::process::id()));
+    let here = std::env::current_dir().expect("the test's folder");
+    let missing = here
+        .join("target")
+        .join(format!("ely-control-missing-{}", std::process::id()));
     let missing = missing.to_str().expect("text");
     let error = existing(missing).expect_err("no such folder");
     assert_eq!(format!("{error:#}"), format!("{missing} is not a folder"));
@@ -242,7 +245,6 @@ fn new_in_a_missing_folder_answers_that_it_is_not_one() {
     let file = file.to_str().expect("text");
     let error = existing(file).expect_err("a file");
     assert_eq!(format!("{error:#}"), format!("{file} is not a folder"));
-    let here = std::env::temp_dir();
     assert_eq!(
         existing(here.to_str().expect("text")).expect("a folder"),
         here
@@ -250,26 +252,24 @@ fn new_in_a_missing_folder_answers_that_it_is_not_one() {
 }
 
 /// A folder that cannot be read says why, not that it is no folder.
-#[cfg(unix)]
 #[test]
 fn an_unreadable_folder_names_its_cause() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("ely-control-shut-{}", std::process::id()));
-    fs::create_dir_all(dir.join("in")).expect("a folder");
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).expect("shut");
-    let inner = dir.join("in");
-    let inner = inner.to_str().expect("text");
-    let error = existing(inner).expect_err("unreadable");
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("opened");
-    fs::remove_dir_all(&dir).expect("removed");
-    let error = format!("{error:#}");
-    assert!(
-        error.starts_with(&format!("cannot read {inner}: ")),
-        "{error}"
+    use std::io::{Error, ErrorKind};
+    let shut = Error::new(ErrorKind::PermissionDenied, "denied");
+    let error = folder_in("/shut/in", Err(shut)).expect_err("unreadable");
+    assert_eq!(format!("{error:#}"), "cannot read /shut/in: denied");
+    let gone = Error::new(ErrorKind::NotFound, "gone");
+    let error = folder_in("/gone", Err(gone)).expect_err("missing");
+    assert_eq!(format!("{error:#}"), "/gone is not a folder");
+    let error = folder_in("/a/file", Ok(false)).expect_err("a file");
+    assert_eq!(format!("{error:#}"), "/a/file is not a folder");
+    assert_eq!(
+        folder_in("/a", Ok(true)).expect("a folder"),
+        PathBuf::from("/a")
     );
-    assert!(!error.contains("is not a folder"), "{error}");
 }
 
+/// Each way a door's wait for a `new` ends, entered by setting the flag and the answer in order.
 #[test]
 fn a_new_whose_caller_left_opens_nothing() {
     let ask = |verb: &str| {
@@ -281,27 +281,38 @@ fn a_new_whose_caller_left_opens_nothing() {
         };
         (ask, answered)
     };
-    let soon = Duration::from_millis(50);
+    let (soon, begun) = (Duration::from_millis(10), Duration::from_millis(200));
+    // Not taken when the wait ends: the caller is told, and the app opens nothing.
     let (late, answered) = ask("new");
-    awaited(&answered, &late.taken, soon).expect_err("the caller gave up");
+    let error = awaited(&answered, &late.taken, soon, begun).expect_err("no answer");
+    let error = format!("{error:#}");
+    assert!(
+        error.starts_with("the app did not answer in time"),
+        "{error}"
+    );
     assert!(!runs(&late), "a new nobody waits for opens nothing");
+    // Another word still runs late, as it did.
     let (send, answered) = ask("send");
-    awaited(&answered, &send.taken, soon).expect_err("the caller gave up");
+    awaited(&answered, &send.taken, soon, begun).expect_err("no answer");
     assert!(runs(&send), "the other words run late as they did");
-    // Once the app began a new, its caller waits for the number.
-    let (begun, answered) = ask("new");
-    let taken = begun.taken.clone();
-    assert!(runs(&begun));
-    let app = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(200));
-        begun
-            .answer
-            .send(Reply::Ok("7\n".into()))
-            .expect("the caller waits");
-    });
+    // Taken and answered: the number reaches the caller.
+    let (opened, answered) = ask("new");
+    assert!(runs(&opened));
+    opened
+        .answer
+        .send(Reply::Ok("7\n".into()))
+        .expect("the caller waits");
     assert_eq!(
-        awaited(&answered, &taken, soon).expect("answered"),
+        awaited(&answered, &opened.taken, soon, begun).expect("answered"),
         Reply::Ok("7\n".into())
     );
-    app.join().expect("the app ends");
+    // Taken and silent: one more bounded wait, then the truth.
+    let (silent, answered) = ask("new");
+    assert!(runs(&silent));
+    let began = Instant::now();
+    let error = awaited(&answered, &silent.taken, soon, begun).expect_err("silent");
+    assert!(began.elapsed() >= soon + begun, "{:?}", began.elapsed());
+    let error = format!("{error:#}");
+    let told = "a session may have opened; the app did not answer in time";
+    assert!(error.starts_with(told), "{error}");
 }
