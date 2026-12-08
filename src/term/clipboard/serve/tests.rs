@@ -28,6 +28,9 @@ fn a_clipboard_another_window_holds_is_busy() {
     );
 }
 
+/// winuser.h's flag that fails a station that already exists instead of opening it.
+const CWF_CREATE_ONLY: u32 = 1;
+
 fn own_station() {
     use std::ptr::null;
     use std::sync::mpsc::channel;
@@ -41,8 +44,13 @@ fn own_station() {
         },
         UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE},
     };
-    // SAFETY: a new unnamed window station, kept for this child's life.
-    let station = unsafe { CreateWindowStationW(null(), 0, GENERIC_ALL, null()) };
+    // An unnamed station is the logon session's, which every child shares; the pid makes it this child's.
+    let name: Vec<u16> = format!("elyterminal-clipboard-test-{}\0", std::process::id())
+        .encode_utf16()
+        .collect();
+    // SAFETY: a new window station, kept for this child's life.
+    let station =
+        unsafe { CreateWindowStationW(name.as_ptr(), CWF_CREATE_ONLY, GENERIC_ALL, null()) };
     assert!(!station.is_null(), "{}", std::io::Error::last_os_error());
     assert_ne!(
         unsafe { SetProcessWindowStation(station) },
