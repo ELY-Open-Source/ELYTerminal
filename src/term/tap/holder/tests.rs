@@ -246,46 +246,88 @@ fn the_one_leaf_under_the_session_s_shell_is_the_nested_one() {
     assert_eq!(leaves(&[process(10, 1, "pwsh.exe")], 10, &order), [10]);
 }
 
-/// Waits until a process stands under `outer` as its one leaf, or fails naming what it saw.
+/// A process tree the test started, ended with its children however the test leaves.
 #[cfg(windows)]
-fn under(outer: u32) {
-    use crate::term::procs;
-    let start = std::time::Instant::now();
-    loop {
-        let processes = procs::processes().expect("the processes read");
-        let found = leaves(&processes, outer, &procs::started);
-        if matches!(found[..], [leaf] if leaf != outer) {
-            return;
+struct Tree(std::process::Child);
+
+#[cfg(windows)]
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let pid = self.0.id().to_string();
+        let ended = std::process::Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid])
+            .output();
+        if let Err(error) = ended {
+            eprintln!("taskkill for pwsh {pid} did not run: {error}");
         }
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(60),
-            "no process started under pwsh {outer} in 60 s; its leaves {found:?}"
-        );
-        std::thread::yield_now();
+        if let Err(error) = self.0.wait() {
+            eprintln!("pwsh {pid} was not waited for: {error}");
+        }
     }
 }
 
 #[cfg(windows)]
 #[test]
 fn a_nested_interactive_powershell_is_the_one_leaf() {
-    use std::process::{Command, Stdio};
-    let read = |inner: &str| {
-        let mut outer = Command::new("pwsh")
-            .args(["-NoLogo", "-NoProfile", "-NoExit", "-Command", inner])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("pwsh starts");
-        under(outer.id());
-        let read = nested(outer.id());
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &outer.id().to_string()])
-            .output();
-        outer.wait().expect("it ends");
-        read
+    use crate::term::procs;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::{Command, Stdio},
+        sync::mpsc,
+        time::Duration,
     };
-    assert!(read("pwsh -NoLogo -NoProfile"));
-    assert!(!read("pwsh -NoLogo -NoProfile -Command Start-Sleep 30"));
+    // The inner pwsh writes its own id once it runs, as `ask` or its command says; the outer passes the line on.
+    let read = |inner: &str, ask: &[u8]| {
+        let mut tree = Tree(
+            Command::new("pwsh")
+                .args(["-NoLogo", "-NoProfile", "-NoExit", "-Command", inner])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("pwsh starts"),
+        );
+        let outer = tree.0.id();
+        let input = tree.0.stdin.as_mut().expect("its input");
+        input.write_all(ask).expect("the input takes the line");
+        let output = tree.0.stdout.take().expect("its output");
+        let (said, heard) = mpsc::channel();
+        std::thread::spawn(move || {
+            // An interactive pwsh echoes its prompt and the line it reads first.
+            let ready = BufReader::new(output).lines().find(|line| {
+                line.as_ref()
+                    .map_or(true, |line| line.starts_with("ready "))
+            });
+            let _ = said.send(ready);
+        });
+        let line = heard
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|error| panic!("the inner pwsh under {outer} said nothing: {error}"))
+            .unwrap_or_else(|| panic!("the pwsh under {outer} ended without its id"))
+            .expect("the outer pwsh's output reads");
+        let ready: u32 = line["ready ".len()..]
+            .trim()
+            .parse()
+            .unwrap_or_else(|error| panic!("the inner pwsh said {line:?}, not its id: {error}"));
+        assert_eq!(
+            leaf(outer).map(|(pid, _)| pid),
+            Some(ready),
+            "the leaf under {outer}"
+        );
+        let (args, _) = procs::launch(ready).expect("the inner pwsh's arguments read");
+        (nested(outer), args)
+    };
+    let said = "[Console]::Out.WriteLine(\"ready $PID\")";
+    let (shell, _) = read("pwsh -NoLogo -NoProfile", format!("{said}\n").as_bytes());
+    assert!(shell);
+    let (shell, args) = read(
+        &format!("pwsh -NoLogo -NoProfile -Command '{said}; Start-Sleep 30'"),
+        b"",
+    );
+    assert!(!shell);
+    assert!(
+        args.iter().any(|arg| arg.contains("Start-Sleep")),
+        "{args:?}"
+    );
 }
 
 #[cfg(unix)]
@@ -389,7 +431,7 @@ fn an_option_s_value_is_no_operand() {
 #[test]
 fn a_shell_caught_in_its_exec_names_no_shell() {
     use std::{
-        io::{BufRead, BufReader},
+        io::{BufRead, BufReader, Write},
         os::unix::process::CommandExt,
         process::{Command, Stdio},
     };
