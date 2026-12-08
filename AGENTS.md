@@ -36,7 +36,7 @@ When the same kind of problem happens twice, turn it into a check in verify and 
 ## Process
 
 - Upkeep runs from two Cindy schedules on the Windows PC, New York time: "ELYTerminal 12-hour scan" and "ELYTerminal Tuesday freeze and release". They are the only upkeep; the Lody schedules are off. Both post into the lead session, so they never run side by side.
-- Every 12 hours, at 00:00 and 12:00, a scan reads new issues, PRs and their replies, gpui-pre and Ely against their upstreams, and CI on `main`. New work becomes a line in TASKS.md's newest `## 工作清单` section and is worked top to bottom; before Tuesday's freeze it joins that week's release, which waits for it.
+- Every 12 hours, at 00:00 and 12:00, a scan reads new issues, PRs and their replies, gpui-pre and Ely against their upstreams, `ely-gpui-pre` (branches, pinned rev, tests), and CI on `main`. New work becomes a line in TASKS.md's newest `## 工作清单` section and is worked top to bottom; before Tuesday's freeze it joins that week's release, which waits for it.
 - Each Tuesday at 12:00 the week freezes, and the freeze does that slot's scan. A scan while a freeze is unreleased still scans and records its new lines for next week.
 - The release follows about Wednesday at patch plus 1, with an update film of about a minute in `promo/VERSION` and notes in English, then Chinese.
 - The lead splits, dispatches, merges and records, and writes no feature code; that is the devs', in their worktrees.
