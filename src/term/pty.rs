@@ -329,13 +329,27 @@ pub(crate) fn beside_test() -> std::io::Result<()> {
         .get_or_init(|| {
             job::own()?;
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            // A host an earlier run left ends with that run's job, but not at once; its image is written only once it has.
+            let host = exe.with_file_name("OpenConsole.exe");
+            if host
+                .try_exists()
+                .map_err(|e| format!("pty: {} unread: {e}", host.display()))?
+            {
+                holders::ended(&host, std::time::Duration::from_secs(10))
+                    .map_err(|e| format!("pty: an earlier run's ConPTY host: {e}"))?;
+            }
             for file in ["conpty.dll", "OpenConsole.exe", "OpenConsoleProxy.dll"] {
                 let from = std::path::Path::new(env!("ELY_CONPTY")).join(file);
                 let to = exe.with_file_name(file);
                 std::fs::copy(&from, &to).map_err(|e| {
                     let held = holders::holders(&to).map_or_else(
                         |why| format!("its holders unread: {why}"),
-                        |held| held.join(", "),
+                        |held| {
+                            held.iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        },
                     );
                     format!(
                         "pty: {} not copied beside the test: {e}; held by: {held}",

@@ -1,5 +1,7 @@
 //! The test process's own job, so the ConPTY hosts and programs a test starts end with the test process.
 
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, IntoRawHandle as _, OwnedHandle};
+
 use windows_sys::Win32::{
     Foundation::ERROR_MORE_DATA,
     System::{
@@ -13,8 +15,8 @@ use windows_sys::Win32::{
     },
 };
 
-/// Puts the test process in a job of its own that ends every process in it when the test process exits.
-pub fn own() -> Result<(), String> {
+/// A new job that ends every process in it when its last handle closes.
+fn killing() -> Result<OwnedHandle, String> {
     // SAFETY: a job with no attributes and no name.
     let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
     if job.is_null() {
@@ -23,12 +25,14 @@ pub fn own() -> Result<(), String> {
             std::io::Error::last_os_error()
         ));
     }
+    // SAFETY: the handle is new and ours; it closes on every path from here.
+    let job = unsafe { OwnedHandle::from_raw_handle(job) };
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     // SAFETY: the job is open; the limits are the class's structure and their size is passed.
     let limited = unsafe {
         SetInformationJobObject(
-            job,
+            job.as_raw_handle(),
             JobObjectExtendedLimitInformation,
             (&raw const limits).cast(),
             size_of_val(&limits) as u32,
@@ -40,8 +44,14 @@ pub fn own() -> Result<(), String> {
             std::io::Error::last_os_error()
         ));
     }
+    Ok(job)
+}
+
+/// Puts the test process in a job of its own that ends every process in it when the test process exits.
+pub fn own() -> Result<(), String> {
+    let job = killing()?;
     // SAFETY: the job is open and the current process's pseudo handle is always valid.
-    if unsafe { AssignProcessToJobObject(job, GetCurrentProcess()) } == 0 {
+    if unsafe { AssignProcessToJobObject(job.as_raw_handle(), GetCurrentProcess()) } == 0 {
         return Err(format!(
             "pty: the test process not put in its job: {}",
             std::io::Error::last_os_error()
@@ -52,6 +62,7 @@ pub fn own() -> Result<(), String> {
         std::process::id()
     );
     // The handle stays open for the process's life; the system closes it at exit, which ends the job.
+    let _ = job.into_raw_handle();
     Ok(())
 }
 
@@ -128,4 +139,48 @@ fn a_test_ends_what_it_starts_when_it_exits() {
         !members.contains(&parent),
         "the job holds {parent}, which started the test"
     );
+}
+
+#[test]
+fn a_copy_made_at_once_after_its_holder_s_job_closes_lands() {
+    use std::os::windows::process::CommandExt as _;
+    crate::testlog::init();
+    let ping = std::path::Path::new(&std::env::var("SystemRoot").expect("SystemRoot"))
+        .join(r"System32\PING.EXE");
+    let folder = std::env::temp_dir().join(format!("elyterminal-held-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder for the image");
+    let image = folder.join("held.exe");
+    std::fs::copy(&ping, &image).expect("the image");
+    let job = killing().expect("a job");
+    let mut held = std::process::Command::new(&image)
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
+        .spawn()
+        .expect("the image runs");
+    // SAFETY: both handles are open.
+    let assigned = unsafe { AssignProcessToJobObject(job.as_raw_handle(), held.as_raw_handle()) };
+    assert_ne!(assigned, 0, "{}", std::io::Error::last_os_error());
+    let named = super::holders::holders(&image).expect("the image's holders");
+    assert!(
+        named
+            .iter()
+            .any(|holder| holder.to_string().contains(&format!("pid {}", held.id()))),
+        "{}",
+        named
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    assert!(
+        std::fs::copy(&ping, &image).is_err(),
+        "a running image was overwritten"
+    );
+    // What the system does when the process holding the job exits: its last handle closes.
+    drop(job);
+    super::holders::ended(&image, std::time::Duration::from_secs(10)).expect("the holder ends");
+    std::fs::copy(&ping, &image).expect("the image is copied over at once");
+    held.wait().expect("the holder is reaped");
+    std::fs::remove_dir_all(&folder).expect("the folder goes");
 }
