@@ -142,7 +142,15 @@ fn zsh_marks_prompts_when_a_theme_keeps_its_hook_last() {
     run.until("the first prompt", |run| run.shows("~/project main"));
     ends_bare(&mut run, "printf 'FIRST\\n'", 0);
     ends_bare(&mut run, "printf 'SECOND\\n'", 0);
-    resize_bare(&mut run, 70);
+    let drawn = |columns: usize| format!("~/project main {} 15:49:28\n>", "-".repeat(columns - 24));
+    // A prompt the term draws after the resize wraps, and zsh's redraw climbs one row short.
+    run.until("the third prompt drawn", |run| {
+        run.pty.reads_keys() && text(run).trim_end().ends_with(&drawn(100))
+    });
+    run.pty.resize((70, 30), (8, 16));
+    run.until("the prompt redrawn at 70 columns", |run| {
+        text(run).trim_end().ends_with(&drawn(70))
+    });
     assert_eq!(
         text(&run).matches("~/project main").count(),
         3,
