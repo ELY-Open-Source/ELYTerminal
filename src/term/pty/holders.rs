@@ -145,16 +145,57 @@ fn image(id: u32) -> Result<PathBuf, String> {
     image
 }
 
+/// A folder under the worktree's `target` and the host it runs; both end on every path, a panic included.
+struct Fixture {
+    folder: PathBuf,
+    host: Option<std::process::Child>,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the host");
+        Self { folder, host: None }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let mut failed = Vec::new();
+        if let Some(mut host) = self.host.take() {
+            if let Err(e) = host.kill() {
+                failed.push(format!("the host {} not ended: {e}", host.id()));
+            }
+            if let Err(e) = host.wait() {
+                failed.push(format!("the host {} not reaped: {e}", host.id()));
+            }
+        }
+        if let Err(e) = std::fs::remove_dir_all(&self.folder) {
+            failed.push(format!("{} not removed: {e}", self.folder.display()));
+        }
+        if failed.is_empty() {
+            return;
+        }
+        let failed = format!("pty: the held-host fixture: {}", failed.join("; "));
+        if std::thread::panicking() {
+            log::error!("{failed}");
+        } else {
+            panic!("{failed}");
+        }
+    }
+}
+
 #[test]
 fn a_host_an_earlier_run_left_running_keeps_its_image_and_is_named() {
     use std::os::windows::process::CommandExt as _;
     crate::testlog::init();
     let from = Path::new(env!("ELY_CONPTY"));
-    let folder = std::env::temp_dir().join(format!("elyterminal-held-host-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).expect("a folder for the host");
-    super::place(from, &folder).expect("ConPTY in an empty folder");
-    let host = folder.join("OpenConsole.exe");
-    let mut held = std::process::Command::new(&host)
+    let mut fixture = Fixture::new("held-host");
+    super::place(from, &fixture.folder).expect("ConPTY in an empty folder");
+    let host = fixture.folder.join("OpenConsole.exe");
+    let held = std::process::Command::new(&host)
         .args(["--headless", "--", "cmd.exe", "/k"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -162,6 +203,8 @@ fn a_host_an_earlier_run_left_running_keeps_its_image_and_is_named() {
         .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
         .spawn()
         .expect("the host runs");
+    let id = held.id();
+    fixture.host = Some(held);
     let named = crate::term::holders::holders(&host).expect("the host's holders");
     let listed = named
         .iter()
@@ -169,19 +212,12 @@ fn a_host_an_earlier_run_left_running_keeps_its_image_and_is_named() {
         .collect::<Vec<_>>()
         .join(", ");
     eprintln!("{} held by: {listed}", host.display());
+    assert!(named.iter().any(|holder| holder.id == id), "{listed}");
     let refused = std::fs::copy(from.join("OpenConsole.exe"), &host).map_err(|e| e.raw_os_error());
-    let placed = super::place(from, &folder);
-    held.kill().expect("the host ends");
-    held.wait().expect("the host is reaped");
-    std::fs::remove_dir_all(&folder).expect("the folder goes");
-    assert!(
-        named.iter().any(|holder| holder.id == held.id()),
-        "{listed}"
-    );
     assert_eq!(
         refused.err(),
         Some(Some(32)),
         "a running host's image was overwritten"
     );
-    placed.expect("ConPTY placed beside a running host");
+    super::place(from, &fixture.folder).expect("ConPTY placed beside a running host");
 }
