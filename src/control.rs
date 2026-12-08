@@ -16,10 +16,7 @@ use std::{
 };
 
 use anyhow::{Context as _, bail, ensure};
-use futures::{
-    StreamExt,
-    channel::mpsc::{UnboundedSender, unbounded},
-};
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
 
@@ -153,29 +150,26 @@ fn open(cx: &mut App) -> anyhow::Result<Door> {
     let named = format!("{port} {token}\n");
     write_private(&file, &named)?;
     let open = Arc::new(AtomicBool::new(true));
-    let (asks, mut asked) = unbounded::<Ask>();
+    let (asks, asked) = unbounded::<Ask>();
     let (serving, answering) = (open.clone(), open.clone());
     thread::Builder::new()
         .name("control door".into())
         .spawn(move || serve(listener, &token, &serving, &asks))
         .context("no thread for the door")?;
-    cx.spawn(async move |cx| {
-        while let Some(ask) = asked.next().await {
-            // A request that waited while the door shut runs nothing.
-            let reply = if !answering.load(Ordering::SeqCst) {
-                Reply::Error(SHUT.into())
-            } else {
-                match cx.update(|cx| answer(&ask.words, cx)) {
-                    Ok(text) => Reply::Ok(text),
-                    Err(error) => Reply::Error(format!("{error:#}")),
-                }
-            };
-            if ask.answer.send(reply).is_err() {
-                log::warn!("control: a caller left before its answer");
+    crate::app::after_start(asked, "control", cx, async move |ask: Ask, cx| {
+        // A request that waited while the door shut runs nothing.
+        let reply = if !answering.load(Ordering::SeqCst) {
+            Reply::Error(SHUT.into())
+        } else {
+            match cx.update(|cx| answer(&ask.words, cx)) {
+                Ok(text) => Reply::Ok(text),
+                Err(error) => Reply::Error(format!("{error:#}")),
             }
+        };
+        if ask.answer.send(reply).is_err() {
+            log::warn!("control: a caller left before its answer");
         }
-    })
-    .detach();
+    });
     log::info!(
         "control: the door is open on port {port}, named in {}",
         file.display()

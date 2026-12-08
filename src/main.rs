@@ -32,9 +32,11 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
     #[cfg(windows)]
     if app::args::embedded(std::env::args_os().skip(1)) {
         log::info!("app: COM started this copy for a console session");
-        app::start(cx)?;
+        let ready = app::start(cx)?;
         elyterminal::defterm::listen(cx)?;
         wait_for_handoff(cx)?;
+        // No window opens before the first handed session, which opens one.
+        ready.send();
         return Ok(Task::ready(Ok(())));
     }
     let mut asked = app::args::parse(std::env::args_os().skip(1))?;
@@ -48,7 +50,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
             Err(error) => log::error!("{error:#}"),
         }
     }
-    app::start(cx)?;
+    let ready = app::start(cx)?;
     #[cfg(windows)]
     if let Err(error) = elyterminal::defterm::listen(cx) {
         log::error!("{error:#}");
@@ -88,6 +90,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
                         })?;
                         app::in_cells(main, cx)?;
                         cx.activate(true);
+                        ready.send();
                         Ok(())
                     })
                 }));
@@ -138,6 +141,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
                 })?;
             }
             cx.activate(true);
+            ready.send();
             Ok(())
         })
     }))

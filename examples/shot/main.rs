@@ -41,11 +41,14 @@ fn main() {
         .with_assets(Assets)
         .run(move |cx: &mut gpui::App| {
             ely_gpui_component::init(cx).expect("Ely starts");
-            app::start(cx).expect("the app starts");
-            let main = app::open(launch, written, cx).expect("the window opens");
-            app::in_cells(main, cx).expect("the window sized in cells");
-            let main: AnyWindowHandle = main.into();
+            let ready = app::start(cx).expect("the app starts");
+            let opening = app::open(launch, written, cx).expect("the window opens");
             cx.spawn(async move |cx| {
+                let main = opening.await.expect("the window opens");
+                cx.update(|cx| app::in_cells(main, cx))
+                    .expect("the window sized in cells");
+                ready.send();
+                let main: AnyWindowHandle = main.into();
                 let number = |aim: AnyWindowHandle, cx: &mut gpui::AsyncApp| {
                     let number = aim.update(cx, |_, window, _| capture::number(window));
                     number.expect("the window lives").expect("a window number")

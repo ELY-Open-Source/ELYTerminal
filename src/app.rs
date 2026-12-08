@@ -22,9 +22,11 @@ use crate::{
 pub mod args;
 mod cells;
 mod refused;
+mod started;
 
 pub use cells::in_cells;
 pub use refused::refused;
+pub use started::{Ready, after_start};
 
 /// How long the window's size holds before it is kept, so a drag saves once.
 const SETTLE: Duration = Duration::from_millis(500);
@@ -32,8 +34,9 @@ const SETTLE: Duration = Duration::from_millis(500);
 /// The id the macOS bundle and Linux desktop entry share.
 pub const APP_ID: &str = "com.zacharyzhang.elyterminal";
 
-/// Fonts, settings, language and scripts, checked before any window.
-pub fn start(cx: &mut App) -> anyhow::Result<()> {
+/// Fonts, settings, language and scripts, checked before any window; the start is done once its `Ready` is sent.
+pub fn start(cx: &mut App) -> anyhow::Result<Ready> {
+    let ready = started::gate(cx);
     cx.text_system()
         .add_fonts(vec![
             Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf")),
@@ -137,7 +140,7 @@ pub fn start(cx: &mut App) -> anyhow::Result<()> {
         }
     })
     .detach();
-    Ok(())
+    Ok(ready)
 }
 
 /// Opens the main window running `launch`, started for `program`.
