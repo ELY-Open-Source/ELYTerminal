@@ -170,36 +170,66 @@ fn a_line_holds_the_longest_and_no_byte_more() {
     assert!(format!("{over:#}").contains("over"), "{over:#}");
 }
 
+fn words(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| word.to_string()).collect()
+}
+
 #[test]
 fn new_s_relative_folder_is_made_absolute_against_the_caller_s() {
-    let here = std::env::temp_dir();
-    let words = |words: &[&str]| {
-        words
-            .iter()
-            .map(|word| word.to_string())
-            .collect::<Vec<_>>()
-    };
+    let here = std::env::current_dir().expect("the test's folder");
     let sub = here
         .join("sub")
         .into_os_string()
         .into_string()
         .expect("text");
+    let made = from_here(words(&["new", "sub"]), std::path::absolute).expect("made absolute");
+    assert_eq!(made, words(&["new", &sub]));
     assert_eq!(
-        from_here(words(&["new", "sub"]), &here).expect("made absolute"),
+        from_here(words(&["new", &sub]), std::path::absolute).expect("kept"),
         words(&["new", &sub])
     );
     assert_eq!(
-        from_here(words(&["new", &sub]), Path::new("elsewhere")).expect("kept"),
-        words(&["new", &sub])
-    );
-    assert_eq!(
-        from_here(words(&["new"]), &here).expect("no folder"),
+        from_here(words(&["new"]), std::path::absolute).expect("no folder"),
         words(&["new"])
     );
+}
+
+/// A caller whose folder is gone still lists, reads, sends and presses.
+#[test]
+fn only_new_s_folder_asks_for_the_caller_s() {
+    let gone = |_: PathBuf| -> std::io::Result<PathBuf> { panic!("no folder to make absolute") };
+    for asked in [
+        &["sessions"][..],
+        &["new"],
+        &["read", "7"],
+        &["send", "7", "sub"],
+        &["key", "7", "enter"],
+    ] {
+        assert_eq!(from_here(words(asked), gone).expect("asked"), words(asked));
+    }
+    let gone = |_: PathBuf| Err(std::io::Error::other("the folder is gone"));
+    let error = from_here(words(&["new", "sub"]), gone).expect_err("no folder to join");
     assert_eq!(
-        from_here(words(&["send", "7", "sub"]), &here).expect("not new"),
-        words(&["send", "7", "sub"])
+        format!("{error:#}"),
+        "cannot make \"sub\" absolute: the folder is gone"
     );
+}
+
+#[test]
+fn an_empty_folder_is_no_folder() {
+    let error = from_here(words(&["new", ""]), std::path::absolute).expect_err("empty");
+    assert!(
+        format!("{error:#}").starts_with("cannot make \"\" absolute: "),
+        "{error:#}"
+    );
+}
+
+/// `C:sub` is relative to drive C's own current folder, which `join` would not reach.
+#[cfg(windows)]
+#[test]
+fn a_drive_relative_folder_is_made_absolute() {
+    let made = from_here(words(&["new", "C:sub"]), std::path::absolute).expect("made absolute");
+    assert!(Path::new(&made[1]).is_absolute(), "{}", made[1]);
 }
 
 #[test]
@@ -217,4 +247,61 @@ fn new_in_a_missing_folder_answers_that_it_is_not_one() {
         existing(here.to_str().expect("text")).expect("a folder"),
         here
     );
+}
+
+/// A folder that cannot be read says why, not that it is no folder.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_folder_names_its_cause() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("ely-control-shut-{}", std::process::id()));
+    fs::create_dir_all(dir.join("in")).expect("a folder");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).expect("shut");
+    let inner = dir.join("in");
+    let inner = inner.to_str().expect("text");
+    let error = existing(inner).expect_err("unreadable");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("opened");
+    fs::remove_dir_all(&dir).expect("removed");
+    let error = format!("{error:#}");
+    assert!(
+        error.starts_with(&format!("cannot read {inner}: ")),
+        "{error}"
+    );
+    assert!(!error.contains("is not a folder"), "{error}");
+}
+
+#[test]
+fn a_new_whose_caller_left_opens_nothing() {
+    let ask = |verb: &str| {
+        let (answer, answered) = mpsc::channel();
+        let ask = Ask {
+            words: words(&[verb]),
+            answer,
+            taken: Arc::default(),
+        };
+        (ask, answered)
+    };
+    let soon = Duration::from_millis(50);
+    let (late, answered) = ask("new");
+    awaited(&answered, &late.taken, soon).expect_err("the caller gave up");
+    assert!(!runs(&late), "a new nobody waits for opens nothing");
+    let (send, answered) = ask("send");
+    awaited(&answered, &send.taken, soon).expect_err("the caller gave up");
+    assert!(runs(&send), "the other words run late as they did");
+    // Once the app began a new, its caller waits for the number.
+    let (begun, answered) = ask("new");
+    let taken = begun.taken.clone();
+    assert!(runs(&begun));
+    let app = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(200));
+        begun
+            .answer
+            .send(Reply::Ok("7\n".into()))
+            .expect("the caller waits");
+    });
+    assert_eq!(
+        awaited(&answered, &taken, soon).expect("answered"),
+        Reply::Ok("7\n".into())
+    );
+    app.join().expect("the app ends");
 }

@@ -61,6 +61,8 @@ enum Reply {
 struct Ask {
     words: Vec<String>,
     answer: mpsc::Sender<Reply>,
+    /// Set by whichever comes first: the app beginning a `new`, or its caller giving up.
+    taken: Arc<AtomicBool>,
 }
 
 /// The open door; dropping it shuts it.
@@ -159,6 +161,9 @@ fn open(cx: &mut App) -> anyhow::Result<Door> {
         .spawn(move || serve(listener, &token, &serving, &asks))
         .context("no thread for the door")?;
     crate::app::after_start(asked, "control", cx, async move |ask: Ask, cx| {
+        if !runs(&ask) {
+            return log::warn!("control: the caller of a new session left, so none opens");
+        }
         // A request that waited while the door shut runs nothing.
         let reply = if !answering.load(Ordering::SeqCst) {
             Reply::Error(SHUT.into())
@@ -236,19 +241,38 @@ fn serve_one(
         let verb = request.words.first().map_or("nothing", String::as_str);
         log::info!("control: asked to {verb}, {} words", request.words.len());
         let (answer, answered) = mpsc::channel();
+        let taken = Arc::new(AtomicBool::new(false));
         let ask = Ask {
             words: request.words,
             answer,
+            taken: taken.clone(),
         };
         asks.unbounded_send(ask).context("the app is quitting")?;
-        answered
-            .recv_timeout(ANSWERING)
-            .context("the app did not answer in time")?
+        awaited(&answered, &taken, ANSWERING)?
     } else {
         log::warn!("control: a caller without the token was refused");
         Reply::Error("the token is not this door's".into())
     };
     write_line(stream, &reply)
+}
+
+/// The app's answer within `within`, or past it for a `new` the app already began.
+fn awaited(
+    answered: &mpsc::Receiver<Reply>,
+    taken: &AtomicBool,
+    within: Duration,
+) -> anyhow::Result<Reply> {
+    match answered.recv_timeout(within) {
+        Err(mpsc::RecvTimeoutError::Timeout) if taken.swap(true, Ordering::SeqCst) => {
+            answered.recv().context("the app did not answer in time")
+        }
+        answer => answer.context("the app did not answer in time"),
+    }
+}
+
+/// Whether the app runs `ask`: a `new` only while its caller still waits.
+fn runs(ask: &Ask) -> bool {
+    ask.words.first().is_none_or(|verb| verb != "new") || !ask.taken.swap(true, Ordering::SeqCst)
 }
 
 /// Whether two tokens match, in time that tells nothing of where they differ.
@@ -321,10 +345,7 @@ pub fn command_line() -> Option<i32> {
     console();
     let words: Result<Vec<String>, _> = args.map(|word| word.into_string()).collect();
     let asked = match words {
-        Ok(words) => std::env::current_dir()
-            .context("cannot read the current folder")
-            .and_then(|here| from_here(words, &here))
-            .and_then(|words| ask(&words)),
+        Ok(words) => from_here(words, std::path::absolute).and_then(|words| ask(&words)),
         Err(word) => Err(anyhow::anyhow!("{word:?} is not UTF-8")),
     };
     Some(match asked {
@@ -339,13 +360,16 @@ pub fn command_line() -> Option<i32> {
     })
 }
 
-/// `new`'s FOLDER made absolute against `here`, the caller's folder, which the app's is not.
-fn from_here(mut words: Vec<String>, here: &Path) -> anyhow::Result<Vec<String>> {
+/// `new`'s FOLDER made absolute by `absolute` against the caller's folder, which the app's is not.
+fn from_here(
+    mut words: Vec<String>,
+    absolute: impl FnOnce(PathBuf) -> std::io::Result<PathBuf>,
+) -> anyhow::Result<Vec<String>> {
     if let [verb, folder] = words.as_mut_slice()
         && verb == "new"
     {
-        *folder = here
-            .join(&*folder)
+        *folder = absolute(PathBuf::from(&*folder))
+            .with_context(|| format!("cannot make {folder:?} absolute"))?
             .into_os_string()
             .into_string()
             .map_err(|path| anyhow::anyhow!("{path:?} is not UTF-8"))?;
@@ -356,8 +380,19 @@ fn from_here(mut words: Vec<String>, here: &Path) -> anyhow::Result<Vec<String>>
 /// `folder` as asked, failing unless it is an existing folder.
 pub fn existing(folder: &str) -> anyhow::Result<PathBuf> {
     let path = PathBuf::from(folder);
-    ensure!(path.is_dir(), "{folder} is not a folder");
-    Ok(path)
+    match fs::metadata(&path) {
+        Ok(meta) if meta.is_dir() => Ok(path),
+        Ok(_) => bail!("{folder} is not a folder"),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            bail!("{folder} is not a folder")
+        }
+        Err(error) => Err(error).with_context(|| format!("cannot read {folder}")),
+    }
 }
 
 /// A release build is a window program: with no output to write to, it borrows the console it was started from.
