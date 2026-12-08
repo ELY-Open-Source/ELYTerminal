@@ -299,20 +299,50 @@ fn zsh_marks_no_new_prompt_when_a_widget_runs_the_precmd_hooks() {
     assert_eq!(shown.matches("TOP").count(), 2, "{shown}");
 }
 
+/// The link the tap gave the last TOP, new with each prompt zsh draws again.
+fn top(run: &Run) -> Option<String> {
+    let term = run.pty.term.lock();
+    (-(term.grid().history_size() as i32)..term.screen_lines() as i32)
+        .rev()
+        .map(|line| &term.grid()[Line(line)][alacritty_terminal::index::Column(0)])
+        .find(|cell| cell.c == 'T')
+        .and_then(|cell| cell.hyperlink())
+        .map(|link| link.id().to_string())
+}
+
+/// Whether the grid shows zsh's whole drawing of `typed` after its last TOP: all of it, or past the screen its tail after `>....`.
+fn redrawn(run: &Run, typed: &str) -> bool {
+    let shown = text(run);
+    let Some((_, after)) = shown.rsplit_once("TOP\n") else {
+        return false;
+    };
+    let after = after.trim_end();
+    if after.replace('\n', "") == format!("> {typed}") {
+        return true;
+    }
+    after.strip_prefix("> >....\n").is_some_and(|tail| {
+        let tail = tail.replace('\n', "");
+        tail.ends_with('Z') && typed.ends_with(&tail)
+    })
+}
+
 #[test]
 fn zsh_keeps_one_prompt_when_the_line_typed_outgrows_the_screen() {
     let mut run = Run::start(&installed("zsh"), &[(".zshrc", "PROMPT=$'TOP\\n> '\n")]);
     run.until("the first prompt", |run| run.shows("TOP"));
     run.ends("print HISTORY_SENTINEL", &ended(0));
-    let typed = format!("echo {}", "x".repeat(2000));
+    // The Z ends it, so a line drawn in part never passes for the whole.
+    let typed = format!("echo {}Z", "x".repeat(1999));
     run.pty.write(typed.clone().into_bytes());
-    run.until("the typed line", |run| {
-        text(run).replace('\n', "").contains(&typed)
-    });
+    run.until("the typed line", |run| redrawn(run, &typed));
     // zsh's redraw climbs past the screen's top without us too.
     for _ in 0..2 {
         for columns in [70, 40, 100] {
-            resize(&mut run, columns);
+            let before = top(&run);
+            run.pty.resize((columns, 30), (8, 16));
+            run.until(&format!("zsh's whole redraw at {columns}"), |run| {
+                top(run) != before && redrawn(run, &typed)
+            });
             let shown = text(&run);
             assert!(shown.matches("TOP").count() <= 2, "at {columns}: {shown}");
         }
