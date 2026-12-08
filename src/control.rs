@@ -12,7 +12,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context as _, bail, ensure};
@@ -43,14 +43,19 @@ const ANSWERING: Duration = Duration::from_secs(10);
 const LONGEST: usize = 1 << 20;
 /// What a request hears once its door shut.
 const SHUT: &str = "the door has shut";
+/// What a request hears once its time is up.
+const LATE: &str = "the app did not answer in time";
 
 #[derive(Serialize, Deserialize)]
 struct Request {
     token: String,
     words: Vec<String>,
+    /// When the caller asked, in milliseconds since 1970; an older `ctl` names none.
+    #[serde(default)]
+    asked: Option<u64>,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Reply {
     Ok(String),
@@ -242,18 +247,29 @@ fn serve_one(
     } else if same(request.token.as_bytes(), token.as_bytes()) {
         let verb = request.words.first().map_or("nothing", String::as_str);
         log::info!("control: asked to {verb}, {} words", request.words.len());
-        let (answer, answered) = mpsc::channel();
-        let taken = Arc::new(AtomicBool::new(false));
-        let ask = Ask {
-            words: request.words,
-            answer,
-            taken: taken.clone(),
-        };
-        match asks.unbounded_send(ask) {
-            Ok(()) => awaited(&answered, &taken, within, begun),
-            Err(_) => {
-                log::warn!("control: the app is quitting and runs nothing");
-                Reply::Error("the app is quitting".into())
+        let left = millis()
+            .map_err(|error| Reply::Error(format!("{error:#}")))
+            .and_then(|now| left(request.asked, now, within));
+        match left {
+            Err(reply) => {
+                log::warn!("control: a request to {verb} runs nothing: {reply:?}");
+                reply
+            }
+            Ok(within) => {
+                let (answer, answered) = mpsc::channel();
+                let taken = Arc::new(AtomicBool::new(false));
+                let ask = Ask {
+                    words: request.words,
+                    answer,
+                    taken: taken.clone(),
+                };
+                match asks.unbounded_send(ask) {
+                    Ok(()) => awaited(&answered, &taken, within, begun),
+                    Err(_) => {
+                        log::warn!("control: the app is quitting and runs nothing");
+                        Reply::Error("the app is quitting".into())
+                    }
+                }
             }
         }
     } else {
@@ -261,6 +277,29 @@ fn serve_one(
         Reply::Error("the token is not this door's".into())
     };
     write_line(stream, &reply)
+}
+
+/// The system clock in milliseconds since 1970, which a caller and its door on one computer share.
+fn millis() -> anyhow::Result<u64> {
+    let since = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .context("the system clock reads before 1970")?;
+    Ok(u64::try_from(since.as_millis())?)
+}
+
+/// What is left of `within` for a request asked at `asked` when the clock reads `now`, both in milliseconds since 1970; else what its caller hears.
+fn left(asked: Option<u64>, now: u64, within: Duration) -> Result<Duration, Reply> {
+    let asked =
+        asked.ok_or_else(|| Reply::Error("the request names no time it was asked".into()))?;
+    if asked > now {
+        return Err(Reply::Error(
+            "the request was asked at a time still to come".into(),
+        ));
+    }
+    (Duration::from_millis(asked) + within)
+        .checked_sub(Duration::from_millis(now))
+        .filter(|left| !left.is_zero())
+        .ok_or_else(|| Reply::Error(LATE.into()))
 }
 
 /// The app's answer within `within`, or within `begun` more for a `new` the app already began; else what the caller is told.
@@ -272,13 +311,11 @@ fn awaited(
 ) -> Reply {
     let told = match answered.recv_timeout(within) {
         Ok(reply) => return reply,
-        Err(mpsc::RecvTimeoutError::Timeout) if taken.swap(true, Ordering::SeqCst) => {
-            match answered.recv_timeout(begun) {
-                Ok(reply) => return reply,
-                Err(_) => "a session may have opened; the app did not answer in time",
-            }
-        }
-        Err(_) => "the app did not answer in time",
+        Err(_) if taken.swap(true, Ordering::SeqCst) => match answered.recv_timeout(begun) {
+            Ok(reply) => return reply,
+            Err(_) => "a session may have opened; the app did not answer in time",
+        },
+        Err(_) => LATE,
     };
     log::warn!("control: {told}");
     Reply::Error(told.into())
@@ -445,11 +482,13 @@ fn ask(words: &[String]) -> anyhow::Result<String> {
     let port: u16 = port
         .parse()
         .with_context(|| format!("{} names no port", file.display()))?;
+    let asked = millis()?;
     let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
         .with_context(|| format!("nothing listens on port {port}; is ELYTerminal running?"))?;
     let request = Request {
         token: token.to_string(),
         words: words.to_vec(),
+        asked: Some(asked),
     };
     write_line(&stream, &request)?;
     match read_line(&stream, ANSWERING + PATIENCE)? {

@@ -33,6 +33,7 @@ fn a_caller_with_the_token_is_answered_and_one_without_is_refused() {
         let request = Request {
             token: token.into(),
             words: words.iter().map(|word| word.to_string()).collect(),
+            asked: Some(millis().expect("the clock")),
         };
         write_line(&stream, &request).expect("asked");
         read_line(&stream, PATIENCE).expect("answered")
@@ -56,6 +57,7 @@ fn a_caller_with_the_token_is_answered_and_one_without_is_refused() {
     let request = Request {
         token: "secret".into(),
         words: vec!["send".into(), "7".into(), "rm".into()],
+        asked: Some(millis().expect("the clock")),
     };
     write_line(&late, &request).expect("asked");
     let heard: Reply = read_line(&late, PATIENCE).expect("answered");
@@ -319,41 +321,86 @@ fn a_new_whose_caller_left_opens_nothing() {
     );
 }
 
-/// The door's timeouts reach the caller as its answer, written on the connection.
+/// The door's waits end at the moment the caller asked plus its own, however long the request queued.
+#[test]
+fn a_request_s_time_is_counted_from_when_it_was_asked() {
+    let within = Duration::from_secs(10);
+    let late = Reply::Error("the app did not answer in time".into());
+    assert_eq!(left(Some(1_000), 11_000, within), Err(late.clone()));
+    assert_eq!(left(Some(1_000), 12_000, within), Err(late));
+    assert_eq!(
+        left(Some(1_000), 10_999, within),
+        Ok(Duration::from_millis(1))
+    );
+    assert_eq!(left(Some(1_000), 1_000, within), Ok(within));
+    assert_eq!(
+        left(Some(1_001), 1_000, within),
+        Err(Reply::Error(
+            "the request was asked at a time still to come".into()
+        ))
+    );
+    assert_eq!(
+        left(None, 1_000, within),
+        Err(Reply::Error(
+            "the request names no time it was asked".into()
+        ))
+    );
+}
+
+/// The door's answers reach the caller on the connection; a request past its time reaches no app.
 #[test]
 fn a_caller_hears_that_the_app_did_not_answer() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
     let port = listener.local_addr().expect("its address").port();
     let (asks, mut asked) = unbounded::<Ask>();
     let open = AtomicBool::new(true);
-    let call = |verb: &str, waits: (Duration, Duration)| -> Reply {
-        let caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
-        let request = Request {
-            token: "secret".into(),
-            words: words(&[verb]),
-        };
-        write_line(&caller, &request).expect("asked");
+    let within = Duration::from_secs(60);
+    let call = |line: String| -> Reply {
+        let mut caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
+        caller.write_all(line.as_bytes()).expect("asked");
         let (door, _) = listener.accept().expect("a caller");
+        let waits = (within, Duration::from_millis(10));
         serve_one(&door, "secret", &open, &asks, waits).expect("served");
         read_line(&caller, PATIENCE).expect("an answer on the connection")
     };
-    let soon = Duration::from_millis(10);
-    // The app never takes it: the plain timeout.
-    assert_eq!(
-        call("new", (soon, soon)),
-        Reply::Error("the app did not answer in time".into())
+    let stamped = |asked: u64| {
+        let request = Request {
+            token: "secret".into(),
+            words: words(&["new"]),
+            asked: Some(asked),
+        };
+        serde_json::to_string(&request).expect("a line") + "\n"
+    };
+    let now = millis().expect("the clock");
+    let late = Reply::Error("the app did not answer in time".into());
+    // Asked over a minute ago: answered at once, and the app never sees it.
+    assert_eq!(call(stamped(now - 61_000)), late);
+    assert!(asked.try_recv().is_err(), "a late request runs nothing");
+    let ahead = "the request was asked at a time still to come";
+    assert_eq!(call(stamped(now + 60_000)), Reply::Error(ahead.into()));
+    assert!(
+        asked.try_recv().is_err(),
+        "a request from ahead runs nothing"
     );
-    let untaken = asked.try_recv().expect("an ask");
-    assert!(!runs(&untaken), "a new nobody waits for opens nothing");
-    // The app begins the new and stays silent.
+    // An older `ctl` names no time.
+    let unstamped = r#"{"token":"secret","words":["new"]}"#.to_owned() + "\n";
+    let unnamed = "the request names no time it was asked";
+    assert_eq!(call(unstamped), Reply::Error(unnamed.into()));
+    assert!(
+        asked.try_recv().is_err(),
+        "an unstamped request runs nothing"
+    );
+    // Asked now: it reaches the app, which takes it, says so, and lets it go unanswered.
+    let (took, taken) = mpsc::channel();
     let app = thread::spawn(move || {
         let ask = futures::executor::block_on(asked.next()).expect("an ask");
-        assert!(runs(&ask), "the app takes it while its caller waits");
-        ask
+        took.send(runs(&ask)).expect("the test waits");
     });
+    let told = call(stamped(millis().expect("the clock")));
+    assert!(taken.recv().expect("the app's word"), "the app took it");
     assert_eq!(
-        call("new", (Duration::from_secs(1), soon)),
+        told,
         Reply::Error("a session may have opened; the app did not answer in time".into())
     );
-    drop(app.join().expect("the app ends"));
+    app.join().expect("the app ends");
 }
