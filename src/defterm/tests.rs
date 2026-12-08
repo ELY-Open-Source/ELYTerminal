@@ -63,3 +63,38 @@ fn a_program_without_openconsole_beside_it_is_refused() {
     let error = make(&keys, Path::new(r"C:\nowhere\elyterminal.exe")).expect_err("no ConPTY");
     assert!(error.to_string().contains("OpenConsole.exe"), "{error}");
 }
+
+/// `none_held` raced on one thread: a handoff `taken` before the deadline, whose window has not opened, and one that `fails` after.
+fn stops(taken: bool, fails: bool) -> bool {
+    use futures::{channel::oneshot, executor::LocalPool, task::LocalSpawnExt as _};
+    let mut pool = LocalPool::new();
+    let held = Held::default();
+    let (deadline, reached) = oneshot::channel::<()>();
+    let (answer, answered) = oneshot::channel();
+    let waiting = held.clone();
+    pool.spawner()
+        .spawn_local(async move {
+            let stops = none_held(async { reached.await.unwrap() }, &waiting).await;
+            answer.send(stops).unwrap();
+        })
+        .unwrap();
+    pool.run_until_stalled();
+    if taken {
+        held.0.set(1);
+    }
+    if fails {
+        held.0.set(0);
+    }
+    deadline.send(()).unwrap();
+    pool.run_until(answered).unwrap()
+}
+
+#[test]
+fn a_copy_com_started_stops_at_its_deadline_only_with_no_session_held() {
+    assert!(
+        !stops(true, false),
+        "a session taken at 29 s, its window still opening at 30 s"
+    );
+    assert!(stops(false, false), "no session by 30 s");
+    assert!(stops(true, true), "the one session taken failed");
+}
