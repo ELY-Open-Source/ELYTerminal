@@ -165,11 +165,25 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let mut failed = Vec::new();
         if let Some(mut host) = self.host.take() {
-            if let Err(e) = host.kill() {
-                failed.push(format!("the host {} not ended: {e}", host.id()));
-            }
-            if let Err(e) = host.wait() {
-                failed.push(format!("the host {} not reaped: {e}", host.id()));
+            let id = host.id();
+            // Only a killed host is waited on, so the wait cannot hang on a living one.
+            match host.kill() {
+                Ok(()) => {
+                    if let Err(e) = host.wait() {
+                        failed.push(format!("the host {id} not reaped: {e}"));
+                    }
+                }
+                Err(e) => match host.try_wait() {
+                    Ok(Some(_)) => {}
+                    Ok(None) => {
+                        failed.push(format!(
+                            "the host {id} not killed: {e}; the host {id} is left running"
+                        ));
+                    }
+                    Err(read) => failed.push(format!(
+                        "the host {id} not killed: {e}, nor read: {read}; the host {id} is left running"
+                    )),
+                },
             }
         }
         if let Err(e) = std::fs::remove_dir_all(&self.folder) {
