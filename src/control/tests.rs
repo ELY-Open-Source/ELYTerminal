@@ -1,3 +1,5 @@
+use futures::StreamExt as _;
+
 use super::*;
 
 #[test]

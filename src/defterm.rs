@@ -3,7 +3,7 @@
 use std::{ffi::OsString, path::Path};
 
 use anyhow::Context as _;
-use futures::StreamExt as _;
+
 use gpui::App;
 
 use crate::registry::{self, set};
@@ -122,16 +122,13 @@ pub fn restore(keys: &Keys) -> anyhow::Result<()> {
 
 /// Takes each session OpenConsole hands over, for as long as the app runs.
 pub fn listen(cx: &mut App) -> anyhow::Result<()> {
-    let (sender, mut handed) = futures::channel::mpsc::unbounded();
+    let (sender, handed) = futures::channel::mpsc::unbounded();
     com::register(sender)?;
-    cx.spawn(async move |cx| {
-        while let Some(handoff) = handed.next().await {
-            if let Err(error) = crate::app::adopt(handoff, cx).await {
-                log::error!("{error:#}");
-            }
+    crate::app::after_start(handed, "defterm", cx, async |handoff, cx| {
+        if let Err(error) = crate::app::adopt(handoff, cx).await {
+            log::error!("{error:#}");
         }
-    })
-    .detach();
+    });
     Ok(())
 }
 
