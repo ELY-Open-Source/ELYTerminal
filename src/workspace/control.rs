@@ -1,17 +1,35 @@
 //! What the main window answers a program asking through the control door.
 
 use anyhow::{Context as _, bail};
-use gpui::Context;
+use gpui::{Context, Window};
 
 use super::Workspace;
-use crate::control::USAGE;
+use crate::control::{USAGE, existing};
 
 impl Workspace {
-    /// Answers `words`: the sessions, a session's last rows, or text or keys typed into one.
-    pub fn asked(&mut self, words: &[String], cx: &mut Context<Self>) -> anyhow::Result<String> {
+    /// Answers `words`: the sessions, a new session's number, a session's last rows, or text or keys typed into one.
+    pub fn asked(
+        &mut self,
+        words: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<String> {
         let (verb, rest) = words.split_first().context("no command")?;
-        if verb == "sessions" && rest.is_empty() {
-            return Ok(self.listed(cx));
+        match (verb.as_str(), rest) {
+            ("sessions", []) => return Ok(self.listed(cx)),
+            ("new", [] | [_]) => {
+                let folder = rest.first().map(|folder| existing(folder)).transpose()?;
+                let pid = self.new_session_in(folder.clone(), window, cx)?;
+                match folder {
+                    Some(folder) => {
+                        log::info!("control: opened session {pid} in {}", folder.display())
+                    }
+                    None => log::info!("control: opened session {pid} where Start in says"),
+                }
+                return Ok(format!("{pid}\n"));
+            }
+            ("new", _) => bail!("{verb} does not take that\n{USAGE}"),
+            _ => {}
         }
         let (id, rest) = rest
             .split_first()

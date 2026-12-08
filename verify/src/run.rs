@@ -442,6 +442,36 @@ impl Run {
                 .any(|line| line.trim_end() == marker))
         })?;
         println!("verify: the marker {marker} came back from the PTY");
+
+        // The app, not only its caller, refuses a folder that is not one.
+        let missing = self.home.join("missing");
+        let asked = missing
+            .to_str()
+            .ok_or_else(|| format!("{} is not UTF-8", missing.display()))?;
+        let output = self
+            .command()
+            .args(["ctl", "new", asked])
+            .output()
+            .map_err(|error| format!("could not start `ctl new {asked}`: {error}"))?;
+        let heard = String::from_utf8_lossy(&output.stderr).replace('\r', "");
+        if output.status.success()
+            || heard.trim_end() != format!("elyterminal: {asked} is not a folder")
+        {
+            return Err(format!(
+                "`ctl new {asked}` exited with {} saying: {}",
+                output.status,
+                heard.trim_end()
+            ));
+        }
+        let numbers = |listed: &str| -> Vec<String> {
+            let numbers = listed.lines().filter_map(|line| line.split('\t').next());
+            numbers.map(str::to_owned).collect()
+        };
+        let after = self.ctl(&["sessions"])?;
+        if numbers(&after) != numbers(&sessions) {
+            return Err(format!("`ctl new {asked}` opened a session: {after}"));
+        }
+        println!("verify: `ctl new` refused the missing folder {asked} and opened nothing");
         Ok(())
     }
 
