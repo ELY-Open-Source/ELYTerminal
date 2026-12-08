@@ -442,9 +442,6 @@ impl Render for TerminalView {
                 if cell != self.cell {
                     log::debug!("terminal {}: a cell is {cell:?} pixels", self.pty.pid);
                     self.cell = cell;
-                    let mut graphics = self.pty.graphics();
-                    graphics.cell = (cell.0.into(), cell.1.into());
-                    drop(graphics);
                     self.pty.resize(self.size, cell);
                 }
                 let preedit = self.marked.clone();

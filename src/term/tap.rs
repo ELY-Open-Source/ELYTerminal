@@ -1,4 +1,9 @@
-use std::{io, path::PathBuf, sync::Arc, time::Instant};
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use alacritty_terminal::{
     event::{Event as TermEvent, OnResize, WindowSize},
@@ -10,7 +15,9 @@ use futures::channel::mpsc::UnboundedSender;
 use polling::{Event, PollMode, Poller};
 
 use super::{
-    clipboard, marks,
+    clipboard,
+    graphics::Shared,
+    marks,
     notify::{self, Kitty},
     prompts::{self, Prompts},
     pty::{Listener, PtyEvent},
@@ -25,14 +32,17 @@ pub(super) const MOST: usize = 4096;
 #[cfg(windows)]
 pub(super) const TURN: usize = u16::MAX as usize;
 
+/// A session's grid and its graphics, which hold the cell's pixels.
+type Grid = (Arc<FairMutex<Term<Listener>>>, Arc<Mutex<Shared>>);
+
 /// A pty whose reader shows each byte to its scanners before the parser.
 pub(crate) struct Tapped<P> {
     /// The master's copy, naming the foreground group; drops before `inner`.
     #[cfg(unix)]
     master: Option<(std::fs::File, bool)>,
     pub inner: P,
-    /// The grid each resize sizes with the pty; the tap's own tests run without one.
-    term: Option<Arc<FairMutex<Term<Listener>>>>,
+    /// The grid and its graphics' cell each resize sizes with the pty; the tap's own tests run without them.
+    grid: Option<Grid>,
     scanner: Osc,
     modes: Modes,
     prompts: Prompts,
@@ -58,7 +68,7 @@ impl<P> Tapped<P> {
     pub fn new(inner: P, events: UnboundedSender<PtyEvent>, pid: u32, wake: Arc<Wake>) -> Self {
         Self {
             inner,
-            term: None,
+            grid: None,
             scanner: Osc::default(),
             modes: Modes::default(),
             prompts: Prompts::default(),
@@ -85,9 +95,13 @@ impl<P> Tapped<P> {
         self
     }
 
-    /// Sizes `term` with the pty at each resize.
-    pub fn sizing(mut self, term: Arc<FairMutex<Term<Listener>>>) -> Self {
-        self.term = Some(term);
+    /// Sizes `term` and its graphics' cell with the pty at each resize.
+    pub fn sizing(
+        mut self,
+        term: Arc<FairMutex<Term<Listener>>>,
+        graphics: Arc<Mutex<Shared>>,
+    ) -> Self {
+        self.grid = Some((term, graphics));
         self
     }
 
@@ -326,8 +340,11 @@ impl<P: EventedPty> EventedPty for Tapped<P> {
 impl<P: OnResize> OnResize for Tapped<P> {
     /// Sizes the grid, then the pty, on the loop once what the program wrote for the old size is parsed.
     fn on_resize(&mut self, size: WindowSize) {
-        if let Some(term) = &self.term {
+        if let Some((term, graphics)) = &self.grid {
             let mut term = term.lock();
+            // The cell's pixels go with the counts: one size, as the program is told it.
+            let cell = (size.cell_width.into(), size.cell_height.into());
+            graphics.lock().expect("graphics: a holder panicked").cell = cell;
             let kept = prompts::keep(&mut term, size.num_cols.into());
             term.resize(TermSize::new(size.num_cols.into(), size.num_lines.into()));
             if let Some(kept) = kept {

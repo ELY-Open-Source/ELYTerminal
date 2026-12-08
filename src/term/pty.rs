@@ -10,6 +10,7 @@ use alacritty_terminal::tty;
 use alacritty_terminal::{
     event::{Event, EventListener, Notify, OnResize, WindowSize},
     event_loop::{EventLoop, Msg, Notifier},
+    grid::Dimensions,
     sync::FairMutex,
     term::{Config, Term, test::TermSize},
     vte::ansi::CursorShape,
@@ -55,8 +56,8 @@ pub enum PtyEvent {
 /// Hands the grid's events to the session; `pid` names the program in logs.
 #[derive(Clone)]
 pub struct Listener {
-    sender: UnboundedSender<PtyEvent>,
-    pid: u32,
+    pub(super) sender: UnboundedSender<PtyEvent>,
+    pub(super) pid: u32,
 }
 
 impl EventListener for Listener {
@@ -277,7 +278,7 @@ fn built(
     );
     let tapped = Tapped::new(raw, sender, pid, wake.clone())
         .started(shell)
-        .sizing(term.clone());
+        .sizing(term.clone(), shared.clone());
     #[cfg(unix)]
     let tapped = tapped.holding(
         master.try_clone().map_err(|error| {
@@ -407,7 +408,18 @@ impl Pty {
         self.notifier.notify(bytes);
     }
 
-    /// Asks the loop to fit the grid and tell the program, both the same counts, once what it wrote before is parsed.
+    /// The size the loop last applied: the grid's counts and the cell's pixels the program was told with them.
+    pub fn applied(&self) -> WindowSize {
+        let term = self.term.lock();
+        let (width, height) = self.graphics().cell;
+        fit(
+            term.columns(),
+            term.screen_lines(),
+            (width as u16, height as u16),
+        )
+    }
+
+    /// Asks the loop to fit the grid and its cell's pixels and tell the program, once what it wrote before is parsed.
     pub fn resize(&mut self, (columns, lines): (usize, usize), cell: (u16, u16)) {
         self.notifier.on_resize(fit(columns, lines, cell));
     }

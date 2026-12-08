@@ -400,6 +400,64 @@ impl EventedReadWrite for Chunks {
     }
 }
 
+impl EventedPty for Chunks {
+    fn next_child_event(&mut self) -> Option<ChildEvent> {
+        None
+    }
+}
+
+impl OnResize for Chunks {
+    fn on_resize(&mut self, _: WindowSize) {}
+}
+
+#[test]
+fn a_resize_waits_for_all_the_output_written_before_it() {
+    use alacritty_terminal::{
+        event_loop::{EventLoop, Msg},
+        grid::Dimensions,
+        index::{Column, Line},
+        term::Config,
+    };
+    // More output than the loop parses in one locked turn, then a prompt its shell draws again.
+    let output = "line\r\n".repeat(40_000);
+    let prompt = "\x1b]133;A;redraw=1\x07PROMPT--------------\r\n> ";
+    let stream = [output.as_bytes(), prompt.as_bytes()].concat();
+    let (sender, _events) = futures::channel::mpsc::unbounded();
+    let listener = Listener {
+        sender: sender.clone(),
+        pid: 1,
+    };
+    let size = TermSize::new(20, 8);
+    let term = Term::new(Config::default(), &size, listener.clone());
+    let term = Arc::new(FairMutex::new(term));
+    let mut tapped = Chunks::tapped(stream.chunks(4096).map(<[u8]>::to_vec));
+    tapped.events = sender;
+    let graphics = crate::term::graphics::Graphics::new(1, (20, 8), (8, 16)).shared();
+    let tapped = tapped.sizing(term.clone(), graphics.clone());
+    let event_loop = EventLoop::new(term.clone(), listener, tapped, false, false).expect("a loop");
+    // Both wait in the channel, so the loop takes up the resize first and then ends.
+    let channel = event_loop.channel();
+    let resize = crate::term::pty::fit(12, 8, (10, 20));
+    channel.send(Msg::Resize(resize)).expect("the resize sent");
+    channel.send(Msg::Shutdown).expect("the shutdown sent");
+    event_loop.spawn().join().expect("the loop ended");
+    let term = term.lock();
+    let shown: Vec<String> = (0..term.screen_lines() as i32)
+        .map(|line| {
+            let row = &term.grid()[Line(line)];
+            let text: String = (0..term.columns()).map(|at| row[Column(at)].c).collect();
+            text.trim_end().to_string()
+        })
+        .collect();
+    assert_eq!(
+        shown[5..],
+        ["line", "PROMPT------", ">"],
+        "the prompt written before the resize is parsed at the old width: {shown:#?}"
+    );
+    let cell = graphics.lock().expect("graphics").cell;
+    assert_eq!(cell, (10, 20), "the cell's pixels come with the counts");
+}
+
 #[test]
 fn a_read_passes_nothing_only_once_its_pty_ran_dry() {
     let mut buf = vec![0; 1 << 20];

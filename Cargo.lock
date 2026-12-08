@@ -150,7 +150,7 @@ dependencies = [
 [[package]]
 name = "alacritty_terminal"
 version = "0.26.0"
-source = "git+https://github.com/ELY-Open-Source/alacritty.git?rev=8a53a89187d0e08d84ba6cceffcc5b2faa9e8534#8a53a89187d0e08d84ba6cceffcc5b2faa9e8534"
+source = "git+https://github.com/ELY-Open-Source/alacritty.git?rev=faf36f33cb58d586810380b384195ab7999de141#faf36f33cb58d586810380b384195ab7999de141"
 dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.2",

@@ -2,7 +2,7 @@ use alacritty_terminal::{
     grid::Dimensions,
     index::{Column, Line},
 };
-use futures::StreamExt;
+use futures::{StreamExt, channel::mpsc::TryRecvError};
 
 use super::*;
 use crate::term::{drop::Quote, marks::Click};
@@ -458,6 +458,29 @@ fn e_searches_a_relative_path_entry_from_the_session_s_folder() {
     std::fs::remove_dir_all(&folder).expect("cleaned");
 }
 
+/// Ends a test's session on every path, a panic's too: the loop shuts down, and its pty hangs up and reaps the program.
+struct Ending<T> {
+    pty: Option<Pty>,
+    running: Option<std::thread::JoinHandle<T>>,
+}
+
+impl<T> Ending<T> {
+    fn pty(&self) -> &Pty {
+        self.pty.as_ref().expect("the session runs")
+    }
+}
+
+impl<T> Drop for Ending<T> {
+    fn drop(&mut self) {
+        drop(self.pty.take());
+        if let Some(running) = self.running.take()
+            && running.join().is_err()
+        {
+            log::error!("pty test: its event loop panicked");
+        }
+    }
+}
+
 /// A prompt written for the old width and unread when the size changes is parsed at that width first, so the shell's redraw climbs to its first row.
 #[test]
 fn a_prompt_written_before_a_resize_is_parsed_at_its_width() {
@@ -480,7 +503,7 @@ fn a_prompt_written_before_a_resize_is_parsed_at_its_width() {
     let pid = child_id(&raw).expect("its id");
     let session = (Quote::Posix, false, (false, None));
     let settings = config(&Settings::default());
-    let (mut pty, mut events, event_loop) =
+    let (mut pty, events, event_loop) =
         built(raw, pid, session, size, (8, 16), settings).expect("a loop");
     // The prompt waits unread in the pty when the size changes; the loop starts after.
     let mut readable = libc::pollfd {
@@ -488,9 +511,31 @@ fn a_prompt_written_before_a_resize_is_parsed_at_its_width() {
         events: libc::POLLIN,
         revents: 0,
     };
-    assert_eq!(unsafe { libc::poll(&mut readable, 1, -1) }, 1, "the prompt");
-    pty.resize((12, 8), (8, 16));
-    event_loop.spawn();
+    let polled = unsafe { libc::poll(&mut readable, 1, 30_000) };
+    assert!(
+        polled == 1 && readable.revents & libc::POLLIN != 0,
+        "no prompt to read within 30 s: poll gave {polled}, revents {:#x}",
+        readable.revents
+    );
+    pty.resize((12, 8), (10, 20));
+    let whole = |size: WindowSize| {
+        let WindowSize {
+            num_cols,
+            num_lines,
+            cell_width,
+            cell_height,
+        } = size;
+        (num_cols, num_lines, cell_width, cell_height)
+    };
+    assert_eq!(
+        whole(pty.applied()),
+        whole(size),
+        "the old size whole until the loop applies the new one"
+    );
+    let ending = Ending {
+        pty: Some(pty),
+        running: Some(event_loop.spawn()),
+    };
     let rows = |pty: &Pty| -> Vec<String> {
         let term = pty.term.lock();
         (0..term.screen_lines() as i32)
@@ -501,14 +546,27 @@ fn a_prompt_written_before_a_resize_is_parsed_at_its_width() {
             })
             .collect()
     };
-    let shown = futures::executor::block_on(async {
-        loop {
-            let shown = rows(&pty);
-            if shown.windows(2).any(|pair| pair == [" PROMPT-----", ">"]) {
-                break shown;
-            }
-            events.next().await.expect("the loop runs");
+    let mut events = events;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let shown = loop {
+        let shown = rows(ending.pty());
+        if shown.windows(2).any(|pair| pair == [" PROMPT-----", ">"]) {
+            break shown;
         }
-    });
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no redraw at 12 columns within 30 s: {shown:#?}"
+        );
+        match events.try_recv() {
+            Ok(_) => {}
+            Err(TryRecvError::Closed) => panic!("the loop ended before the redraw: {shown:#?}"),
+            Err(TryRecvError::Empty) => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    };
     assert_eq!(shown[..3], ["OUTPUT", " PROMPT-----", ">"], "{shown:#?}");
+    let new = whole(fit(12, 8, (10, 20)));
+    assert_eq!(whole(ending.pty().applied()), new, "the new size whole");
+    drop(ending);
+    let hung_up = format!("pty {pid}: hung up, signal: 1 (SIGHUP)");
+    assert!(crate::testlog::logged(&hung_up), "no `{hung_up}`");
 }
