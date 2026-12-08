@@ -41,7 +41,7 @@ When the same kind of problem happens twice, turn it into a check in verify and 
 - The release follows about Wednesday at patch plus 1, with an update film of about a minute in `promo/VERSION` and notes in English, then Chinese.
 - The lead splits, dispatches, merges and records, and writes no feature code; that is the devs', in their worktrees.
 - Cindy Orca Workers serve the lead session. reviewer and writer share its checkout and are read-only: reviewer passes or returns each item; writer writes all copy, interface text, docs, issue replies and release notes.
-- dev-1 to dev-5 each work in their own worktree, one line at a time.
+- dev-1 to dev-3 each work in their own worktree, one line at a time.
 - A line goes: the lead dispatches it to a dev; reviewer reviews it, three rounds at most, tagging each must-fix blocking or deferrable; the PASS hash is merged and `cargo verify` passes on main. After a third FAIL: findings all deferrable, it is merged and each becomes a later line; a blocking one, or a second BLOCKED, makes it `[!]`, its work kept as `failed/<number>`, and the lines waiting on it `[~]`.
 - The real run starts the app with its own data folder under `target`, and proves a window opened, a shell spawned and a typed marker came back from the PTY.
 - The remote check, by hand, on the Mac and on Omarchy over ssh with `.env`'s login: a fresh clone of the named SHA from origin in a new folder under `/var/tmp`, outside `/tmp`, `/dev/shm` and `$TMPDIR`, which the app takes as temporary, so the graphics tests that take the checkout's `target` as an outside folder pass; `cargo --version` naming huacnlee; `cargo verify; echo "exit=$?"` printing `exit=0` with its three proofs; the folder removed after and shown gone.
