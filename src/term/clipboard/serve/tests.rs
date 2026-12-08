@@ -28,29 +28,57 @@ fn a_clipboard_another_window_holds_is_busy() {
     );
 }
 
-/// winuser.h's flag that fails a station that already exists instead of opening it.
-const CWF_CREATE_ONLY: u32 = 1;
-
 fn own_station() {
     use std::ptr::null;
     use std::sync::mpsc::channel;
     use windows_sys::Win32::{
-        Foundation::GENERIC_ALL,
+        Foundation::{GENERIC_ALL, WAIT_ABANDONED, WAIT_OBJECT_0},
+        Security::{
+            Authorization::{
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+            },
+            SECURITY_ATTRIBUTES,
+        },
+        Storage::FileSystem::SYNCHRONIZE,
         System::{
             DataExchange::{CloseClipboard, OpenClipboard},
             StationsAndDesktops::{
                 CreateDesktopW, CreateWindowStationW, SetProcessWindowStation, SetThreadDesktop,
             },
+            Threading::{CreateMutexExW, INFINITE, WaitForSingleObject},
         },
         UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE},
     };
-    // An unnamed station is the logon session's, which every child shares; the pid makes it this child's.
-    let name: Vec<u16> = format!("elyterminal-clipboard-test-{}\0", std::process::id())
+    let everyone: Vec<u16> = "D:(A;;0x100000;;;WD)\0".encode_utf16().collect();
+    let mut sd = std::ptr::null_mut();
+    // SAFETY: a descriptor that lets any token, elevated or not, wait on the lock; kept for this child's life.
+    let made = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            everyone.as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_ne!(made, 0, "{}", std::io::Error::last_os_error());
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd,
+        bInheritHandle: 0,
+    };
+    let lock: Vec<u16> = "Local\\elyterminal-clipboard-test\0"
         .encode_utf16()
         .collect();
-    // SAFETY: a new window station, kept for this child's life.
-    let station =
-        unsafe { CreateWindowStationW(name.as_ptr(), CWF_CREATE_ONLY, GENERIC_ALL, null()) };
+    // SAFETY: the lock every child takes, never released: this child's exit abandons it.
+    let mutex = unsafe { CreateMutexExW(&attributes, lock.as_ptr(), 0, SYNCHRONIZE) };
+    assert!(!mutex.is_null(), "{}", std::io::Error::last_os_error());
+    // The unnamed station is the logon session's, so another child waits here until this one exits.
+    match unsafe { WaitForSingleObject(mutex, INFINITE) } {
+        WAIT_OBJECT_0 | WAIT_ABANDONED => {}
+        _ => panic!("{}", std::io::Error::last_os_error()),
+    }
+    // SAFETY: a new unnamed window station, kept for this child's life.
+    let station = unsafe { CreateWindowStationW(null(), 0, GENERIC_ALL, null()) };
     assert!(!station.is_null(), "{}", std::io::Error::last_os_error());
     assert_ne!(
         unsafe { SetProcessWindowStation(station) },
