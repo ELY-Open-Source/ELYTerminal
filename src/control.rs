@@ -26,10 +26,12 @@ use crate::{settings::SettingsStore, workspace::Workspace};
 const FILE: &str = "control";
 
 pub const USAGE: &str = "usage: elyterminal ctl sessions
+       elyterminal ctl new [FOLDER]
        elyterminal ctl read SESSION [LINES]
        elyterminal ctl send SESSION TEXT
        elyterminal ctl key SESSION KEY...
 sessions lists each session: its number, * for the one shown, its title and its folder.
+new opens a session, in FOLDER when given, shows it, and prints its number.
 read prints the last LINES rows SESSION holds, counted as the grid holds them, its screen without a count. A line wrapped at the pane's edge prints as one line.
 send types TEXT and Enter. key presses each KEY, such as enter, up, ctrl-c or shift-tab.
 ELYTerminal must be running with Settings › General › Advanced › Command line control on.";
@@ -303,7 +305,9 @@ fn answer(words: &[String], cx: &mut App) -> anyhow::Result<String> {
         .into_iter()
         .find_map(|window| window.downcast::<Workspace>())
         .context("no terminal window is open")?;
-    window.update(cx, |workspace, _, cx| workspace.asked(words, cx))?
+    window.update(cx, |workspace, window, cx| {
+        workspace.asked(words, window, cx)
+    })?
 }
 
 /// `elyterminal ctl …` asks the running copy and prints its answer; the exit code, none for any other command line.
@@ -317,7 +321,10 @@ pub fn command_line() -> Option<i32> {
     console();
     let words: Result<Vec<String>, _> = args.map(|word| word.into_string()).collect();
     let asked = match words {
-        Ok(words) => ask(&words),
+        Ok(words) => std::env::current_dir()
+            .context("cannot read the current folder")
+            .and_then(|here| from_here(words, &here))
+            .and_then(|words| ask(&words)),
         Err(word) => Err(anyhow::anyhow!("{word:?} is not UTF-8")),
     };
     Some(match asked {
@@ -330,6 +337,27 @@ pub fn command_line() -> Option<i32> {
             1
         }
     })
+}
+
+/// `new`'s FOLDER made absolute against `here`, the caller's folder, which the app's is not.
+fn from_here(mut words: Vec<String>, here: &Path) -> anyhow::Result<Vec<String>> {
+    if let [verb, folder] = words.as_mut_slice()
+        && verb == "new"
+    {
+        *folder = here
+            .join(&*folder)
+            .into_os_string()
+            .into_string()
+            .map_err(|path| anyhow::anyhow!("{path:?} is not UTF-8"))?;
+    }
+    Ok(words)
+}
+
+/// `folder` as asked, failing unless it is an existing folder.
+pub fn existing(folder: &str) -> anyhow::Result<PathBuf> {
+    let path = PathBuf::from(folder);
+    ensure!(path.is_dir(), "{folder} is not a folder");
+    Ok(path)
 }
 
 /// A release build is a window program: with no output to write to, it borrows the console it was started from.

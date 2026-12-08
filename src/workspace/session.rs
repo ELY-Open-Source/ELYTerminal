@@ -24,16 +24,28 @@ impl Workspace {
 
     /// A session of the set shell, where Start in says.
     pub(super) fn new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(start) = self.start_in(cx) else {
-            return;
+        if let Err(error) = self.new_session_in(None, window, cx) {
+            log::error!("app: no new session: {error:#}");
+        }
+    }
+
+    /// A session of the set shell, in `folder` or where Start in says, shown; its pty's process id.
+    pub(super) fn new_session_in(
+        &mut self,
+        folder: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<u32> {
+        let start = match folder {
+            Some(folder) => Start::In(folder),
+            None => self.start_in(cx)?,
         };
         let program = Program {
             shell: SettingsStore::get(cx).shell.clone(),
             ..Program::default()
         };
-        if let Err(error) = self.open(program, start, None, window, cx) {
-            log::error!("app: no new session: {error:#}");
-        }
+        self.open(program, start, None, window, cx)?;
+        Ok(self.sessions[self.active].pane().terminal.read(cx).pid())
     }
 
     /// A profile's session: `shell` with `args`, in `folder` or where Start in says.
@@ -47,8 +59,8 @@ impl Workspace {
         let start = match folder {
             Some(folder) => Start::In(folder),
             None => match self.start_in(cx) {
-                Some(start) => start,
-                None => return,
+                Ok(start) => start,
+                Err(error) => return log::error!("app: no new session: {error:#}"),
             },
         };
         log::info!("app: a profile opens {shell} with {} arguments", args.len());
@@ -62,26 +74,19 @@ impl Workspace {
         }
     }
 
-    /// Where Start in puts a new session; none when its folder is gone.
-    fn start_in(&self, cx: &Context<Self>) -> Option<Start> {
+    /// Where Start in puts a new session; an error when its folder is gone.
+    fn start_in(&self, cx: &Context<Self>) -> anyhow::Result<Start> {
         let settings = SettingsStore::get(cx);
-        match settings.start_in {
-            StartIn::Home => Some(Start::Home),
-            StartIn::Session => Some(
-                self.sessions
-                    .get(self.active)
-                    .map_or(Start::Home, |session| {
-                        Start::In(session.pane().folder.clone())
-                    }),
-            ),
-            StartIn::Folder => match settings::start_folder(&settings.start_folder) {
-                Ok(folder) => Some(Start::In(folder)),
-                Err(error) => {
-                    log::error!("app: no new session: {error:#}");
-                    None
-                }
-            },
-        }
+        Ok(match settings.start_in {
+            StartIn::Home => Start::Home,
+            StartIn::Session => self
+                .sessions
+                .get(self.active)
+                .map_or(Start::Home, |session| {
+                    Start::In(session.pane().folder.clone())
+                }),
+            StartIn::Folder => Start::In(settings::start_folder(&settings.start_folder)?),
+        })
     }
 
     /// Session `id` again: the shell it runs, in the folder it last reported.

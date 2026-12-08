@@ -169,3 +169,52 @@ fn a_line_holds_the_longest_and_no_byte_more() {
     let over = read(LONGEST).expect_err("a byte too long");
     assert!(format!("{over:#}").contains("over"), "{over:#}");
 }
+
+#[test]
+fn new_s_relative_folder_is_made_absolute_against_the_caller_s() {
+    let here = std::env::temp_dir();
+    let words = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| word.to_string())
+            .collect::<Vec<_>>()
+    };
+    let sub = here
+        .join("sub")
+        .into_os_string()
+        .into_string()
+        .expect("text");
+    assert_eq!(
+        from_here(words(&["new", "sub"]), &here).expect("made absolute"),
+        words(&["new", &sub])
+    );
+    assert_eq!(
+        from_here(words(&["new", &sub]), Path::new("elsewhere")).expect("kept"),
+        words(&["new", &sub])
+    );
+    assert_eq!(
+        from_here(words(&["new"]), &here).expect("no folder"),
+        words(&["new"])
+    );
+    assert_eq!(
+        from_here(words(&["send", "7", "sub"]), &here).expect("not new"),
+        words(&["send", "7", "sub"])
+    );
+}
+
+#[test]
+fn new_in_a_missing_folder_answers_that_it_is_not_one() {
+    let missing = std::env::temp_dir().join(format!("ely-control-missing-{}", std::process::id()));
+    let missing = missing.to_str().expect("text");
+    let error = existing(missing).expect_err("no such folder");
+    assert_eq!(format!("{error:#}"), format!("{missing} is not a folder"));
+    let file = std::env::current_exe().expect("the test binary");
+    let file = file.to_str().expect("text");
+    let error = existing(file).expect_err("a file");
+    assert_eq!(format!("{error:#}"), format!("{file} is not a folder"));
+    let here = std::env::temp_dir();
+    assert_eq!(
+        existing(here.to_str().expect("text")).expect("a folder"),
+        here
+    );
+}
