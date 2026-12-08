@@ -6,19 +6,14 @@ const STATION: &str = "ELYTERMINAL_TEST_CLIPBOARD_STATION";
 /// Every program on the desktop shares its clipboard, so the test runs again in a child on the logon session's unnamed window station; the lock orders only fixtures that take it, and another program on that station can still share the clipboard.
 #[test]
 fn a_clipboard_another_window_holds_is_busy() {
-    use std::os::windows::io::AsRawHandle;
     use std::process::{Command, Stdio};
-    use windows_sys::Win32::{
-        Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
-        System::Threading::WaitForSingleObject,
-    };
     if std::env::var_os(STATION).is_some() {
         return own_station();
     }
     let path = module_path!().split_once("::").expect("a crate path").1;
     let name = format!("{path}::a_clipboard_another_window_holds_is_busy");
     let exe = std::env::current_exe().expect("this test");
-    let mut child = Command::new(exe)
+    let child = Command::new(exe)
         .args([&name, "--exact", "--test-threads=1", "--nocapture"])
         .env(STATION, "1")
         .stdout(Stdio::piped())
@@ -26,25 +21,71 @@ fn a_clipboard_another_window_holds_is_busy() {
         .spawn()
         .expect("the child test starts");
     let id = child.id();
-    // SAFETY: the child's own process handle, alive until the child is reaped.
-    let ended = unsafe { WaitForSingleObject(child.as_raw_handle(), REAP_MS) };
-    if ended == WAIT_TIMEOUT {
-        child.kill().expect("the stuck child test is killed");
-        child.wait().expect("the killed child test is reaped");
-        panic!("the child test {id} did not finish within {REAP_MS} ms; killed");
-    }
-    assert_eq!(ended, WAIT_OBJECT_0, "{}", std::io::Error::last_os_error());
-    let out = child.wait_with_output().expect("the child test's output");
-    let (stdout, stderr) = (
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
+    let (stuck, status, stdout, stderr) = reap(child, REAP_MS);
+    assert!(
+        !stuck,
+        "the child test {id} did not finish within {REAP_MS} ms; killed; it had printed:\n{stdout}\n{stderr}"
     );
     assert!(
-        out.status.success() && stdout.contains("1 passed"),
-        "the child test {id}: {}\n{stdout}\n{stderr}",
-        out.status
+        status.success() && stdout.contains("1 passed"),
+        "the child test {id}: {status}\n{stdout}\n{stderr}"
     );
     print!("{stdout}");
+}
+
+/// A child that prints more than a pipe holds and then fails comes back with all of it, not killed as stuck.
+#[test]
+fn a_child_printing_past_a_pipe_fails_with_all_it_printed() {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let child = Command::new("cmd.exe")
+        .raw_arg("/d /c (for /l %i in (1,1,20000) do @echo line %i) & exit /b 3")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("cmd starts");
+    let (stuck, status, stdout, _) = reap(child, REAP_MS);
+    assert!(!stuck, "a child that only wrote was killed as stuck");
+    assert_eq!(status.code(), Some(3));
+    assert_eq!(stdout.lines().count(), 20_000);
+    assert_eq!(stdout.lines().last(), Some("line 20000"));
+}
+
+/// Waits up to `bound` ms for the child, killing it past that, and gives whether it was killed, its status and all it printed.
+fn reap(
+    mut child: std::process::Child,
+    bound: u32,
+) -> (bool, std::process::ExitStatus, String, String) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{
+        Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::WaitForSingleObject,
+    };
+    // The pipes drain while the child runs, so a long panic cannot fill one and stall it.
+    let stdout = read_all(child.stdout.take().expect("the child's stdout"));
+    let stderr = read_all(child.stderr.take().expect("the child's stderr"));
+    // SAFETY: the child's own process handle, alive until the child is reaped.
+    let ended = unsafe { WaitForSingleObject(child.as_raw_handle(), bound) };
+    let stuck = ended == WAIT_TIMEOUT;
+    if stuck {
+        child.kill().expect("the stuck child is killed");
+    } else {
+        assert_eq!(ended, WAIT_OBJECT_0, "{}", std::io::Error::last_os_error());
+    }
+    let status = child.wait().expect("the child is reaped");
+    let stdout = stdout.join().expect("the child's stdout reader");
+    let stderr = stderr.join().expect("the child's stderr reader");
+    (stuck, status, stdout, stderr)
+}
+
+/// All of a pipe, read on a thread of its own until the child's end closes it.
+fn read_all(mut pipe: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        pipe.read_to_end(&mut bytes)
+            .expect("the child test's pipe reads");
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
 }
 
 /// A hang guard only: about 70 times the longest wait, 422 ms, of 800 fixtures queued eight at once beside full suites.
