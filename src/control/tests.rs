@@ -160,7 +160,8 @@ fn a_line_holds_the_longest_and_no_byte_more() {
             let _ = stream.write_all(line.as_bytes());
         });
         let (stream, _) = listener.accept().expect("a caller");
-        let read = read_line::<String>(&stream, PATIENCE);
+        // The length is under test, not the door's PATIENCE: this bound only calls a stuck read hung.
+        let read = read_line::<String>(&stream, Duration::from_secs(60));
         drop(stream);
         writer.join().expect("the writer ends");
         read
