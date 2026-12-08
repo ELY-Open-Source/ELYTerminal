@@ -73,13 +73,15 @@ fn open_window(cx: &mut App) {
         window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     };
-    match cx.open_window(options, |window, cx| {
+    let opening = cx.open_window(options, |window, cx| {
         window.set_app_id(APP_ID);
         cx.new(|cx| SettingsWindow::new(window, cx))
-    }) {
+    });
+    cx.spawn(async move |_| match opening.await {
         Ok(_) => log::info!("settings: the window opens"),
         Err(error) => log::error!("settings: the window did not open: {error:#}"),
-    }
+    })
+    .detach();
 }
 
 /// The settings window: categories in one column, the open one's rows in the next, each scrolling on its own.

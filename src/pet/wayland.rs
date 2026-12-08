@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui::{App, Decorations, Pixels, Point, Window, WindowHandle, point, px};
 
 use super::{
-    Edge, HEAD, ROOM, Shown, close, open_pet, pane, present,
+    Edge, HEAD, Her, ROOM, Shown, close, open_pet, pane, present,
     stand::{shown, up},
 };
 use crate::{settings::SettingsStore, workspace::Workspace};
@@ -79,7 +79,7 @@ fn reanchor(main: WindowHandle<Workspace>, shown: &Shown, cx: &mut App) -> anyho
         let spot = spot(window, at);
         (spot, reach(spot.0, window.scale_factor()).0)
     })?;
-    let Some(pet) = *shown.borrow() else {
+    let Her::Open(pet) = *shown.borrow() else {
         return Ok(());
     };
     if pet.read(cx).is_ok_and(|pet| {
@@ -93,7 +93,7 @@ fn reanchor(main: WindowHandle<Workspace>, shown: &Shown, cx: &mut App) -> anyho
         "to stand where the window's size, state or scale, or a drag, puts her",
         cx,
     );
-    *shown.borrow_mut() = open_pet(main, cx);
+    open_pet(main, shown, cx);
     Ok(())
 }
 

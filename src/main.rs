@@ -14,7 +14,7 @@ use elyterminal::{
     workspace::Keeps,
 };
 use futures::StreamExt as _;
-use gpui::App;
+use gpui::{App, Task};
 
 /// A Linux app with no display server fails at start instead of running headless.
 #[cfg(target_os = "linux")]
@@ -27,14 +27,15 @@ fn application() -> gpui::Application {
     gpui_platform::application()
 }
 
-/// Starts the app; on macOS a folder `dropped` on the icon before it started names the first session's.
-fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
+/// Starts the app, done once the task its main window opens in is; on macOS a folder `dropped` on the icon before it started names the first session's.
+fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::Result<()>>> {
     #[cfg(windows)]
     if app::args::embedded(std::env::args_os().skip(1)) {
         log::info!("app: COM started this copy for a console session");
         app::start(cx)?;
         elyterminal::defterm::listen(cx)?;
-        return wait_for_handoff(cx);
+        wait_for_handoff(cx)?;
+        return Ok(Task::ready(Ok(())));
     }
     let mut asked = app::args::parse(std::env::args_os().skip(1))?;
     if asked.folder.is_none() && !dropped.is_empty() {
@@ -78,13 +79,18 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
                     args: first.1,
                     written: false,
                 };
-                let main = app::open(started, program, cx)?;
-                main.update(cx, |workspace, window, cx| {
-                    workspace.restore(saved, window, cx)
-                })?;
-                app::in_cells(main, cx)?;
-                cx.activate(true);
-                return Ok(());
+                let opening = app::open(started, program, cx)?;
+                return Ok(cx.spawn(async move |cx| {
+                    let main = opening.await?;
+                    cx.update(|cx| {
+                        main.update(cx, |workspace, window, cx| {
+                            workspace.restore(saved, window, cx)
+                        })?;
+                        app::in_cells(main, cx)?;
+                        cx.activate(true);
+                        Ok(())
+                    })
+                }));
             }
             Err(error) => log::error!("sessions: the first pane left does not start: {error:#}"),
         }
@@ -121,15 +127,32 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<()> {
         };
         (launch, program)
     };
-    let main = app::open(launch, program, cx)?;
-    app::in_cells(main, cx)?;
-    if let Some(title) = asked.title {
-        main.update(cx, |workspace, window, cx| {
-            workspace.name_shown(title, window, cx)
-        })?;
-    }
-    cx.activate(true);
-    Ok(())
+    let opening = app::open(launch, program, cx)?;
+    Ok(cx.spawn(async move |cx| {
+        let main = opening.await?;
+        cx.update(|cx| {
+            app::in_cells(main, cx)?;
+            if let Some(title) = asked.title {
+                main.update(cx, |workspace, window, cx| {
+                    workspace.name_shown(title, window, cx)
+                })?;
+            }
+            cx.activate(true);
+            Ok(())
+        })
+    }))
+}
+
+/// Shows why the start failed; a dialog that does not open ends the app.
+fn refuse(error: anyhow::Error, cx: &mut App) {
+    let shown = app::refused(&error, cx);
+    cx.spawn(async move |_| {
+        if let Err(shown) = shown.await {
+            log::error!("app: the refusal shows no dialog: {shown:#}");
+            std::process::exit(1);
+        }
+    })
+    .detach();
 }
 
 /// The sessions the last run left, while the settings ask for them, and their first pane's program, arguments and folder.
@@ -191,14 +214,14 @@ fn main() {
         while let Ok(url) = urls.try_recv() {
             dropped.push(url);
         }
-        if let Err(error) = run(&mut dropped, cx) {
-            if let Err(shown) = app::refused(&error, cx) {
-                log::error!("app: the refusal shows no dialog: {shown:#}");
-                std::process::exit(1);
-            }
-            return;
-        }
+        let started = match run(&mut dropped, cx) {
+            Ok(started) => started,
+            Err(error) => return refuse(error, cx),
+        };
         cx.spawn(async move |cx| {
+            if let Err(error) = started.await {
+                return cx.update(|cx| refuse(error, cx));
+            }
             let later = futures::stream::iter(dropped).chain(urls);
             futures::pin_mut!(later);
             while let Some(url) = later.next().await {

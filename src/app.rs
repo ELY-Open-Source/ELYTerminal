@@ -145,20 +145,26 @@ pub fn open(
     launch: Launch,
     program: Program,
     cx: &mut App,
-) -> anyhow::Result<WindowHandle<Workspace>> {
+) -> anyhow::Result<Task<anyhow::Result<WindowHandle<Workspace>>>> {
     let (pty, events) = spawn(&launch, (80, 24), (8, 16), config(SettingsStore::get(cx)))?;
     open_started((pty, events, launch), program, cx)
 }
 
 /// A session Windows handed over: a new row in the main window, else the first one.
 #[cfg(windows)]
-pub fn adopt(handoff: crate::defterm::Handoff, cx: &mut App) -> anyhow::Result<()> {
+pub async fn adopt(
+    handoff: crate::defterm::Handoff,
+    cx: &mut gpui::AsyncApp,
+) -> anyhow::Result<()> {
     let title = handoff.title.clone();
-    let started = crate::term::adopt(handoff, config(SettingsStore::get(cx)))?;
-    let main = cx
-        .windows()
-        .into_iter()
-        .find_map(|window| window.downcast::<Workspace>());
+    let (started, main) = cx.update(|cx| {
+        let started = crate::term::adopt(handoff, config(SettingsStore::get(cx)))?;
+        let main = cx
+            .windows()
+            .into_iter()
+            .find_map(|window| window.downcast::<Workspace>());
+        anyhow::Ok((started, main))
+    })?;
     log::info!("app: a handed session, titled {title:?}, opens");
     let main = match main {
         Some(main) => {
@@ -168,13 +174,15 @@ pub fn adopt(handoff: crate::defterm::Handoff, cx: &mut App) -> anyhow::Result<(
             main
         }
         None => {
-            let main = open_started(started, Program::default(), cx)?;
-            in_cells(main, cx)?;
+            let main = cx
+                .update(|cx| open_started(started, Program::default(), cx))?
+                .await?;
+            cx.update(|cx| in_cells(main, cx))?;
             main
         }
     };
     main.update(cx, |_, window, _| window.activate_window())?;
-    cx.activate(true);
+    cx.update(|cx| cx.activate(true));
     // A copy COM started may lack Windows' leave to take the front.
     cx.spawn(async move |cx| {
         cx.background_executor().timer(SETTLE).await;
@@ -226,7 +234,7 @@ fn open_started(
     (pty, events, launch): (crate::term::Pty, crate::term::Events, Launch),
     program: Program,
     cx: &mut App,
-) -> anyhow::Result<WindowHandle<Workspace>> {
+) -> anyhow::Result<Task<anyhow::Result<WindowHandle<Workspace>>>> {
     let (bounds, display_id) = opening_bounds(cx);
     let background = blur::appearance(SettingsStore::get(cx));
     let least = px(*settings::WINDOW.start());
@@ -248,7 +256,7 @@ fn open_started(
     // Windows' wheel settings, read where gpui reads its own.
     #[cfg(windows)]
     crate::term::keep_wheel()?;
-    let window = cx.open_window(options, |window, cx| {
+    let opening = cx.open_window(options, |window, cx| {
         window.set_app_id(APP_ID);
         window
             .observe_window_appearance(|_, cx| themes::apply(cx))
@@ -257,14 +265,19 @@ fn open_started(
             keep_bounds(window, cx);
             Workspace::new((pty, events, launch), program, window, cx)
         })
-    })?;
-    crate::pet::follow(window, cx);
-    log::info!(
-        "app: main window open at {:?}, blur: {background:?} on {}",
-        bounds,
-        std::env::consts::OS
-    );
-    Ok(window)
+    });
+    Ok(cx.spawn(async move |cx| {
+        let window = opening
+            .await
+            .context("app: the main window does not open")?;
+        cx.update(|cx| crate::pet::follow(window, cx));
+        log::info!(
+            "app: main window open at {:?}, blur: {background:?} on {}",
+            bounds,
+            std::env::consts::OS
+        );
+        Ok(window)
+    }))
 }
 
 /// The kept size and place on its display, else centered on the primary.
