@@ -326,7 +326,7 @@ fn a_caller_hears_that_the_app_did_not_answer() {
     let port = listener.local_addr().expect("its address").port();
     let (asks, mut asked) = unbounded::<Ask>();
     let open = AtomicBool::new(true);
-    let call = |verb: &str, waits: (Duration, Duration)| -> Reply {
+    let call = |verb: &str, send: &dyn Fn(Ask) -> Result<(), Ask>| -> Reply {
         let caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
         let request = Request {
             token: "secret".into(),
@@ -334,26 +334,28 @@ fn a_caller_hears_that_the_app_did_not_answer() {
         };
         write_line(&caller, &request).expect("asked");
         let (door, _) = listener.accept().expect("a caller");
-        serve_one(&door, "secret", &open, &asks, waits).expect("served");
+        let soon = Duration::from_millis(10);
+        serve_one(&door, "secret", &open, send, (soon, soon)).expect("served");
         read_line(&caller, PATIENCE).expect("an answer on the connection")
     };
-    let soon = Duration::from_millis(10);
     // The app never takes it: the plain timeout.
+    let plain = |ask| asks.unbounded_send(ask).map_err(|error| error.into_inner());
     assert_eq!(
-        call("new", (soon, soon)),
+        call("new", &plain),
         Reply::Error("the app did not answer in time".into())
     );
     let untaken = asked.try_recv().expect("an ask");
     assert!(!runs(&untaken), "a new nobody waits for opens nothing");
-    // The app begins the new and stays silent.
-    let app = thread::spawn(move || {
-        let ask = futures::executor::block_on(asked.next()).expect("an ask");
+    // The app begins the new as the door hands it over, before the door's wait starts, and stays silent.
+    let (handed, held) = mpsc::channel();
+    let app = move |ask: Ask| {
         assert!(runs(&ask), "the app takes it while its caller waits");
-        ask
-    });
+        handed.send(ask).map_err(|error| error.0)
+    };
     assert_eq!(
-        call("new", (Duration::from_secs(1), soon)),
+        call("new", &app),
         Reply::Error("a session may have opened; the app did not answer in time".into())
     );
-    drop(app.join().expect("the app ends"));
+    let taken = held.try_recv().expect("the app took the ask");
+    assert!(taken.taken.load(Ordering::SeqCst));
 }
