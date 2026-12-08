@@ -26,10 +26,12 @@ use crate::{settings::SettingsStore, workspace::Workspace};
 const FILE: &str = "control";
 
 pub const USAGE: &str = "usage: elyterminal ctl sessions
+       elyterminal ctl new [FOLDER]
        elyterminal ctl read SESSION [LINES]
        elyterminal ctl send SESSION TEXT
        elyterminal ctl key SESSION KEY...
 sessions lists each session: its number, * for the one shown, its title and its folder.
+new opens a session, in FOLDER when given, shows it, and prints its number.
 read prints the last LINES rows SESSION holds, counted as the grid holds them, its screen without a count. A line wrapped at the pane's edge prints as one line.
 send types TEXT and Enter. key presses each KEY, such as enter, up, ctrl-c or shift-tab.
 ELYTerminal must be running with Settings › General › Advanced › Command line control on.";
@@ -59,6 +61,8 @@ enum Reply {
 struct Ask {
     words: Vec<String>,
     answer: mpsc::Sender<Reply>,
+    /// Set by whichever comes first: the app beginning a `new`, or its caller giving up.
+    taken: Arc<AtomicBool>,
 }
 
 /// The open door; dropping it shuts it.
@@ -157,6 +161,9 @@ fn open(cx: &mut App) -> anyhow::Result<Door> {
         .spawn(move || serve(listener, &token, &serving, &asks))
         .context("no thread for the door")?;
     crate::app::after_start(asked, "control", cx, async move |ask: Ask, cx| {
+        if !runs(&ask) {
+            return log::warn!("control: the caller of a new session left, so none opens");
+        }
         // A request that waited while the door shut runs nothing.
         let reply = if !answering.load(Ordering::SeqCst) {
             Reply::Error(SHUT.into())
@@ -212,7 +219,8 @@ fn serve(listener: TcpListener, token: &str, open: &AtomicBool, asks: &Unbounded
         }
         let served = stream
             .context("a caller did not connect")
-            .and_then(|stream| serve_one(&stream, token, open, asks));
+            // The caller reads for ANSWERING and PATIENCE, so half of PATIENCE leaves time to write.
+            .and_then(|stream| serve_one(&stream, token, open, asks, (ANSWERING, PATIENCE / 2)));
         if let Err(error) = served {
             log::warn!("control: a request failed: {error:#}");
         }
@@ -224,6 +232,7 @@ fn serve_one(
     token: &str,
     open: &AtomicBool,
     asks: &UnboundedSender<Ask>,
+    (within, begun): (Duration, Duration),
 ) -> anyhow::Result<()> {
     stream.set_write_timeout(Some(PATIENCE))?;
     let request: Request = read_line(stream, PATIENCE)?;
@@ -234,19 +243,50 @@ fn serve_one(
         let verb = request.words.first().map_or("nothing", String::as_str);
         log::info!("control: asked to {verb}, {} words", request.words.len());
         let (answer, answered) = mpsc::channel();
+        let taken = Arc::new(AtomicBool::new(false));
         let ask = Ask {
             words: request.words,
             answer,
+            taken: taken.clone(),
         };
-        asks.unbounded_send(ask).context("the app is quitting")?;
-        answered
-            .recv_timeout(ANSWERING)
-            .context("the app did not answer in time")?
+        match asks.unbounded_send(ask) {
+            Ok(()) => awaited(&answered, &taken, within, begun),
+            Err(_) => {
+                log::warn!("control: the app is quitting and runs nothing");
+                Reply::Error("the app is quitting".into())
+            }
+        }
     } else {
         log::warn!("control: a caller without the token was refused");
         Reply::Error("the token is not this door's".into())
     };
     write_line(stream, &reply)
+}
+
+/// The app's answer within `within`, or within `begun` more for a `new` the app already began; else what the caller is told.
+fn awaited(
+    answered: &mpsc::Receiver<Reply>,
+    taken: &AtomicBool,
+    within: Duration,
+    begun: Duration,
+) -> Reply {
+    let told = match answered.recv_timeout(within) {
+        Ok(reply) => return reply,
+        Err(mpsc::RecvTimeoutError::Timeout) if taken.swap(true, Ordering::SeqCst) => {
+            match answered.recv_timeout(begun) {
+                Ok(reply) => return reply,
+                Err(_) => "a session may have opened; the app did not answer in time",
+            }
+        }
+        Err(_) => "the app did not answer in time",
+    };
+    log::warn!("control: {told}");
+    Reply::Error(told.into())
+}
+
+/// Whether the app runs `ask`: a `new` only while its caller still waits.
+fn runs(ask: &Ask) -> bool {
+    ask.words.first().is_none_or(|verb| verb != "new") || !ask.taken.swap(true, Ordering::SeqCst)
 }
 
 /// Whether two tokens match, in time that tells nothing of where they differ.
@@ -303,7 +343,9 @@ fn answer(words: &[String], cx: &mut App) -> anyhow::Result<String> {
         .into_iter()
         .find_map(|window| window.downcast::<Workspace>())
         .context("no terminal window is open")?;
-    window.update(cx, |workspace, _, cx| workspace.asked(words, cx))?
+    window.update(cx, |workspace, window, cx| {
+        workspace.asked(words, window, cx)
+    })?
 }
 
 /// `elyterminal ctl …` asks the running copy and prints its answer; the exit code, none for any other command line.
@@ -317,7 +359,7 @@ pub fn command_line() -> Option<i32> {
     console();
     let words: Result<Vec<String>, _> = args.map(|word| word.into_string()).collect();
     let asked = match words {
-        Ok(words) => ask(&words),
+        Ok(words) => from_here(words, std::path::absolute).and_then(|words| ask(&words)),
         Err(word) => Err(anyhow::anyhow!("{word:?} is not UTF-8")),
     };
     Some(match asked {
@@ -330,6 +372,45 @@ pub fn command_line() -> Option<i32> {
             1
         }
     })
+}
+
+/// `new`'s FOLDER made absolute by `absolute` against the caller's folder, which the app's is not.
+fn from_here(
+    mut words: Vec<String>,
+    absolute: impl FnOnce(PathBuf) -> std::io::Result<PathBuf>,
+) -> anyhow::Result<Vec<String>> {
+    if let [verb, folder] = words.as_mut_slice()
+        && verb == "new"
+    {
+        *folder = absolute(PathBuf::from(&*folder))
+            .with_context(|| format!("cannot make {folder:?} absolute"))?
+            .into_os_string()
+            .into_string()
+            .map_err(|path| anyhow::anyhow!("{path:?} is not UTF-8"))?;
+    }
+    Ok(words)
+}
+
+/// `folder` as asked, failing unless it is an existing folder.
+pub fn existing(folder: &str) -> anyhow::Result<PathBuf> {
+    folder_in(folder, fs::metadata(folder).map(|meta| meta.is_dir()))
+}
+
+/// `folder` as asked, given whether it is a folder or why that could not be read.
+fn folder_in(folder: &str, is_dir: std::io::Result<bool>) -> anyhow::Result<PathBuf> {
+    match is_dir {
+        Ok(true) => Ok(PathBuf::from(folder)),
+        Ok(false) => bail!("{folder} is not a folder"),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            bail!("{folder} is not a folder")
+        }
+        Err(error) => Err(error).with_context(|| format!("cannot read {folder}")),
+    }
 }
 
 /// A release build is a window program: with no output to write to, it borrows the console it was started from.

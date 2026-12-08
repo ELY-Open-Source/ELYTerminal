@@ -169,3 +169,191 @@ fn a_line_holds_the_longest_and_no_byte_more() {
     let over = read(LONGEST).expect_err("a byte too long");
     assert!(format!("{over:#}").contains("over"), "{over:#}");
 }
+
+fn words(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| word.to_string()).collect()
+}
+
+#[test]
+fn new_s_relative_folder_is_made_absolute_against_the_caller_s() {
+    let here = std::env::current_dir().expect("the test's folder");
+    let sub = here
+        .join("sub")
+        .into_os_string()
+        .into_string()
+        .expect("text");
+    let made = from_here(words(&["new", "sub"]), std::path::absolute).expect("made absolute");
+    assert_eq!(made, words(&["new", &sub]));
+    assert_eq!(
+        from_here(words(&["new", &sub]), std::path::absolute).expect("kept"),
+        words(&["new", &sub])
+    );
+    assert_eq!(
+        from_here(words(&["new"]), std::path::absolute).expect("no folder"),
+        words(&["new"])
+    );
+}
+
+/// A caller whose folder is gone still lists, reads, sends and presses.
+#[test]
+fn only_new_s_folder_asks_for_the_caller_s() {
+    let gone = |_: PathBuf| -> std::io::Result<PathBuf> { panic!("no folder to make absolute") };
+    for asked in [
+        &["sessions"][..],
+        &["new"],
+        &["read", "7"],
+        &["send", "7", "sub"],
+        &["key", "7", "enter"],
+    ] {
+        assert_eq!(from_here(words(asked), gone).expect("asked"), words(asked));
+    }
+    let gone = |_: PathBuf| Err(std::io::Error::other("the folder is gone"));
+    let error = from_here(words(&["new", "sub"]), gone).expect_err("no folder to join");
+    assert_eq!(
+        format!("{error:#}"),
+        "cannot make \"sub\" absolute: the folder is gone"
+    );
+}
+
+#[test]
+fn an_empty_folder_is_no_folder() {
+    let error = from_here(words(&["new", ""]), std::path::absolute).expect_err("empty");
+    assert!(
+        format!("{error:#}").starts_with("cannot make \"\" absolute: "),
+        "{error:#}"
+    );
+}
+
+/// `C:sub` is relative to drive C's own current folder, which `join` would not reach.
+#[cfg(windows)]
+#[test]
+fn a_drive_relative_folder_is_made_absolute() {
+    let made = from_here(words(&["new", "C:sub"]), std::path::absolute).expect("made absolute");
+    assert!(Path::new(&made[1]).is_absolute(), "{}", made[1]);
+}
+
+#[test]
+fn new_in_a_missing_folder_answers_that_it_is_not_one() {
+    let here = std::env::current_dir().expect("the test's folder");
+    let missing = here
+        .join("target")
+        .join(format!("ely-control-missing-{}", std::process::id()));
+    let missing = missing.to_str().expect("text");
+    let error = existing(missing).expect_err("no such folder");
+    assert_eq!(format!("{error:#}"), format!("{missing} is not a folder"));
+    let file = std::env::current_exe().expect("the test binary");
+    let file = file.to_str().expect("text");
+    let error = existing(file).expect_err("a file");
+    assert_eq!(format!("{error:#}"), format!("{file} is not a folder"));
+    assert_eq!(
+        existing(here.to_str().expect("text")).expect("a folder"),
+        here
+    );
+}
+
+/// A folder that cannot be read says why, not that it is no folder.
+#[test]
+fn an_unreadable_folder_names_its_cause() {
+    use std::io::{Error, ErrorKind};
+    let shut = Error::new(ErrorKind::PermissionDenied, "denied");
+    let error = folder_in("/shut/in", Err(shut)).expect_err("unreadable");
+    assert_eq!(format!("{error:#}"), "cannot read /shut/in: denied");
+    let gone = Error::new(ErrorKind::NotFound, "gone");
+    let error = folder_in("/gone", Err(gone)).expect_err("missing");
+    assert_eq!(format!("{error:#}"), "/gone is not a folder");
+    let error = folder_in("/a/file", Ok(false)).expect_err("a file");
+    assert_eq!(format!("{error:#}"), "/a/file is not a folder");
+    assert_eq!(
+        folder_in("/a", Ok(true)).expect("a folder"),
+        PathBuf::from("/a")
+    );
+}
+
+/// Each way a door's wait for a `new` ends, entered by setting the flag and the answer in order.
+#[test]
+fn a_new_whose_caller_left_opens_nothing() {
+    let ask = |verb: &str| {
+        let (answer, answered) = mpsc::channel();
+        let ask = Ask {
+            words: words(&[verb]),
+            answer,
+            taken: Arc::default(),
+        };
+        (ask, answered)
+    };
+    let (soon, begun) = (Duration::from_millis(10), Duration::from_millis(200));
+    // Not taken when the wait ends: the caller is told, and the app opens nothing.
+    let (late, answered) = ask("new");
+    assert_eq!(
+        awaited(&answered, &late.taken, soon, begun),
+        Reply::Error("the app did not answer in time".into())
+    );
+    assert!(!runs(&late), "a new nobody waits for opens nothing");
+    // Another word still runs late, as it did.
+    let (send, answered) = ask("send");
+    assert_eq!(
+        awaited(&answered, &send.taken, soon, begun),
+        Reply::Error("the app did not answer in time".into())
+    );
+    assert!(runs(&send), "the other words run late as they did");
+    // Taken and answered: the number reaches the caller.
+    let (opened, answered) = ask("new");
+    assert!(runs(&opened));
+    opened
+        .answer
+        .send(Reply::Ok("7\n".into()))
+        .expect("the caller waits");
+    assert_eq!(
+        awaited(&answered, &opened.taken, soon, begun),
+        Reply::Ok("7\n".into())
+    );
+    // Taken and silent: one more bounded wait, then the truth.
+    let (silent, answered) = ask("new");
+    assert!(runs(&silent));
+    let began = Instant::now();
+    let told = awaited(&answered, &silent.taken, soon, begun);
+    assert!(began.elapsed() >= soon + begun, "{:?}", began.elapsed());
+    assert_eq!(
+        told,
+        Reply::Error("a session may have opened; the app did not answer in time".into())
+    );
+}
+
+/// The door's timeouts reach the caller as its answer, written on the connection.
+#[test]
+fn a_caller_hears_that_the_app_did_not_answer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+    let port = listener.local_addr().expect("its address").port();
+    let (asks, mut asked) = unbounded::<Ask>();
+    let open = AtomicBool::new(true);
+    let call = |verb: &str, waits: (Duration, Duration)| -> Reply {
+        let caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
+        let request = Request {
+            token: "secret".into(),
+            words: words(&[verb]),
+        };
+        write_line(&caller, &request).expect("asked");
+        let (door, _) = listener.accept().expect("a caller");
+        serve_one(&door, "secret", &open, &asks, waits).expect("served");
+        read_line(&caller, PATIENCE).expect("an answer on the connection")
+    };
+    let soon = Duration::from_millis(10);
+    // The app never takes it: the plain timeout.
+    assert_eq!(
+        call("new", (soon, soon)),
+        Reply::Error("the app did not answer in time".into())
+    );
+    let untaken = asked.try_recv().expect("an ask");
+    assert!(!runs(&untaken), "a new nobody waits for opens nothing");
+    // The app begins the new and stays silent.
+    let app = thread::spawn(move || {
+        let ask = futures::executor::block_on(asked.next()).expect("an ask");
+        assert!(runs(&ask), "the app takes it while its caller waits");
+        ask
+    });
+    assert_eq!(
+        call("new", (Duration::from_secs(1), soon)),
+        Reply::Error("a session may have opened; the app did not answer in time".into())
+    );
+    drop(app.join().expect("the app ends"));
+}
