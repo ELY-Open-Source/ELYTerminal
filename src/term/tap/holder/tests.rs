@@ -41,13 +41,14 @@ fn an_unnamed_prompt_is_held_by_its_group_as_its_leader_reads() {
 
 #[test]
 fn a_command_end_resets_only_after_a_c_where_the_session_s_shell_ends_it() {
+    crate::testlog::init();
     let program = |_: Option<i32>, _: Click| false;
-    let (at_prompt, running) = (|_: bool| true, |_: bool| false);
+    let (at_prompt, running) = (|_: bool| (Some(10), true), |_: bool| (Some(10), false));
     let started = || Shell {
         started: true,
         ..Shell::default()
     };
-    let end = |ours, group, shell: &mut Shell, own: &dyn Fn(bool) -> bool| {
+    let end = |ours, group, shell: &mut Shell, own: &dyn Fn(bool) -> (Option<i32>, bool)| {
         ender(ours, Some(group), 10, shell, own, &program)
     };
     let c = |shell: &mut Shell| {
@@ -76,6 +77,8 @@ fn a_command_end_resets_only_after_a_c_where_the_session_s_shell_ends_it() {
         end(true, 10, &mut shell, &running),
         (Holder::Unknown, false)
     );
+    let unknown = "pty 10: a D held by no known holder: group Some(10), ours true, named false, started true, own read Some((Some(10), false)) as (foreground, led)";
+    assert!(crate::testlog::logged(unknown), "no `{unknown}`");
     // `-e ssh`: the session started no shell.
     let mut none = Shell::default();
     c(&mut none);
@@ -109,7 +112,7 @@ fn tokened() -> Shell {
 fn hear(body: &[u8], group: i32, shell: &mut Shell, nested: bool) -> (Holder, Option<bool>) {
     let mark = marks::read(&body[4..]).expect("a mark");
     let lone = move |_: Option<i32>, _: Click| nested;
-    let reads: Reads = (&|| Some(group), &lone, &|_| true);
+    let reads: Reads = (&|| Some(group), &lone, &|_| (Some(group), true));
     held(mark, body, 10, shell, reads)
 }
 

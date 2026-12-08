@@ -139,13 +139,16 @@ impl<P: EventedReadWrite> Tapped<P> {
         let (holder, prompts, own) = (
             || holder(self.master.as_ref(), pid),
             |group: Option<i32>, click| group.is_some_and(|group| prompts(group, click, pid)),
-            |_| foreground(self.master.as_ref(), pid).is_some_and(|group| leads(group, pid)),
+            |_| {
+                let group = foreground(self.master.as_ref(), pid);
+                (group, group.is_some_and(|group| leads(group, pid)))
+            },
         );
         #[cfg(windows)]
         let (holder, prompts, own) = (
             || None,
             |group: Option<i32>, _| group.is_none() && nested(pid),
-            |ours| if ours { idle(pid) } else { nested(pid) },
+            |ours| (None, if ours { idle(pid) } else { nested(pid) }),
         );
         self.scanner.feed(read, &mut |found| {
             report(
