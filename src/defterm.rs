@@ -1,6 +1,6 @@
 //! Windows' default terminal: a console program started without a console opens here.
 
-use std::{ffi::OsString, path::Path};
+use std::{cell::Cell, ffi::OsString, future::Future, path::Path, rc::Rc};
 
 use anyhow::Context as _;
 
@@ -120,16 +120,30 @@ pub fn restore(keys: &Keys) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The handed sessions taken and not failed, counted as each is taken, before its window opens.
+#[derive(Clone, Default)]
+pub struct Held(Rc<Cell<usize>>);
+
+/// Waits out `deadline`; true when no handed session is held then, so a copy COM started stops.
+pub async fn none_held(deadline: impl Future<Output = ()>, held: &Held) -> bool {
+    deadline.await;
+    held.0.get() == 0
+}
+
 /// Takes each session OpenConsole hands over, for as long as the app runs.
-pub fn listen(cx: &mut App) -> anyhow::Result<()> {
+pub fn listen(cx: &mut App) -> anyhow::Result<Held> {
     let (sender, handed) = futures::channel::mpsc::unbounded();
     com::register(sender)?;
-    crate::app::after_start(handed, "defterm", cx, async |handoff, cx| {
+    let held = Held::default();
+    let count = held.clone();
+    crate::app::after_start(handed, "defterm", cx, async move |handoff, cx| {
+        count.0.set(count.0.get() + 1);
         if let Err(error) = crate::app::adopt(handoff, cx).await {
+            count.0.set(count.0.get() - 1);
             log::error!("{error:#}");
         }
     });
-    Ok(())
+    Ok(held)
 }
 
 #[cfg(test)]

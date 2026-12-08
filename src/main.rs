@@ -33,8 +33,8 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
     if app::args::embedded(std::env::args_os().skip(1)) {
         log::info!("app: COM started this copy for a console session");
         let ready = app::start(cx)?;
-        elyterminal::defterm::listen(cx)?;
-        wait_for_handoff(cx)?;
+        let held = elyterminal::defterm::listen(cx)?;
+        wait_for_handoff(held, cx);
         // No window opens before the first handed session, which opens one.
         ready.send();
         return Ok(Task::ready(Ok(())));
@@ -178,20 +178,22 @@ fn left(cx: &App) -> anyhow::Result<Option<(Saved, (String, Vec<String>, std::pa
     Ok(Some((saved, first)))
 }
 
-/// A copy COM started that gets no session in 30 seconds stops.
+/// A copy COM started that holds no session after 30 seconds stops.
 #[cfg(windows)]
-fn wait_for_handoff(cx: &mut App) -> anyhow::Result<()> {
-    cx.spawn(async |cx| {
-        cx.background_executor()
-            .timer(std::time::Duration::from_secs(30))
-            .await;
-        if cx.update(|cx| cx.windows().is_empty()) {
+fn wait_for_handoff(held: elyterminal::defterm::Held, cx: &mut App) {
+    let deadline = cx
+        .background_executor()
+        .timer(std::time::Duration::from_secs(30));
+    cx.spawn(async move |cx| {
+        // A handoff that failed after its window opened leaves that window, which keeps the copy as before.
+        if elyterminal::defterm::none_held(deadline, &held).await
+            && cx.update(|cx| cx.windows().is_empty())
+        {
             log::error!("app: COM started this copy, and no console session came in 30 seconds");
             std::process::exit(1);
         }
     })
     .detach();
-    Ok(())
 }
 
 fn main() {
