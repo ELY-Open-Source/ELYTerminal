@@ -220,7 +220,10 @@ fn serve(listener: TcpListener, token: &str, open: &AtomicBool, asks: &Unbounded
         let served = stream
             .context("a caller did not connect")
             // The caller reads for ANSWERING and PATIENCE, so half of PATIENCE leaves time to write.
-            .and_then(|stream| serve_one(&stream, token, open, asks, (ANSWERING, PATIENCE / 2)));
+            .and_then(|stream| {
+                let send = |ask| asks.unbounded_send(ask).map_err(|error| error.into_inner());
+                serve_one(&stream, token, open, send, (ANSWERING, PATIENCE / 2))
+            });
         if let Err(error) = served {
             log::warn!("control: a request failed: {error:#}");
         }
@@ -231,7 +234,7 @@ fn serve_one(
     stream: &TcpStream,
     token: &str,
     open: &AtomicBool,
-    asks: &UnboundedSender<Ask>,
+    send: impl FnOnce(Ask) -> Result<(), Ask>,
     (within, begun): (Duration, Duration),
 ) -> anyhow::Result<()> {
     stream.set_write_timeout(Some(PATIENCE))?;
@@ -249,7 +252,7 @@ fn serve_one(
             answer,
             taken: taken.clone(),
         };
-        match asks.unbounded_send(ask) {
+        match send(ask) {
             Ok(()) => awaited(&answered, &taken, within, begun),
             Err(_) => {
                 log::warn!("control: the app is quitting and runs nothing");
