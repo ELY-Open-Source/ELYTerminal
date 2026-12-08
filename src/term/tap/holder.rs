@@ -3,11 +3,11 @@ use super::{
     marks::{self, Click, Mark},
 };
 
-/// The foreground's holder, whether a group's interactive shell drew a mark, and whether the session's own did.
+/// The foreground's holder, whether a group's interactive shell drew a mark, and whether the session's own did with the foreground it read.
 pub(super) type Reads<'a> = (
     &'a dyn Fn() -> Option<i32>,
     &'a dyn Fn(Option<i32>, Click) -> bool,
-    &'a dyn Fn(bool) -> bool,
+    &'a dyn Fn(bool) -> (Option<i32>, bool),
 );
 
 /// A mark's holder, and for a D whether it ends the shell's command.
@@ -289,9 +289,10 @@ fn ender(
     group: Option<i32>,
     pid: u32,
     shell: &mut Shell,
-    own: &dyn Fn(bool) -> bool,
+    own: &dyn Fn(bool) -> (Option<i32>, bool),
     prompts: &dyn Fn(Option<i32>, Click) -> bool,
 ) -> (Holder, bool) {
+    let mut saw = None;
     let (holder, nested) = match group {
         Some(group) if u32::try_from(group) != Ok(pid) && ours => (Holder::Group(group), true),
         Some(group) if u32::try_from(group) != Ok(pid) => (
@@ -300,9 +301,16 @@ fn ender(
         ),
         // A program's under a shell that names its own, as PowerShell's group holds both.
         _ if !ours && shell.named => (Holder::Unknown, false),
-        _ if shell.started && own(ours) => (Holder::Shell, false),
+        _ if shell.started && saw.insert(own(ours)).1 => (Holder::Shell, false),
         _ => (Holder::Unknown, false),
     };
+    if holder == Holder::Unknown {
+        log::debug!(
+            "pty {pid}: a D held by no known holder: group {group:?}, ours {ours}, named {}, started {}, own read {saw:?} as (foreground, led)",
+            shell.named,
+            shell.started
+        );
+    }
     if holder != Holder::Shell {
         return (holder, false);
     }

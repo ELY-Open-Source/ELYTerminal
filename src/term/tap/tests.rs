@@ -475,7 +475,7 @@ fn only_the_session_s_own_named_prompt_names_its_shell() {
             10,
             &mut last,
             (&mut kitty, &mut titles, shell, &mut rewriter),
-            (&|| Some(group), &|_, _| false, &|_| false),
+            (&|| Some(group), &|_, _| false, &|_| (Some(group), false)),
         );
         match heard.try_recv() {
             Ok(PtyEvent::Mark(_, holder)) => holder,
