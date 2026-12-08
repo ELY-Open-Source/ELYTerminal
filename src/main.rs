@@ -33,7 +33,8 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
     if app::args::embedded(std::env::args_os().skip(1)) {
         log::info!("app: COM started this copy for a console session");
         let ready = app::start(cx)?;
-        let held = elyterminal::defterm::listen(cx)?;
+        let (holding, held) = elyterminal::defterm::held();
+        elyterminal::defterm::listen(Some(holding), cx)?;
         wait_for_handoff(held, cx);
         // No window opens before the first handed session, which opens one.
         ready.send();
@@ -52,7 +53,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
     }
     let ready = app::start(cx)?;
     #[cfg(windows)]
-    if let Err(error) = elyterminal::defterm::listen(cx) {
+    if let Err(error) = elyterminal::defterm::listen(None, cx) {
         log::error!("{error:#}");
     }
     // A run given a folder, a program or a title neither opens the sessions left nor keeps its own.

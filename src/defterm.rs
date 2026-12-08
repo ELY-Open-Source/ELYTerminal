@@ -132,7 +132,7 @@ pub struct Held {
 }
 
 /// The listener's side of `Held`.
-struct Holding {
+pub struct Holding {
     count: Rc<Cell<usize>>,
     changed: UnboundedSender<()>,
 }
@@ -148,7 +148,8 @@ impl Holding {
     }
 }
 
-fn held() -> (Holding, Held) {
+/// A count of the handed sessions held, for a copy COM started, whose watch reads it.
+pub fn held() -> (Holding, Held) {
     let count = Rc::new(Cell::new(0));
     let (changed, told) = unbounded();
     (
@@ -181,19 +182,22 @@ pub async fn until_none_held(
     }
 }
 
-/// Takes each session OpenConsole hands over, for as long as the app runs.
-pub fn listen(cx: &mut App) -> anyhow::Result<Held> {
+/// Takes each session OpenConsole hands over, for as long as the app runs, counting them into `holding` where a watch reads it.
+pub fn listen(holding: Option<Holding>, cx: &mut App) -> anyhow::Result<()> {
     let (sender, handed) = unbounded();
     com::register(sender)?;
-    let (holding, held) = held();
     crate::app::after_start(handed, "defterm", cx, async move |handoff, cx| {
-        holding.add(1);
+        if let Some(holding) = &holding {
+            holding.add(1);
+        }
         if let Err(error) = crate::app::adopt(handoff, cx).await {
-            holding.add(-1);
+            if let Some(holding) = &holding {
+                holding.add(-1);
+            }
             log::error!("{error:#}");
         }
     });
-    Ok(held)
+    Ok(())
 }
 
 #[cfg(test)]
