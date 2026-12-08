@@ -218,6 +218,28 @@ mod tests {
         fs::remove_dir_all(folder).expect("cleanup");
     }
 
+    /// Who holds `path` when a save over it is refused, beside this test process's own id.
+    #[cfg(windows)]
+    fn held(path: &Path) -> String {
+        let me = std::process::id();
+        match crate::term::holders::holders(path) {
+            Ok(held) => format!(
+                "; this test is pid {me}; {} held by: [{}]",
+                path.display(),
+                held.iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Err(why) => format!("; this test is pid {me}; its holders unread: {why}"),
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn held(_: &Path) -> String {
+        String::new()
+    }
+
     #[test]
     fn overlapping_saves_leave_one_whole_file() {
         let folder = folder("overlap");
@@ -231,7 +253,9 @@ mod tests {
                             scrollback: writer * 1000 + round,
                             ..Settings::default()
                         };
-                        save(&path, &settings, "settings").expect("each save lands");
+                        save(&path, &settings, "settings").unwrap_or_else(|error| {
+                            panic!("each save lands: {error:#}{}", held(&path))
+                        });
                     }
                 })
             })
