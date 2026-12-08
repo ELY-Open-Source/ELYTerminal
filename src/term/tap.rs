@@ -1,7 +1,9 @@
 use std::{io, path::PathBuf, sync::Arc, time::Instant};
 
 use alacritty_terminal::{
-    event::{OnResize, WindowSize},
+    event::{Event as TermEvent, OnResize, WindowSize},
+    sync::FairMutex,
+    term::{Term, test::TermSize},
     tty::{ChildEvent, EventedPty, EventedReadWrite},
 };
 use futures::channel::mpsc::UnboundedSender;
@@ -11,7 +13,7 @@ use super::{
     clipboard, marks,
     notify::{self, Kitty},
     prompts::{self, Prompts},
-    pty::PtyEvent,
+    pty::{Listener, PtyEvent},
     status::{self, Holder},
     titles::{self, Titles},
 };
@@ -29,6 +31,8 @@ pub(crate) struct Tapped<P> {
     #[cfg(unix)]
     master: Option<(std::fs::File, bool)>,
     pub inner: P,
+    /// The grid each resize sizes with the pty; the tap's own tests run without one.
+    term: Option<Arc<FairMutex<Term<Listener>>>>,
     scanner: Osc,
     modes: Modes,
     prompts: Prompts,
@@ -54,6 +58,7 @@ impl<P> Tapped<P> {
     pub fn new(inner: P, events: UnboundedSender<PtyEvent>, pid: u32, wake: Arc<Wake>) -> Self {
         Self {
             inner,
+            term: None,
             scanner: Osc::default(),
             modes: Modes::default(),
             prompts: Prompts::default(),
@@ -77,6 +82,12 @@ impl<P> Tapped<P> {
     #[cfg(unix)]
     pub fn holding(mut self, master: std::fs::File, login: bool) -> Self {
         self.master = Some((master, login));
+        self
+    }
+
+    /// Sizes `term` with the pty at each resize.
+    pub fn sizing(mut self, term: Arc<FairMutex<Term<Listener>>>) -> Self {
+        self.term = Some(term);
         self
     }
 
@@ -313,8 +324,25 @@ impl<P: EventedPty> EventedPty for Tapped<P> {
 }
 
 impl<P: OnResize> OnResize for Tapped<P> {
+    /// Sizes the grid, then the pty, on the loop once what the program wrote for the old size is parsed.
     fn on_resize(&mut self, size: WindowSize) {
+        if let Some(term) = &self.term {
+            let mut term = term.lock();
+            let kept = prompts::keep(&mut term, size.num_cols.into());
+            term.resize(TermSize::new(size.num_cols.into(), size.num_lines.into()));
+            if let Some(kept) = kept {
+                prompts::restore(&mut term, kept);
+            }
+        }
         self.inner.on_resize(size);
+        // The view draws the new size though no output follows.
+        if self
+            .events
+            .unbounded_send(PtyEvent::Term(TermEvent::Wakeup))
+            .is_err()
+        {
+            log::debug!("pty {}: resized after its session closed", self.pid);
+        }
     }
 }
 

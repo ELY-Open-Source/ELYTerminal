@@ -129,7 +129,8 @@ impl TerminalView {
                 self.pty.write(reply(rgb).into_bytes());
             }
             Event::TextAreaSizeRequest(reply) => {
-                let size = fit(self.size.0, self.size.1, self.cell);
+                let (columns, lines) = self.applied();
+                let size = fit(columns, lines, self.cell);
                 self.pty.write(reply(size).into_bytes());
             }
             Event::PtyWrite(text) => self.pty.write(text.into_bytes()),

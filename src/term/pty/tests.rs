@@ -457,3 +457,58 @@ fn e_searches_a_relative_path_entry_from_the_session_s_folder() {
     assert_eq!(ended_well(&launch), Some(true));
     std::fs::remove_dir_all(&folder).expect("cleaned");
 }
+
+/// A prompt written for the old width and unread when the size changes is parsed at that width first, so the shell's redraw climbs to its first row.
+#[test]
+fn a_prompt_written_before_a_resize_is_parsed_at_its_width() {
+    crate::testlog::init();
+    // zsh's own redraw at SIGWINCH: up the one row it drew the prompt in at 20 columns.
+    let redraw = r"\r\r\033[A\033[J PROMPT-----\r\n> ";
+    let prompt = r"OUTPUT\r\n\033]133;A;redraw=1\007PROMPT--------------\r\n> ";
+    let script = format!(
+        "trap 'printf \"{redraw}\"' WINCH; printf '{prompt}'; while :; do sleep 1 & wait; done"
+    );
+    let launch = Launch {
+        program: Some(("/bin/sh".into(), vec!["-c".into(), script])),
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        reports: false,
+        quote: Quote::Posix,
+    };
+    let size = fit(20, 8, (8, 16));
+    let raw = start(&launch, HashMap::new(), size).expect("sh starts");
+    let pid = child_id(&raw).expect("its id");
+    let session = (Quote::Posix, false, (false, None));
+    let settings = config(&Settings::default());
+    let (mut pty, mut events, event_loop) =
+        built(raw, pid, session, size, (8, 16), settings).expect("a loop");
+    // The prompt waits unread in the pty when the size changes; the loop starts after.
+    let mut readable = libc::pollfd {
+        fd: std::os::fd::AsRawFd::as_raw_fd(&pty.master),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    assert_eq!(unsafe { libc::poll(&mut readable, 1, -1) }, 1, "the prompt");
+    pty.resize((12, 8), (8, 16));
+    event_loop.spawn();
+    let rows = |pty: &Pty| -> Vec<String> {
+        let term = pty.term.lock();
+        (0..term.screen_lines() as i32)
+            .map(|line| {
+                let row = &term.grid()[Line(line)];
+                let text: String = (0..term.columns()).map(|at| row[Column(at)].c).collect();
+                text.trim_end().to_string()
+            })
+            .collect()
+    };
+    let shown = futures::executor::block_on(async {
+        loop {
+            let shown = rows(&pty);
+            if shown.windows(2).any(|pair| pair == [" PROMPT-----", ">"]) {
+                break shown;
+            }
+            events.next().await.expect("the loop runs");
+        }
+    });
+    assert_eq!(shown[..3], ["OUTPUT", " PROMPT-----", ">"], "{shown:#?}");
+}

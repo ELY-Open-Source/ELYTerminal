@@ -119,14 +119,15 @@ impl TerminalView {
         let Pointer { origin, cell, .. } = self.pointer;
         let x = ((position.x - origin.x) / cell.width).max(0.);
         let y = ((position.y - origin.y) / cell.height).max(0.);
-        let (columns, lines) = self.size;
+        let term = self.pty.term.lock();
+        let (columns, lines) = (term.columns(), term.screen_lines());
         let (column, row) = ((x as usize).min(columns - 1), (y as usize).min(lines - 1));
         let side = if x as usize >= columns || x.fract() >= 0.5 {
             Side::Right
         } else {
             Side::Left
         };
-        let offset = self.pty.term.lock().grid().display_offset() as i32;
+        let offset = term.grid().display_offset() as i32;
         let point = Cell::new(Line(row as i32 - offset), Column(column));
         ((column, row), point, side)
     }
@@ -256,12 +257,13 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let (cell, ..) = self.cell_at(event.position);
+        let size = self.applied();
         let previous = self
             .pointer
             .hover
-            .and_then(|position| self.pointer.hovered(position, self.size));
+            .and_then(|position| self.pointer.hovered(position, size));
         self.pointer.hover = Some(event.position);
-        if previous != self.pointer.hovered(event.position, self.size) {
+        if previous != self.pointer.hovered(event.position, size) {
             cx.notify();
         }
         // The window hands a selection drag its moves, past the grid too.
@@ -314,7 +316,7 @@ impl TerminalView {
             dragged,
             ..
         } = self.pointer;
-        overflow(dragged.y - origin.y, cell.height, self.size.1)
+        overflow(dragged.y - origin.y, cell.height, self.applied().1)
     }
 
     /// One step of a drag held past the grid's edge: the history scrolls under it.

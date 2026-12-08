@@ -14,10 +14,17 @@ fn resize(run: &mut Run, columns: usize) {
     });
 }
 
-/// Resizes, then waits out a redraw that shows no mark.
-fn resize_bare(run: &mut Run, columns: usize) {
+/// Resizes, then waits for the grid at `columns` and a redraw that shows no mark, ending in `shown`.
+fn resize_bare(run: &mut Run, columns: usize, shown: &str) {
     run.pty.resize((columns, 30), (8, 16));
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    run.until(&format!("the redraw at {columns} columns"), |run| {
+        sized(run, columns) && text(run).trim_end().ends_with(shown)
+    });
+}
+
+/// Whether the grid has `columns`, which the loop applies with the pty's size.
+fn sized(run: &Run, columns: usize) -> bool {
+    run.pty.term.lock().columns() == columns
 }
 
 fn text(run: &Run) -> String {
@@ -189,7 +196,7 @@ fn zsh_without_its_line_editor_promises_no_redraw() {
     run.pty.write(b"echo hello".to_vec());
     run.until("the typed line", |run| run.shows("echo hello"));
     run.pty.resize((70, 30), (8, 16));
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    run.until("the grid at 70 columns", |run| sized(run, 70));
     let shown = text(&run);
     assert!(shown.contains("echo hello"), "{shown}");
     assert!(shown.contains("~/project main"), "{shown}");
@@ -232,7 +239,7 @@ fn zsh_promises_no_redraw_once_its_line_editor_goes() {
         text(run).replace('\n', "").contains(&typed)
     });
     run.pty.resize((40, 30), (8, 16));
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    run.until("the grid at 40 columns", |run| sized(run, 40));
     let shown = text(&run);
     assert!(shown.replace('\n', "").contains(&typed), "{shown}");
 }
@@ -301,8 +308,9 @@ fn zsh_marks_no_new_prompt_when_a_widget_runs_the_precmd_hooks() {
     ends_bare(&mut run, "true", 0);
     run.pty.write(b"abcdef\x07gh".to_vec());
     run.until("the typed line", |run| run.shows("abcdefgh"));
-    resize_bare(&mut run, 40);
-    resize_bare(&mut run, 100);
+    let typed = |columns: usize| format!("TOP {}\n> abcdefgh", "-".repeat(columns - 10));
+    resize_bare(&mut run, 40, &typed(40));
+    resize_bare(&mut run, 100, &typed(100));
     let shown = text(&run);
     assert_eq!(shown.matches("TOP").count(), 2, "{shown}");
 }

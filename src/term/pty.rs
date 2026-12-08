@@ -234,15 +234,29 @@ pub fn adopt(
 }
 
 /// Runs the grid and its event loop on `raw`.
-#[cfg_attr(windows, allow(unused_variables))]
 fn run(
+    raw: Raw,
+    pid: u32,
+    session: (Quote, bool, (bool, Option<&str>)),
+    size: WindowSize,
+    cell: (u16, u16),
+    config: Config,
+) -> anyhow::Result<(Pty, Events)> {
+    let (pty, events, event_loop) = built(raw, pid, session, size, cell, config)?;
+    event_loop.spawn();
+    Ok((pty, events))
+}
+
+/// The grid and its event loop on `raw`, the loop not yet started.
+#[cfg_attr(windows, allow(unused_variables))]
+fn built(
     raw: Raw,
     pid: u32,
     (quote, login, shell): (Quote, bool, (bool, Option<&str>)),
     size: WindowSize,
     cell: (u16, u16),
     config: Config,
-) -> anyhow::Result<(Pty, Events)> {
+) -> anyhow::Result<(Pty, Events, EventLoop<Tapped<Raw>, Listener>)> {
     #[cfg(unix)]
     let master = raw
         .master()
@@ -261,7 +275,9 @@ fn run(
     let wake = Arc::new(
         Wake::new().map_err(|error| anyhow::anyhow!("pty {pid}: no wake for resets: {error}"))?,
     );
-    let tapped = Tapped::new(raw, sender, pid, wake.clone()).started(shell);
+    let tapped = Tapped::new(raw, sender, pid, wake.clone())
+        .started(shell)
+        .sizing(term.clone());
     #[cfg(unix)]
     let tapped = tapped.holding(
         master.try_clone().map_err(|error| {
@@ -271,7 +287,6 @@ fn run(
     );
     let event_loop = EventLoop::new(term.clone(), listener, tapped, true, false)?;
     let notifier = Notifier(event_loop.channel());
-    event_loop.spawn();
     Ok((
         Pty {
             term,
@@ -288,6 +303,7 @@ fn run(
             launcher: None,
         },
         events,
+        event_loop,
     ))
 }
 
@@ -391,17 +407,9 @@ impl Pty {
         self.notifier.notify(bytes);
     }
 
-    /// Fits the grid and tells the program its new size; both get the same counts.
+    /// Asks the loop to fit the grid and tell the program, both the same counts, once what it wrote before is parsed.
     pub fn resize(&mut self, (columns, lines): (usize, usize), cell: (u16, u16)) {
-        let size = fit(columns, lines, cell);
-        let mut term = self.term.lock();
-        let kept = super::prompts::keep(&mut term, size.num_cols.into());
-        term.resize(TermSize::new(size.num_cols.into(), size.num_lines.into()));
-        if let Some(kept) = kept {
-            super::prompts::restore(&mut term, kept);
-        }
-        drop(term);
-        self.notifier.on_resize(size);
+        self.notifier.on_resize(fit(columns, lines, cell));
     }
 }
 

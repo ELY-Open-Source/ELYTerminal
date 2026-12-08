@@ -289,6 +289,12 @@ impl TerminalView {
         true
     }
 
+    /// The grid's size, which the pty has; `size` is what the view last asked for.
+    pub(super) fn applied(&self) -> (usize, usize) {
+        let term = self.pty.term.lock();
+        (term.columns(), term.screen_lines())
+    }
+
     /// Tells a program that asked, by mode 1004, when the terminal gains or loses focus.
     fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.active = window.is_window_active();
@@ -330,7 +336,10 @@ impl Render for TerminalView {
         let link = self
             .pointer
             .hover
-            .and_then(|_| self.pointer.hovered(window.mouse_position(), self.size))
+            .and_then(|_| {
+                let size = (term.columns(), term.screen_lines());
+                self.pointer.hovered(window.mouse_position(), size)
+            })
             .and_then(|(column, row)| {
                 super::links::hit_at(
                     &term,
