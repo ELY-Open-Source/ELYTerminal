@@ -33,7 +33,6 @@ fn a_caller_with_the_token_is_answered_and_one_without_is_refused() {
         let request = Request {
             token: token.into(),
             words: words.iter().map(|word| word.to_string()).collect(),
-            asked: Some(millis().expect("the clock")),
         };
         write_line(&stream, &request).expect("asked");
         read_line(&stream, PATIENCE).expect("answered")
@@ -57,7 +56,6 @@ fn a_caller_with_the_token_is_answered_and_one_without_is_refused() {
     let request = Request {
         token: "secret".into(),
         words: vec!["send".into(), "7".into(), "rm".into()],
-        asked: Some(millis().expect("the clock")),
     };
     write_line(&late, &request).expect("asked");
     let heard: Reply = read_line(&late, PATIENCE).expect("answered");
@@ -271,30 +269,35 @@ fn an_unreadable_folder_names_its_cause() {
     );
 }
 
+/// A request for the app, its last moment `within` from now.
+fn asking(verb: &str, within: Duration) -> (Ask, mpsc::Receiver<Reply>) {
+    let (answer, answered) = mpsc::channel();
+    let ask = Ask {
+        words: words(&[verb]),
+        answer,
+        taken: Arc::default(),
+        until: Instant::now() + within,
+    };
+    (ask, answered)
+}
+
 /// Each way a door's wait for a `new` ends, entered by setting the flag and the answer in order.
 #[test]
 fn a_new_whose_caller_left_opens_nothing() {
-    let ask = |verb: &str| {
-        let (answer, answered) = mpsc::channel();
-        let ask = Ask {
-            words: words(&[verb]),
-            answer,
-            taken: Arc::default(),
-        };
-        (ask, answered)
-    };
     let (soon, begun) = (Duration::from_millis(10), Duration::from_millis(200));
+    let ask = |verb: &str| asking(verb, Duration::from_secs(60));
+    let wait = || Instant::now() + soon;
     // Not taken when the wait ends: the caller is told, and the app opens nothing.
     let (late, answered) = ask("new");
     assert_eq!(
-        awaited(&answered, &late.taken, soon, begun),
+        awaited(&answered, &late.taken, wait(), begun),
         Reply::Error("the app did not answer in time".into())
     );
     assert!(!runs(&late), "a new nobody waits for opens nothing");
     // Another word still runs late, as it did.
     let (send, answered) = ask("send");
     assert_eq!(
-        awaited(&answered, &send.taken, soon, begun),
+        awaited(&answered, &send.taken, wait(), begun),
         Reply::Error("the app did not answer in time".into())
     );
     assert!(runs(&send), "the other words run late as they did");
@@ -306,14 +309,14 @@ fn a_new_whose_caller_left_opens_nothing() {
         .send(Reply::Ok("7\n".into()))
         .expect("the caller waits");
     assert_eq!(
-        awaited(&answered, &opened.taken, soon, begun),
+        awaited(&answered, &opened.taken, wait(), begun),
         Reply::Ok("7\n".into())
     );
     // Taken and silent: one more bounded wait, then the truth.
     let (silent, answered) = ask("new");
     assert!(runs(&silent));
     let began = Instant::now();
-    let told = awaited(&answered, &silent.taken, soon, begun);
+    let told = awaited(&answered, &silent.taken, began + soon, begun);
     assert!(began.elapsed() >= soon + begun, "{:?}", began.elapsed());
     assert_eq!(
         told,
@@ -321,86 +324,114 @@ fn a_new_whose_caller_left_opens_nothing() {
     );
 }
 
-/// The door's waits end at the moment the caller asked plus its own, however long the request queued.
+/// The app reads the request's last moment itself, so a door slow to give up opens nothing either.
 #[test]
-fn a_request_s_time_is_counted_from_when_it_was_asked() {
-    let within = Duration::from_secs(10);
-    let late = Reply::Error("the app did not answer in time".into());
-    assert_eq!(left(Some(1_000), 11_000, within), Err(late.clone()));
-    assert_eq!(left(Some(1_000), 12_000, within), Err(late));
-    assert_eq!(
-        left(Some(1_000), 10_999, within),
-        Ok(Duration::from_millis(1))
-    );
-    assert_eq!(left(Some(1_000), 1_000, within), Ok(within));
-    assert_eq!(
-        left(Some(1_001), 1_000, within),
-        Err(Reply::Error(
-            "the request was asked at a time still to come".into()
-        ))
-    );
-    assert_eq!(
-        left(None, 1_000, within),
-        Err(Reply::Error(
-            "the request names no time it was asked".into()
-        ))
-    );
+fn a_new_past_its_moment_opens_nothing() {
+    let (past, _answered) = asking("new", Duration::ZERO);
+    assert!(!runs(&past), "a new past its moment opens nothing");
+    assert!(!past.taken.load(Ordering::SeqCst), "nor is it marked begun");
+    let (send, _answered) = asking("send", Duration::ZERO);
+    assert!(runs(&send), "the other words run late as they did");
 }
 
-/// The door's answers reach the caller on the connection; a request past its time reaches no app.
-#[test]
-fn a_caller_hears_that_the_app_did_not_answer() {
+/// Serves one caller of `verb` through `serve_one` with `waits`, the caller's answer read on its side.
+fn served(verb: &str, asks: &UnboundedSender<Ask>, waits: (Duration, Duration)) -> Reply {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
     let port = listener.local_addr().expect("its address").port();
-    let (asks, mut asked) = unbounded::<Ask>();
+    let caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
+    let request = Request {
+        token: "secret".into(),
+        words: words(&[verb]),
+    };
+    write_line(&caller, &request).expect("asked");
+    let (door, _) = listener.accept().expect("a caller");
     let open = AtomicBool::new(true);
-    let within = Duration::from_secs(60);
-    let call = |line: String| -> Reply {
-        let mut caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
-        caller.write_all(line.as_bytes()).expect("asked");
-        let (door, _) = listener.accept().expect("a caller");
-        let waits = (within, Duration::from_millis(10));
-        serve_one(&door, "secret", &open, &asks, waits).expect("served");
-        read_line(&caller, PATIENCE).expect("an answer on the connection")
-    };
-    let stamped = |asked: u64| {
-        let request = Request {
-            token: "secret".into(),
-            words: words(&["new"]),
-            asked: Some(asked),
-        };
-        serde_json::to_string(&request).expect("a line") + "\n"
-    };
-    let now = millis().expect("the clock");
-    let late = Reply::Error("the app did not answer in time".into());
-    // Asked over a minute ago: answered at once, and the app never sees it.
-    assert_eq!(call(stamped(now - 61_000)), late);
-    assert!(asked.try_recv().is_err(), "a late request runs nothing");
-    let ahead = "the request was asked at a time still to come";
-    assert_eq!(call(stamped(now + 60_000)), Reply::Error(ahead.into()));
-    assert!(
-        asked.try_recv().is_err(),
-        "a request from ahead runs nothing"
+    serve_one(&door, "secret", &open, asks, waits).expect("served");
+    read_line(&caller, PATIENCE).expect("an answer on the connection")
+}
+
+/// The app never takes it: the door's wait runs out, and the caller hears so.
+#[test]
+fn a_caller_hears_that_the_app_did_not_answer() {
+    let (asks, mut asked) = unbounded::<Ask>();
+    assert_eq!(
+        served("new", &asks, (Duration::from_millis(100), Duration::ZERO)),
+        Reply::Error("the app did not answer in time".into())
     );
-    // An older `ctl` names no time.
-    let unstamped = r#"{"token":"secret","words":["new"]}"#.to_owned() + "\n";
-    let unnamed = "the request names no time it was asked";
-    assert_eq!(call(unstamped), Reply::Error(unnamed.into()));
-    assert!(
-        asked.try_recv().is_err(),
-        "an unstamped request runs nothing"
-    );
-    // Asked now: it reaches the app, which takes it, says so, and lets it go unanswered.
+    let untaken = asked.try_recv().expect("an ask");
+    assert!(!runs(&untaken), "a new nobody waits for opens nothing");
+}
+
+/// The app began the new and holds its answer: the second bound runs out, and the caller hears so.
+#[test]
+fn a_caller_hears_that_a_session_may_have_opened() {
+    let (asks, mut asked) = unbounded::<Ask>();
     let (took, taken) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
     let app = thread::spawn(move || {
         let ask = futures::executor::block_on(asked.next()).expect("an ask");
         took.send(runs(&ask)).expect("the test waits");
+        // The answer's end stays open until the caller has heard.
+        released.recv().expect("released");
+        drop(ask);
     });
-    let told = call(stamped(millis().expect("the clock")));
+    // The app has two seconds to take it; the test fails, not passes, should it not.
+    let waits = (Duration::from_secs(2), Duration::from_millis(100));
+    let caller = thread::spawn(move || served("new", &asks, waits));
     assert!(taken.recv().expect("the app's word"), "the app took it");
+    let heard = caller.join().expect("the caller ends");
+    release.send(()).expect("the app waits");
+    app.join().expect("the app ends");
     assert_eq!(
-        told,
+        heard,
         Reply::Error("a session may have opened; the app did not answer in time".into())
     );
+}
+
+/// A second caller is taken up while the first still waits for the app.
+#[test]
+fn a_caller_is_served_while_another_waits() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+    let port = listener.local_addr().expect("its address").port();
+    let open = Arc::new(AtomicBool::new(true));
+    let (asks, mut asked) = unbounded::<Ask>();
+    let serving = open.clone();
+    let door = thread::spawn(move || serve(listener, "secret", &serving, &asks));
+    let (first_in, first_came) = mpsc::channel();
+    // The app answers the second before the first, which it holds meanwhile.
+    let app = thread::spawn(move || {
+        futures::executor::block_on(async {
+            let first = asked.next().await.expect("the first ask");
+            first_in.send(()).expect("the test waits");
+            let second = asked.next().await.expect("the second ask");
+            second
+                .answer
+                .send(Reply::Ok("second".into()))
+                .expect("the second caller waits");
+            first
+                .answer
+                .send(Reply::Ok("first".into()))
+                .expect("the first caller waits");
+        })
+    });
+    let ask = |verb: &str| {
+        let caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
+        let request = Request {
+            token: "secret".into(),
+            words: words(&[verb]),
+        };
+        write_line(&caller, &request).expect("asked");
+        caller
+    };
+    let first = ask("first");
+    first_came.recv().expect("the first reached the app");
+    let second = ask("second");
+    let heard: Reply = read_line(&second, PATIENCE).expect("the second's answer");
+    assert_eq!(heard, Reply::Ok("second".into()));
+    let heard: Reply = read_line(&first, PATIENCE).expect("the first's answer");
+    assert_eq!(heard, Reply::Ok("first".into()));
     app.join().expect("the app ends");
+    open.store(false, Ordering::SeqCst);
+    TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the wake");
+    door.join().expect("the door ends");
 }
