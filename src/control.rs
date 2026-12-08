@@ -219,7 +219,8 @@ fn serve(listener: TcpListener, token: &str, open: &AtomicBool, asks: &Unbounded
         }
         let served = stream
             .context("a caller did not connect")
-            .and_then(|stream| serve_one(&stream, token, open, asks));
+            // The caller reads for ANSWERING and PATIENCE, so half of PATIENCE leaves time to write.
+            .and_then(|stream| serve_one(&stream, token, open, asks, (ANSWERING, PATIENCE / 2)));
         if let Err(error) = served {
             log::warn!("control: a request failed: {error:#}");
         }
@@ -231,6 +232,7 @@ fn serve_one(
     token: &str,
     open: &AtomicBool,
     asks: &UnboundedSender<Ask>,
+    (within, begun): (Duration, Duration),
 ) -> anyhow::Result<()> {
     stream.set_write_timeout(Some(PATIENCE))?;
     let request: Request = read_line(stream, PATIENCE)?;
@@ -247,9 +249,13 @@ fn serve_one(
             answer,
             taken: taken.clone(),
         };
-        asks.unbounded_send(ask).context("the app is quitting")?;
-        // The caller reads for ANSWERING and PATIENCE, so half of PATIENCE leaves time to write.
-        awaited(&answered, &taken, ANSWERING, PATIENCE / 2)?
+        match asks.unbounded_send(ask) {
+            Ok(()) => awaited(&answered, &taken, within, begun),
+            Err(_) => {
+                log::warn!("control: the app is quitting and runs nothing");
+                Reply::Error("the app is quitting".into())
+            }
+        }
     } else {
         log::warn!("control: a caller without the token was refused");
         Reply::Error("the token is not this door's".into())
@@ -257,19 +263,25 @@ fn serve_one(
     write_line(stream, &reply)
 }
 
-/// The app's answer within `within`, or within `begun` more for a `new` the app already began.
+/// The app's answer within `within`, or within `begun` more for a `new` the app already began; else what the caller is told.
 fn awaited(
     answered: &mpsc::Receiver<Reply>,
     taken: &AtomicBool,
     within: Duration,
     begun: Duration,
-) -> anyhow::Result<Reply> {
-    match answered.recv_timeout(within) {
-        Err(mpsc::RecvTimeoutError::Timeout) if taken.swap(true, Ordering::SeqCst) => answered
-            .recv_timeout(begun)
-            .context("a session may have opened; the app did not answer in time"),
-        answer => answer.context("the app did not answer in time"),
-    }
+) -> Reply {
+    let told = match answered.recv_timeout(within) {
+        Ok(reply) => return reply,
+        Err(mpsc::RecvTimeoutError::Timeout) if taken.swap(true, Ordering::SeqCst) => {
+            match answered.recv_timeout(begun) {
+                Ok(reply) => return reply,
+                Err(_) => "a session may have opened; the app did not answer in time",
+            }
+        }
+        Err(_) => "the app did not answer in time",
+    };
+    log::warn!("control: {told}");
+    Reply::Error(told.into())
 }
 
 /// Whether the app runs `ask`: a `new` only while its caller still waits.

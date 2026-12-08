@@ -284,16 +284,17 @@ fn a_new_whose_caller_left_opens_nothing() {
     let (soon, begun) = (Duration::from_millis(10), Duration::from_millis(200));
     // Not taken when the wait ends: the caller is told, and the app opens nothing.
     let (late, answered) = ask("new");
-    let error = awaited(&answered, &late.taken, soon, begun).expect_err("no answer");
-    let error = format!("{error:#}");
-    assert!(
-        error.starts_with("the app did not answer in time"),
-        "{error}"
+    assert_eq!(
+        awaited(&answered, &late.taken, soon, begun),
+        Reply::Error("the app did not answer in time".into())
     );
     assert!(!runs(&late), "a new nobody waits for opens nothing");
     // Another word still runs late, as it did.
     let (send, answered) = ask("send");
-    awaited(&answered, &send.taken, soon, begun).expect_err("no answer");
+    assert_eq!(
+        awaited(&answered, &send.taken, soon, begun),
+        Reply::Error("the app did not answer in time".into())
+    );
     assert!(runs(&send), "the other words run late as they did");
     // Taken and answered: the number reaches the caller.
     let (opened, answered) = ask("new");
@@ -303,16 +304,56 @@ fn a_new_whose_caller_left_opens_nothing() {
         .send(Reply::Ok("7\n".into()))
         .expect("the caller waits");
     assert_eq!(
-        awaited(&answered, &opened.taken, soon, begun).expect("answered"),
+        awaited(&answered, &opened.taken, soon, begun),
         Reply::Ok("7\n".into())
     );
     // Taken and silent: one more bounded wait, then the truth.
     let (silent, answered) = ask("new");
     assert!(runs(&silent));
     let began = Instant::now();
-    let error = awaited(&answered, &silent.taken, soon, begun).expect_err("silent");
+    let told = awaited(&answered, &silent.taken, soon, begun);
     assert!(began.elapsed() >= soon + begun, "{:?}", began.elapsed());
-    let error = format!("{error:#}");
-    let told = "a session may have opened; the app did not answer in time";
-    assert!(error.starts_with(told), "{error}");
+    assert_eq!(
+        told,
+        Reply::Error("a session may have opened; the app did not answer in time".into())
+    );
+}
+
+/// The door's timeouts reach the caller as its answer, written on the connection.
+#[test]
+fn a_caller_hears_that_the_app_did_not_answer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+    let port = listener.local_addr().expect("its address").port();
+    let (asks, mut asked) = unbounded::<Ask>();
+    let open = AtomicBool::new(true);
+    let call = |verb: &str, waits: (Duration, Duration)| -> Reply {
+        let caller = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
+        let request = Request {
+            token: "secret".into(),
+            words: words(&[verb]),
+        };
+        write_line(&caller, &request).expect("asked");
+        let (door, _) = listener.accept().expect("a caller");
+        serve_one(&door, "secret", &open, &asks, waits).expect("served");
+        read_line(&caller, PATIENCE).expect("an answer on the connection")
+    };
+    let soon = Duration::from_millis(10);
+    // The app never takes it: the plain timeout.
+    assert_eq!(
+        call("new", (soon, soon)),
+        Reply::Error("the app did not answer in time".into())
+    );
+    let untaken = asked.try_recv().expect("an ask");
+    assert!(!runs(&untaken), "a new nobody waits for opens nothing");
+    // The app begins the new and stays silent.
+    let app = thread::spawn(move || {
+        let ask = futures::executor::block_on(asked.next()).expect("an ask");
+        assert!(runs(&ask), "the app takes it while its caller waits");
+        ask
+    });
+    assert_eq!(
+        call("new", (Duration::from_secs(1), soon)),
+        Reply::Error("a session may have opened; the app did not answer in time".into())
+    );
+    drop(app.join().expect("the app ends"));
 }
