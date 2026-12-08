@@ -309,15 +309,9 @@ fn read_line<T: serde::de::DeserializeOwned>(
 ) -> anyhow::Result<T> {
     let deadline = Instant::now() + within;
     let (mut line, mut chunk) = (Vec::new(), [0; 4096]);
-    let end = loop {
-        let end = line.iter().position(|byte| *byte == b'\n');
-        // The bound counts the line with its newline.
-        ensure!(
-            end.unwrap_or(line.len()) < LONGEST,
-            "the line is over {LONGEST} bytes"
-        );
-        if let Some(end) = end {
-            break end;
+    loop {
+        if let Some(value) = taken(&line)? {
+            return Ok(value);
         }
         let left = deadline
             .checked_duration_since(Instant::now())
@@ -327,8 +321,21 @@ fn read_line<T: serde::de::DeserializeOwned>(
         let read = stream.read(&mut chunk).context("the line did not arrive")?;
         ensure!(read > 0, "the line is cut");
         line.extend_from_slice(&chunk[..read]);
-    };
-    serde_json::from_slice(&line[..end]).context("the line is not what the door speaks")
+    }
+}
+
+/// What `line` holds once its newline came, none before; an error once it runs past LONGEST.
+fn taken<T: serde::de::DeserializeOwned>(line: &[u8]) -> anyhow::Result<Option<T>> {
+    let end = line.iter().position(|byte| *byte == b'\n');
+    // The bound counts the line with its newline.
+    ensure!(
+        end.unwrap_or(line.len()) < LONGEST,
+        "the line is over {LONGEST} bytes"
+    );
+    end.map(|end| {
+        serde_json::from_slice(&line[..end]).context("the line is not what the door speaks")
+    })
+    .transpose()
 }
 
 fn write_line(mut stream: &TcpStream, value: &impl Serialize) -> anyhow::Result<()> {
