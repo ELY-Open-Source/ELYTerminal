@@ -246,6 +246,25 @@ fn the_one_leaf_under_the_session_s_shell_is_the_nested_one() {
     assert_eq!(leaves(&[process(10, 1, "pwsh.exe")], 10, &order), [10]);
 }
 
+/// Waits until a process stands under `outer` as its one leaf, or fails naming what it saw.
+#[cfg(windows)]
+fn under(outer: u32) {
+    use crate::term::procs;
+    let start = std::time::Instant::now();
+    loop {
+        let processes = procs::processes().expect("the processes read");
+        let found = leaves(&processes, outer, &procs::started);
+        if matches!(found[..], [leaf] if leaf != outer) {
+            return;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(60),
+            "no process started under pwsh {outer} in 60 s; its leaves {found:?}"
+        );
+        std::thread::yield_now();
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn a_nested_interactive_powershell_is_the_one_leaf() {
@@ -257,7 +276,7 @@ fn a_nested_interactive_powershell_is_the_one_leaf() {
             .stdout(Stdio::null())
             .spawn()
             .expect("pwsh starts");
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        under(outer.id());
         let read = nested(outer.id());
         let _ = Command::new("taskkill")
             .args(["/T", "/F", "/PID", &outer.id().to_string()])
