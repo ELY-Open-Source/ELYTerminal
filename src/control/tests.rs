@@ -166,6 +166,22 @@ fn a_line_holds_the_longest_and_no_byte_more() {
     assert!(format!("{over:#}").contains("over"), "{over:#}");
 }
 
+#[test]
+fn a_socket_s_longest_line_is_gathered_whole_across_its_reads() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a port");
+    let port = listener.local_addr().expect("its address").port();
+    let writer = thread::spawn(move || {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the door");
+        let line = format!("\"{}\"\n", "x".repeat(LONGEST - 3));
+        stream.write_all(line.as_bytes()).expect("the line leaves");
+    });
+    let (stream, _) = listener.accept().expect("a caller");
+    // 120 s only calls a stuck read hung, 12 times the slowest healthy read seen under load; no part of what this asserts.
+    let read = read_line::<String>(&stream, Duration::from_secs(120));
+    assert_eq!(read.expect("the whole line").len(), LONGEST - 3);
+    writer.join().expect("the writer ends");
+}
+
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
 }
