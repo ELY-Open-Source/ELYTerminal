@@ -2019,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "elyterminal"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
