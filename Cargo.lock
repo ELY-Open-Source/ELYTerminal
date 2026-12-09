@@ -2688,7 +2688,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.16"
-source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=744f50fa519f9b2031b21dec0e839a579228fb9c#744f50fa519f9b2031b21dec0e839a579228fb9c"
+source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56#0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2793,7 +2793,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-d3d11"
 version = "0.3.16"
-source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=744f50fa519f9b2031b21dec0e839a579228fb9c#744f50fa519f9b2031b21dec0e839a579228fb9c"
+source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56#0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56"
 dependencies = [
  "anyhow",
  "etagere",
@@ -2860,7 +2860,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-linux"
 version = "0.3.16"
-source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=744f50fa519f9b2031b21dec0e839a579228fb9c#744f50fa519f9b2031b21dec0e839a579228fb9c"
+source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56#0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2903,7 +2903,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-macos"
 version = "0.3.16"
-source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=744f50fa519f9b2031b21dec0e839a579228fb9c#744f50fa519f9b2031b21dec0e839a579228fb9c"
+source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56#0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3088,7 +3088,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.16"
-source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=744f50fa519f9b2031b21dec0e839a579228fb9c#744f50fa519f9b2031b21dec0e839a579228fb9c"
+source = "git+https://github.com/ELY-Open-Source/ely-gpui-pre.git?rev=0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56#0a82813795f95dc1c66ac444c1dd4ee5f2b2eb56"
 dependencies = [
  "accesskit",
  "accesskit_windows",
