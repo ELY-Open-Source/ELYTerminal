@@ -114,7 +114,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.appearance.cells", "Initial size in cells"),
     (
         "et.appearance.cells_hint",
-        "Applies at the next start, instead of the size the window was left at",
+        "Applies at once and at each start, instead of the last window size",
     ),
     ("et.appearance.columns", "Columns"),
     ("et.appearance.rows", "Rows"),

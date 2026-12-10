@@ -40,6 +40,7 @@ unicode-segmentation = "1.13"
 embed-resource = "3"
 
 [dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.16", default-features = false, features = ["test-support"] }
 resvg = { version = "0.49", default-features = false }
 
 [target.'cfg(unix)'.dependencies]

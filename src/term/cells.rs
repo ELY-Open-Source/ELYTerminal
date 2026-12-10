@@ -1,6 +1,9 @@
 //! The main window sized to a count of cells once the shown pane lays out.
 
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use gpui::{App, Context, Pixels, Size, Window, px, size};
 
@@ -13,8 +16,12 @@ const SETTLE: Duration = Duration::from_secs(2);
 /// How many times a window put back to its size before the ask is asked again.
 const AGAIN: u8 = 3;
 
+/// The count of arms, so each timer ends only its own.
+static ARMS: AtomicU64 = AtomicU64::new(0);
+
 /// The cells a terminal's window is sized to, while it settles.
 pub(super) struct Opening {
+    arm: u64,
     cells: (u16, u16),
     fits: (u16, u16),
     /// The viewport last asked.
@@ -30,29 +37,23 @@ pub(super) struct Opening {
 }
 
 impl Opening {
-    /// Arms `view`, which gives up once `SETTLE` passes.
+    /// Arms `view`, which gives up once `SETTLE` passes unless armed again.
     pub(super) fn arm(cells: (u16, u16), cx: &mut Context<TerminalView>) -> Self {
+        let arm = ARMS.fetch_add(1, Ordering::Relaxed) + 1;
         cx.spawn(async move |view, cx| {
             cx.background_executor().timer(SETTLE).await;
-            view.update(cx, |view, _| {
-                if let Some(opening) = view.opening.take()
-                    && opening.fits != opening.cells
-                {
-                    let (fits, (columns, rows)) = (opening.fits, opening.cells);
-                    log::warn!(
-                        "app: the shown pane holds {} by {} cells, not {columns} by {rows}; the system kept its size",
-                        fits.0,
-                        fits.1
-                    );
-                }
-            })
+            view.update(cx, |view, _| settle(&mut view.opening, arm))
         })
         .detach();
-        Self::new(cells)
+        Self {
+            arm,
+            ..Self::new(cells)
+        }
     }
 
     fn new(cells: (u16, u16)) -> Self {
         Self {
+            arm: 0,
             cells,
             fits: (0, 0),
             asked: None,
@@ -62,6 +63,23 @@ impl Opening {
             short: false,
             again: 0,
         }
+    }
+}
+
+/// Ends `opening` if it is still the arm `arm`, warning when it settled short.
+fn settle(opening: &mut Option<Opening>, arm: u64) {
+    if opening.as_ref().is_none_or(|opening| opening.arm != arm) {
+        return;
+    }
+    if let Some(opening) = opening.take()
+        && opening.fits != opening.cells
+    {
+        let (fits, (columns, rows)) = (opening.fits, opening.cells);
+        log::warn!(
+            "app: the shown pane holds {} by {} cells, not {columns} by {rows}; the system kept its size",
+            fits.0,
+            fits.1
+        );
     }
 }
 
@@ -252,6 +270,18 @@ fn sized(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_timer_ends_only_its_own_arm() {
+        let mut opening = Some(Opening {
+            arm: 2,
+            ..Opening::new((120, 30))
+        });
+        settle(&mut opening, 1);
+        assert!(opening.is_some());
+        settle(&mut opening, 2);
+        assert!(opening.is_none());
+    }
 
     #[test]
     fn the_grid_after_the_resize_holds_the_cells_asked() {

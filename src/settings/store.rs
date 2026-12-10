@@ -41,6 +41,12 @@ impl SettingsStore {
         Ok(())
     }
 
+    /// A store of `settings` saving to `path`, for tests that change it.
+    #[cfg(test)]
+    pub(crate) fn new(settings: Settings, path: PathBuf) -> Self {
+        Self { settings, path }
+    }
+
     pub fn get(cx: &App) -> &Settings {
         &cx.global::<Self>().settings
     }
