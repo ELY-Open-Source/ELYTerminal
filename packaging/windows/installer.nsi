@@ -58,11 +58,16 @@ LangString Unremoved ${LANG_SIMPCHINESE} "卸载已停止，可再次运行：�
   !insertmacro ElyDone Unremoved "$INSTDIR\${FILE}"
 !macroend
 
-; Stops while a running copy holds the program's file.
-!macro ElyFree UN
+; Stops while this process cannot write the folder, or a running copy holds the program's file.
+!macro ElyFree UN WHY
 Function ${UN}ElyFree
   IfFileExists "$INSTDIR\elyterminal.exe" 0 free
+  ; A folder this process cannot write is not a copy running: a new file of its own tells the two apart.
   ClearErrors
+  GetTempFileName $9 "$INSTDIR"
+  !insertmacro ElyDone ${WHY} "$INSTDIR"
+  Delete "$9"
+  !insertmacro ElyDone ${WHY} "$9"
   FileOpen $0 "$INSTDIR\elyterminal.exe" a
   IfErrors 0 +3
     MessageBox MB_ICONSTOP "$(Busy)" /SD IDOK
@@ -71,8 +76,8 @@ Function ${UN}ElyFree
 free:
 FunctionEnd
 !macroend
-!insertmacro ElyFree ""
-!insertmacro ElyFree "un."
+!insertmacro ElyFree "" Unwritten
+!insertmacro ElyFree "un." Unremoved
 
 ; Removes an Explorer entry whose command is this copy's.
 !macro ElyMenu KEY
