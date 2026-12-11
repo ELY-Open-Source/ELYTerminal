@@ -20,7 +20,16 @@ fn lined(
         old,
         new,
         text: text.to_string().into(),
+        no_newline: false,
         words,
+    }
+}
+
+/// `line` as git marks it with no line end after it.
+fn ended(line: DiffLine) -> DiffLine {
+    DiffLine {
+        no_newline: true,
+        ..line
     }
 }
 
@@ -68,7 +77,7 @@ fn diffs_read_as_ely_stretches() {
             line(Same, (Some(1), Some(1)), "one"),
             line(Same, (Some(2), Some(2)), "the new line"),
             line(Same, (Some(3), Some(3)), "three"),
-            line(Added, (None, Some(4)), "four"),
+            ended(line(Added, (None, Some(4)), "four")),
         ],
     );
     assert_eq!(unstaged, Some(vec![expected]));
@@ -206,7 +215,7 @@ fn hunks_number_lines_skip_markers_and_stop_at_the_next_file() {
         vec![
             line(Removed, (Some(3), None), "x"),
             line(Added, (None, Some(3)), "y"),
-            line(Added, (None, Some(4)), "z"),
+            ended(line(Added, (None, Some(4)), "z")),
         ],
     );
     let second = hunk("@@ -0,0 +1 @@", vec![line(Added, (None, Some(1)), "b")]);
@@ -228,5 +237,9 @@ fn hunks_number_lines_skip_markers_and_stop_at_the_next_file() {
     assert!(
         hunks("@@ -1 +1 @@\n?x\n").is_err(),
         "a line git never writes"
+    );
+    assert!(
+        hunks("@@ -1 +1 @@\n\\ No newline at end of file\n").is_err(),
+        "a marker after no line"
     );
 }
