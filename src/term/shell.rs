@@ -87,6 +87,25 @@ impl From<PathBuf> for Start {
     }
 }
 
+/// The Shell a session runs: `shell`, or the default shell's empty one, with why, where it names no program.
+pub fn shell_or_default(shell: &str) -> (&str, Option<anyhow::Error>) {
+    if shell.is_empty() {
+        return (shell, None);
+    }
+    match crate::settings::gone(shell) {
+        Some(gone) => ("", Some(gone)),
+        None => (shell, None),
+    }
+}
+
+/// Start in's `folder`, or home, with why, where it is gone.
+pub fn folder_or_home(folder: &str) -> (Start, Option<anyhow::Error>) {
+    match crate::settings::start_folder(folder) {
+        Ok(folder) => (Start::In(folder), None),
+        Err(error) => (Start::Home, Some(error)),
+    }
+}
+
 /// A program's name, as the integration knows shells.
 fn name(path: &Path) -> String {
     path.file_stem()
@@ -188,8 +207,9 @@ pub fn launch(
     let path = if shell.is_empty() {
         default_shell()?
     } else {
-        // The settings checked this path; the session runs no other.
-        crate::settings::program_path(shell).context("shell integration")?
+        let path = crate::settings::program_path(shell).context("shell integration")?;
+        crate::settings::console(&path).context("shell integration")?;
+        path
     };
     let name = name(Path::new(&path));
     #[cfg(windows)]

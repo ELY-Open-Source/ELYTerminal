@@ -66,20 +66,38 @@ fn selected(paths: Option<Vec<PathBuf>>) -> anyhow::Result<Option<PathBuf>> {
 }
 
 pub(super) fn failed(error: anyhow::Error, window: &mut Window, cx: &mut App) {
-    log::error!("app: cannot open a session in the chosen folder: {error:#}");
-    let title = text(cx, "et.files.folder_failed", &[]);
-    let close = text(cx, "et.files.dismiss", &[]);
-    let answer = window.prompt(
-        PromptLevel::Critical,
-        &title,
-        Some(&format!("{error:#}")),
-        &[close.as_ref()],
-        cx,
-    );
-    cx.spawn(async move |_| {
-        let _ = answer.await;
-    })
-    .detach();
+    said(vec![("et.files.folder_failed", error)], window, cx);
+}
+
+/// Logs and shows each of `notices`, its title's key with why, one after another.
+pub fn said(notices: Vec<(&'static str, anyhow::Error)>, window: &Window, cx: &App) {
+    for (key, error) in &notices {
+        log::error!("app: {key}: {error:#}");
+    }
+    window
+        .spawn(cx, async move |cx| {
+            for (key, error) in notices {
+                let answer = cx.update(|window, cx| {
+                    let title = text(cx, key, &[]);
+                    let close = text(cx, "et.files.dismiss", &[]);
+                    let detail = format!("{error:#}");
+                    window.prompt(
+                        PromptLevel::Critical,
+                        &title,
+                        Some(&detail),
+                        &[close.as_ref()],
+                        cx,
+                    )
+                });
+                match answer {
+                    Ok(answer) => {
+                        let _ = answer.await;
+                    }
+                    Err(error) => return log::debug!("app: a notice's window closed: {error:#}"),
+                }
+            }
+        })
+        .detach();
 }
 
 #[cfg(test)]

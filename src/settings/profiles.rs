@@ -17,9 +17,20 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// Its name, program and folder are sound; the error names it.
+    /// Its name, command line and folder are in form; the error names it.
     pub fn check(&self) -> anyhow::Result<()> {
         anyhow::ensure!(!self.name.trim().is_empty(), "a profile has no name");
+        let name = &self.name;
+        let words = words(&self.command).with_context(|| format!("profile {name}"))?;
+        super::program::form(&words[0]).with_context(|| format!("profile {name}"))?;
+        if !self.folder.is_empty() {
+            super::full("folder", &self.folder).with_context(|| format!("profile {name}"))?;
+        }
+        Ok(())
+    }
+
+    /// Its program is a console program that is there, and its folder is there; the error names it.
+    pub fn found(&self) -> anyhow::Result<()> {
         let name = &self.name;
         let words = words(&self.command).with_context(|| format!("profile {name}"))?;
         let program = program_path(&words[0]).with_context(|| format!("profile {name}"))?;
@@ -139,9 +150,23 @@ mod tests {
                 .is_ok()
         );
         assert!(profile(" ", shell, "").check().is_err());
-        let error = profile("Gone", "no-such-program-here", "").check();
-        assert!(format!("{:#}", error.expect_err("no program")).contains("profile Gone"));
         assert!(profile("Shell", shell, "relative/folder").check().is_err());
         assert!(profile("Shell", "", "").check().is_err());
+        assert!(
+            profile("Shell", "bin/sh", "").check().is_err(),
+            "a relative path"
+        );
+        assert!(profile("Shell", shell, home).found().is_ok());
+        let gone = profile("Gone", "no-such-program-here", "");
+        gone.check()
+            .expect("a program that left does not stop the start");
+        let error = gone.found().expect_err("no program");
+        assert!(format!("{error:#}").contains("profile Gone"));
+        let folder =
+            std::env::temp_dir().join(format!("elyterminal-profile-left-{}", std::process::id()));
+        let left = profile("Left", shell, folder.to_str().expect("text"));
+        left.check()
+            .expect("a folder that left does not stop the start");
+        assert!(format!("{:#}", left.found().expect_err("no folder")).contains("profile Left"));
     }
 }

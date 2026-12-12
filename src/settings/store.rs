@@ -60,6 +60,7 @@ impl SettingsStore {
             return Ok(());
         }
         next.validate()?;
+        next.found(&store.settings)?;
         let (was, now) = (&store.settings, &next);
         if (
             &now.font_family,
@@ -333,6 +334,31 @@ mod tests {
             let error = format!("{:#}", load(&path).expect_err(json));
             assert!(error.contains(named), "{json}: {error}");
         }
+        fs::remove_dir_all(folder).expect("cleanup");
+    }
+
+    #[test]
+    fn a_file_naming_paths_that_left_loads_and_stays_as_it_was() {
+        let folder = folder("left-paths");
+        let path = folder.join("settings.json");
+        fs::create_dir_all(&folder).expect("folder");
+        let gone = folder.join("left");
+        let gone = gone.to_str().expect("text");
+        let json = serde_json::json!({
+            "shell": gone,
+            "start_in": "folder",
+            "start_folder": gone,
+            "background_image": gone,
+            "profiles": [{ "name": "Left", "command": gone, "folder": gone }],
+        })
+        .to_string();
+        fs::write(&path, &json).expect("write");
+        let settings = load(&path).expect("a path that left does not stop the start");
+        assert_eq!(settings.shell, gone);
+        assert_eq!(fs::read_to_string(&path).expect("read"), json, "untouched");
+        fs::write(&path, r#"{ "shell": "bin/sh" }"#).expect("write");
+        let error = format!("{:#}", load(&path).expect_err("a relative shell"));
+        assert!(error.contains("shell"), "{error}");
         fs::remove_dir_all(folder).expect("cleanup");
     }
 

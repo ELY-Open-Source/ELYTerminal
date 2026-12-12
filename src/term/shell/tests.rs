@@ -18,6 +18,24 @@ use crate::{
 
 mod msys;
 mod resets;
+
+#[test]
+fn a_shell_or_folder_that_left_falls_to_the_default_shell_or_home() {
+    let named = if cfg!(windows) { "cmd" } else { "sh" };
+    assert!(matches!(shell_or_default(""), ("", None)));
+    assert!(matches!(shell_or_default(named), (shell, None) if shell == named));
+    let gone = std::env::temp_dir().join(format!("elyterminal-left-{}", std::process::id()));
+    let gone = gone.to_str().expect("text");
+    let (shell, why) = shell_or_default(gone);
+    assert_eq!(shell, "", "the default shell");
+    assert!(format!("{:#}", why.expect("why")).contains(&format!("{gone:?}")));
+    let (start, why) = folder_or_home(gone);
+    assert!(matches!(start, Start::Home));
+    assert!(format!("{:#}", why.expect("why")).contains(&format!("{gone:?}")));
+    let here = std::env::temp_dir();
+    let (start, why) = folder_or_home(here.to_str().expect("text"));
+    assert!(matches!(start, Start::In(folder) if folder == here) && why.is_none());
+}
 mod resize;
 mod start;
 

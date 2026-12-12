@@ -5,7 +5,7 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{Read, Seek, SeekFrom},
-    path::Path,
+    path::{Component, Path, PathBuf},
 };
 
 use anyhow::Context as _;
@@ -20,11 +20,50 @@ pub fn program_path_in(shell: &str, folders: &impl AsRef<OsStr>) -> anyhow::Resu
     find(shell, folders.as_ref(), cfg!(windows))
 }
 
+/// Whether `shell` can name a program at all: a full path, or a bare name `PATH` may hold.
+pub(super) fn form(shell: &str) -> anyhow::Result<()> {
+    let path = Path::new(shell);
+    let bare = matches!(
+        path.components().collect::<Vec<_>>()[..],
+        [Component::Normal(name)] if name == OsStr::new(shell)
+    );
+    anyhow::ensure!(
+        path.is_absolute() || bare,
+        "shell is {shell:?}, neither a full path nor a bare name"
+    );
+    Ok(())
+}
+
+/// Why `shell` names no program, where it names none in `PATH`.
+pub fn gone(shell: &str) -> Option<anyhow::Error> {
+    let folders = env::var_os("PATH").unwrap_or_default();
+    locate(shell, &folders, cfg!(windows))
+        .is_none()
+        .then(|| names_none(shell))
+}
+
+/// `shell` naming no program.
+fn names_none(shell: &str) -> anyhow::Error {
+    anyhow::anyhow!("shell is {shell:?}, which names no program")
+}
+
 /// `shell`'s program, or the first one named so in `folders`, listed as `PATH` lists them; with `exe`, as on Windows, a name without an extension means name.exe.
 pub(super) fn find(shell: &str, folders: &OsStr, exe: bool) -> anyhow::Result<String> {
+    let found = locate(shell, folders, exe).ok_or_else(|| names_none(shell))?;
+    let text = found.to_str().with_context(|| {
+        format!(
+            "shell is {shell:?}, found at {}, which is not UTF-8",
+            found.display()
+        )
+    })?;
+    Ok(text.to_string())
+}
+
+/// The file `find` takes for `shell`, if any.
+fn locate(shell: &str, folders: &OsStr, exe: bool) -> Option<PathBuf> {
     let path = Path::new(shell);
     // A relative path, or a relative folder, would hang on each session's own folder.
-    let found = if path.is_absolute() {
+    if path.is_absolute() {
         program(path).then(|| path.to_path_buf())
     } else if path.components().count() == 1 {
         let name = if exe && !shell.contains('.') {
@@ -38,15 +77,7 @@ pub(super) fn find(shell: &str, folders: &OsStr, exe: bool) -> anyhow::Result<St
             .find(|file| program(file))
     } else {
         None
-    };
-    let found = found.with_context(|| format!("shell is {shell:?}, which names no program"))?;
-    let text = found.to_str().with_context(|| {
-        format!(
-            "shell is {shell:?}, found at {}, which is not UTF-8",
-            found.display()
-        )
-    })?;
-    Ok(text.to_string())
+    }
 }
 
 /// On Windows, refuses a program that opens a window of its own, naming Git's `bin\bash.exe` beside it.

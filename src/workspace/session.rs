@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use anyhow::Context as _;
 use gpui::{Context, EntityId, Window};
 
-use super::Workspace;
+use super::{Workspace, said};
 use crate::{
     sessions::Program,
-    settings::{self, SettingsStore, StartIn},
+    settings::{SettingsStore, StartIn},
     term::{
         Events, Launch, Pty, config,
-        shell::{ShellIntegration, Start, command, launch},
+        shell::{ShellIntegration, Start, command, folder_or_home, launch, shell_or_default},
         spawn,
     },
 };
@@ -25,7 +25,7 @@ impl Workspace {
     /// A session of the set shell, where Start in says.
     pub(super) fn new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(error) = self.new_session_in(None, window, cx) {
-            log::error!("app: no new session: {error:#}");
+            said(vec![("et.session.failed", error)], window, cx);
         }
     }
 
@@ -36,15 +36,28 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<u32> {
-        let start = match folder {
-            Some(folder) => Start::In(folder),
-            None => self.start_in(cx)?,
+        let (start, folder_gone) = match folder {
+            Some(folder) => (Start::In(folder), None),
+            None => self.start_in(cx),
         };
+        let (shell, shell_gone) = shell_or_default(&SettingsStore::get(cx).shell);
         let program = Program {
-            shell: SettingsStore::get(cx).shell.clone(),
+            shell: shell.to_string(),
             ..Program::default()
         };
         self.open(program, start, None, window, cx)?;
+        let notices = [
+            ("et.start.shell_gone", shell_gone),
+            ("et.start.folder_gone", folder_gone),
+        ];
+        said(
+            notices
+                .into_iter()
+                .filter_map(|(key, gone)| Some((key, gone?)))
+                .collect(),
+            window,
+            cx,
+        );
         Ok(self.sessions[self.active].pane().terminal.read(cx).pid())
     }
 
@@ -56,12 +69,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let start = match folder {
-            Some(folder) => Start::In(folder),
-            None => match self.start_in(cx) {
-                Ok(start) => start,
-                Err(error) => return log::error!("app: no new session: {error:#}"),
-            },
+        let (start, gone) = match folder {
+            Some(folder) => (Start::In(folder), None),
+            None => self.start_in(cx),
         };
         log::info!("app: a profile opens {shell} with {} arguments", args.len());
         let program = Program {
@@ -69,24 +79,31 @@ impl Workspace {
             args,
             written: false,
         };
-        if let Err(error) = self.open(program, start, None, window, cx) {
-            log::error!("app: no profile session: {error:#}");
+        match self.open(program, start, None, window, cx) {
+            Ok(()) => said(
+                gone.map(|gone| ("et.start.folder_gone", gone))
+                    .into_iter()
+                    .collect(),
+                window,
+                cx,
+            ),
+            Err(error) => said(vec![("et.profile.failed", error)], window, cx),
         }
     }
 
-    /// Where Start in puts a new session; an error when its folder is gone.
-    fn start_in(&self, cx: &Context<Self>) -> anyhow::Result<Start> {
+    /// Where Start in puts a new session; home, with why, when its folder is gone.
+    fn start_in(&self, cx: &Context<Self>) -> (Start, Option<anyhow::Error>) {
         let settings = SettingsStore::get(cx);
-        Ok(match settings.start_in {
-            StartIn::Home => Start::Home,
-            StartIn::Session => self
-                .sessions
-                .get(self.active)
-                .map_or(Start::Home, |session| {
+        match settings.start_in {
+            StartIn::Home => (Start::Home, None),
+            StartIn::Session => {
+                let start = (self.sessions.get(self.active)).map_or(Start::Home, |session| {
                     Start::In(session.pane().folder.clone())
-                }),
-            StartIn::Folder => Start::In(settings::start_folder(&settings.start_folder)?),
-        })
+                });
+                (start, None)
+            }
+            StartIn::Folder => folder_or_home(&settings.start_folder),
+        }
     }
 
     /// Session `id` again: the shell it runs, in the folder it last reported.

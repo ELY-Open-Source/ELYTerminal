@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::{event::Event, grid::Dimensions};
 use futures::channel::mpsc::TryRecvError;
 
-use super::{SCRIPTS, Start, found, git_bash, install, launch};
+use super::{SCRIPTS, Start, found, git_bash, install, launch, shell_or_default};
 use crate::{
     settings::Settings,
     term::{Events, PtyEvent, config, marks::Mark, spawn},
@@ -27,6 +27,36 @@ fn the_scripts_wsl_runs_end_lines_as_unix_shells_read_them() {
     {
         assert!(!text.contains('\r'), "{name} holds a carriage return");
     }
+}
+
+#[test]
+fn a_shell_that_opens_a_window_loads_but_runs_no_session() {
+    let root = std::env::var("SystemRoot").expect("a Windows folder");
+    let window = std::path::Path::new(&root).join("explorer.exe");
+    let window = window.to_str().expect("text");
+    let settings = Settings {
+        shell: window.into(),
+        ..Settings::default()
+    };
+    settings.validate().expect("the start reads the form alone");
+    let dir = std::env::temp_dir().join("elyterminal-window-launch");
+    let error = launch(window, &[], Start::Home, &dir).expect_err("a window of its own");
+    assert!(
+        format!("{error:#}").contains("opens a window of its own"),
+        "{error:#}"
+    );
+    let (shell, why) = shell_or_default(window);
+    assert_eq!(shell, window, "a found program is no gone one");
+    assert!(why.is_none());
+    let torn = std::env::temp_dir().join(format!("elyterminal-torn-{}.exe", std::process::id()));
+    std::fs::write(&torn, b"MZ").expect("a torn program");
+    let torn_text = torn.to_str().expect("text");
+    let error = launch(torn_text, &[], Start::Home, &dir).expect_err("a header that does not read");
+    assert!(format!("{error:#}").contains("does not read"), "{error:#}");
+    let (shell, why) = shell_or_default(torn_text);
+    std::fs::remove_file(&torn).expect("the torn program goes");
+    assert_eq!(shell, torn_text, "a found program is no gone one");
+    assert!(why.is_none());
 }
 
 #[test]

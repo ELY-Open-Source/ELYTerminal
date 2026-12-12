@@ -366,6 +366,16 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.files.dismiss", "关闭"),
     ("et.start.failed", "ELYTerminal 无法启动"),
     ("et.start.quit", "退出"),
+    (
+        "et.start.shell_gone",
+        "找不到设定的 Shell，已改用默认 shell",
+    ),
+    (
+        "et.start.folder_gone",
+        "找不到起始位置文件夹，已改在主目录启动",
+    ),
+    ("et.profile.failed", "配置文件无法启动"),
+    ("et.session.failed", "会话无法启动"),
     ("et.files.copy_path", "复制路径"),
     ("et.panel.no_folder", "此 shell 不报告文件夹。"),
     ("et.status.line", "{state}：{said}"),

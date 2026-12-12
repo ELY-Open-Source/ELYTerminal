@@ -42,6 +42,7 @@ mod toggles;
 pub(crate) mod wallpaper;
 mod widths;
 
+pub use folder::said;
 pub use leave::Leave;
 pub use restore::Keeps;
 use strip::Left;

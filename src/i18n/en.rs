@@ -402,6 +402,16 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.files.dismiss", "Close"),
     ("et.start.failed", "ELYTerminal could not start"),
     ("et.start.quit", "Quit"),
+    (
+        "et.start.shell_gone",
+        "Shell not found; started the default shell",
+    ),
+    (
+        "et.start.folder_gone",
+        "Start in folder not found; started in Home",
+    ),
+    ("et.profile.failed", "Profile could not start"),
+    ("et.session.failed", "Session could not start"),
     ("et.files.copy_path", "Copy path"),
     ("et.panel.no_folder", "This shell reports no folder."),
     ("et.status.line", "{state}: {said}"),

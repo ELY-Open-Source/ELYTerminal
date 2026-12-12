@@ -9,9 +9,9 @@ use elyterminal::{
         Program,
         saved::{self, Saved},
     },
-    settings::{self, SettingsStore, StartIn},
-    term::shell::{ShellIntegration, Start, command, launch},
-    workspace::Keeps,
+    settings::{SettingsStore, StartIn},
+    term::shell::{ShellIntegration, Start, command, folder_or_home, launch, shell_or_default},
+    workspace::{Keeps, said},
 };
 use futures::StreamExt as _;
 use gpui::{App, Task};
@@ -100,6 +100,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
         }
     }
     let settings = SettingsStore::get(cx);
+    let mut notices = Vec::new();
     let (launch, program) = if let Some((shell, args)) = asked.command {
         let folder = match asked.folder {
             Some(folder) => folder,
@@ -116,17 +117,19 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
         // No session shows yet, so Session's folder means home.
         let start = match (asked.folder, settings.start_in) {
             (Some(folder), _) => Start::In(folder),
-            (None, StartIn::Folder) => Start::In(settings::start_folder(&settings.start_folder)?),
+            (None, StartIn::Folder) => {
+                let (start, gone) = folder_or_home(&settings.start_folder);
+                notices.extend(gone.map(|gone| ("et.start.folder_gone", gone)));
+                start
+            }
             (None, StartIn::Home | StartIn::Session) => Start::Home,
         };
-        let launch = launch(
-            &settings.shell,
-            &[],
-            start,
-            &cx.global::<ShellIntegration>().0,
-        )?;
+        let (shell, gone) = shell_or_default(&settings.shell);
+        notices.extend(gone.map(|gone| ("et.start.shell_gone", gone)));
+        let launch =
+            launch(shell, &[], start, &cx.global::<ShellIntegration>().0).context("shell")?;
         let program = Program {
-            shell: settings.shell.clone(),
+            shell: shell.to_string(),
             ..Program::default()
         };
         (launch, program)
@@ -136,6 +139,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
         let main = opening.await?;
         cx.update(|cx| {
             app::in_cells(main, cx)?;
+            main.update(cx, |_, window, cx| said(notices, window, cx))?;
             if let Some(title) = asked.title {
                 main.update(cx, |workspace, window, cx| {
                     workspace.name_shown(title, window, cx)
