@@ -19,7 +19,7 @@ Settings › Shortcuts lists them all, as this platform binds them, and changes 
 | Copy the selection, or paste when none | Right press, with Settings › General › Advanced › Right click pastes on | Right press, with that switch on; on by default on Windows |
 | Select all | Cmd-A | Ctrl-Shift-A |
 | Find | Cmd-F | Ctrl-Shift-F |
-| Clear the history and the screen above the prompt | Cmd-K | Ctrl-Shift-K; on Windows the history alone |
+| Clear the history and the screen above the prompt | Cmd-K | Ctrl-Shift-K |
 | Reset input modes | Cmd-R | Ctrl-Shift-R; no longer reaches the shell as Ctrl-R |
 | Bigger, smaller, reset size | Cmd-=, Cmd-minus, Cmd-0; Ctrl with the wheel | Ctrl-=, Ctrl-minus, Ctrl-0; Ctrl with the wheel |
 | Open a link, underlined while the pointer is over it | Cmd-press | Ctrl-press |

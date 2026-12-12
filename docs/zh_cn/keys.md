@@ -19,7 +19,7 @@
 | 拷贝选中文字，没有选中时粘贴 | 右键，需打开设置 › 通用 › 高级 › 右键粘贴 | 右键，需打开同一开关；Windows 上默认打开 |
 | 全选 | Cmd-A | Ctrl-Shift-A |
 | 查找 | Cmd-F | Ctrl-Shift-F |
-| 清空历史和提示符以上的屏幕 | Cmd-K | Ctrl-Shift-K；在 Windows 上只清空历史 |
+| 清空历史和提示符以上的屏幕 | Cmd-K | Ctrl-Shift-K |
 | 重置输入模式 | Cmd-R | Ctrl-Shift-R；不再作为 Ctrl-R 交给 shell |
 | 放大、缩小、重置大小 | Cmd-=、Cmd-minus、Cmd-0；Ctrl 加滚轮 | Ctrl-=、Ctrl-minus、Ctrl-0；Ctrl 加滚轮 |
 | 打开链接（指针在上面时显示下划线） | Cmd-点按 | Ctrl-点按 |

@@ -1,3 +1,4 @@
+use alacritty_terminal::grid::Dimensions;
 use base64::Engine;
 use futures::StreamExt;
 
@@ -219,4 +220,87 @@ fn a_reset_reaches_a_silent_program_s_terminal_through_conpty() {
             .mode()
             .contains(alacritty_terminal::term::TermMode::SHOW_CURSOR)
     );
+}
+
+#[test]
+fn clear_empties_conpty_s_copy_and_keeps_the_cursor_s_row() {
+    crate::testlog::init();
+    let script = "$e = [char]27; 1..40 | ForEach-Object { \"stale $_\" }; \
+                  [Console]::Out.Write(\"keep> `nbelow-row$e[A`r$e[6C\"); \
+                  $null = [Console]::In.ReadLine(); 'after'";
+    let wide: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(wide);
+    let launch = Launch {
+        program: Some((
+            "powershell.exe".into(),
+            vec!["-NoProfile".into(), "-EncodedCommand".into(), encoded],
+        )),
+        cwd: std::env::temp_dir(),
+        env: Vec::new(),
+        reports: false,
+        quote: Quote::PowerShell,
+    };
+    let (pty, mut events) = spawn(&launch, (80, 24), (8, 16), config(&Settings::default()))
+        .expect("powershell starts under the bundled ConPTY");
+    let text = |line: i32| {
+        let term = pty.term.lock();
+        let row = &term.grid()[alacritty_terminal::index::Line(line)];
+        let text: String = (0..80)
+            .map(|column| row[alacritty_terminal::index::Column(column)].c)
+            .collect();
+        text.trim_end().to_string()
+    };
+    let cursor = || {
+        let point = pty.term.lock().grid().cursor.point;
+        (point.line.0, point.column.0)
+    };
+    let prompted =
+        || (text(22), text(23), cursor()) == ("keep>".into(), "below-row".into(), (22, 6));
+    let shown = || {
+        format!(
+            "rows {:?}, cursor {:?}",
+            (0..24).map(text).collect::<Vec<_>>(),
+            cursor()
+        )
+    };
+    // The stream has no timeout, so a thread hands its events to a channel that has one.
+    let (forward, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        futures::executor::block_on(async {
+            while let Some(event) = events.next().await {
+                if forward.send(event).is_err() {
+                    break;
+                }
+            }
+        })
+    });
+    let within = || std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = within();
+    while !prompted() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if let Err(why) = heard.recv_timeout(left) {
+            panic!("no prompt: {why}; {}", shown());
+        }
+    }
+    let mut term = pty.term.lock();
+    let kept = crate::term::clear::kept(&term, false, true);
+    assert_eq!(kept, 22..23);
+    assert_eq!(crate::term::clear::clear(&mut term, kept), Some(18 + 22));
+    drop(term);
+    pty.clear();
+    pty.write(b"go\r".as_slice());
+    let deadline = within();
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match heard.recv_timeout(left) {
+            Ok(PtyEvent::Term(Event::Exit)) => break,
+            Ok(_) => {}
+            Err(why) => panic!("no exit: {why}; {}", shown()),
+        }
+    }
+    assert_eq!((text(0), text(1)), ("keep> go".into(), "after".into()));
+    assert_eq!(pty.term.lock().history_size(), 0);
+    for line in 2..24 {
+        assert_eq!(text(line), "", "row {line}");
+    }
 }

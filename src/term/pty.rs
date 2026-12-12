@@ -448,6 +448,17 @@ impl Pty {
         drop(term);
         self.notifier.on_resize(size);
     }
+
+    /// Asks ConPTY to clear its own screen and history, keeping the cursor's row.
+    #[cfg(windows)]
+    pub fn clear(&self) {
+        if self.notifier.0.send(Msg::Clear).is_err() {
+            log::error!(
+                "pty {}: the event loop had stopped; ConPTY not cleared",
+                self.pid
+            );
+        }
+    }
 }
 
 #[cfg(unix)]

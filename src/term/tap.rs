@@ -313,6 +313,11 @@ impl<P: EventedPty> EventedPty for Tapped<P> {
     fn next_child_event(&mut self) -> Option<ChildEvent> {
         self.inner.next_child_event()
     }
+
+    #[cfg(windows)]
+    fn clear(&mut self) -> io::Result<()> {
+        self.inner.clear()
+    }
 }
 
 impl<P: OnResize> OnResize for Tapped<P> {
