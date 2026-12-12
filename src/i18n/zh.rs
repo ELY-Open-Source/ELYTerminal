@@ -366,6 +366,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.files.dismiss", "关闭"),
     ("et.start.failed", "ELYTerminal 无法启动"),
     ("et.start.quit", "退出"),
+    ("et.start.open_settings", "打开设置文件"),
     (
         "et.start.shell_gone",
         "找不到设定的 Shell，已改用默认 shell",

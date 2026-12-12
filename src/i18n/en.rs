@@ -402,6 +402,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.files.dismiss", "Close"),
     ("et.start.failed", "ELYTerminal could not start"),
     ("et.start.quit", "Quit"),
+    ("et.start.open_settings", "Open settings file"),
     (
         "et.start.shell_gone",
         "Shell not found; started the default shell",
