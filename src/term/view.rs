@@ -106,6 +106,8 @@ pub struct TerminalView {
     pub(super) clips: clipboard::Session,
     /// A paste that waits for the user's word.
     pub(super) pasting: Option<String>,
+    /// The held paste's Paste button, focused as its question opens so Enter pastes.
+    pub(super) paste_focus: FocusHandle,
     /// The program's title; empty while it names none.
     pub(super) title: String,
     /// It is the session shown.
@@ -184,6 +186,7 @@ impl TerminalView {
             notices: Notices::default(),
             clips: clipboard::Session::default(),
             pasting: None,
+            paste_focus: cx.focus_handle(),
             title: String::new(),
             front: true,
             active: false,

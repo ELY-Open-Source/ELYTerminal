@@ -82,7 +82,7 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// The question over the window; Escape cancels.
+    /// The question over the window; Paste takes focus so Enter pastes, Escape cancels.
     pub(in crate::term) fn paste_prompt(&self, cx: &Context<Self>) -> Option<Dialog> {
         let pasting = self.pasting.as_ref()?;
         let lines = lines(pasting);
@@ -111,13 +111,19 @@ impl TerminalView {
         let button = |id: &'static str, key: &str, go, variant| {
             let label = text(cx, key, &[]);
             let pick = settle(go);
+            let focus = go.then(|| self.paste_focus.clone());
             move |close: Close| {
-                Button::new(id, label)
-                    .variant(variant)
-                    .on_click(move |_, window, cx| {
-                        pick(cx);
-                        close(window, cx);
-                    })
+                let button =
+                    Button::new(id, label)
+                        .variant(variant)
+                        .on_click(move |_, window, cx| {
+                            pick(cx);
+                            close(window, cx);
+                        });
+                match focus {
+                    Some(focus) => button.focus_handle(&focus),
+                    None => button,
+                }
             }
         };
         Some(
@@ -127,6 +133,7 @@ impl TerminalView {
                 move |_, cx| closed(cx),
             )
             .detail(text(cx, "et.paste.detail", &[]))
+            .focus_first(self.paste_focus.clone())
             .child(preview)
             .action(button(
                 "paste-cancel",
