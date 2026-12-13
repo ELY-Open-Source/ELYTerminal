@@ -15,9 +15,13 @@ use crate::{sessions::plain, settings::SettingsStore, term::view::TerminalView};
 /// The lines a preview shows.
 const SHOWN: usize = 8;
 
-/// A line break outside a bracketed paste runs what came before it.
-pub(super) fn risky(text: &str, bracketed: bool) -> bool {
-    !bracketed && text.contains(['\n', '\r'])
+/// What goes without a question: while `asking`, line breaks at a one-line paste's end drop; `None` when a line break outside a bracketed paste would run what came before it.
+pub(super) fn sent(text: &str, bracketed: bool, asking: bool) -> Option<&str> {
+    if !asking || bracketed || text.is_empty() {
+        return Some(text);
+    }
+    let line = text.trim_end_matches(['\n', '\r']);
+    (!line.is_empty() && !line.contains(['\n', '\r'])).then_some(line)
 }
 
 /// Its lines, broken at CR LF, CR or LF, as a shell reads them.
@@ -41,7 +45,8 @@ impl TerminalView {
             .lock()
             .mode()
             .contains(TermMode::BRACKETED_PASTE);
-        if SettingsStore::get(cx).paste_protection && risky(&text, bracketed) {
+        let asking = SettingsStore::get(cx).paste_protection;
+        let Some(sent) = sent(&text, bracketed, asking) else {
             log::info!(
                 "terminal {}: a paste of {} lines waits for the user",
                 self.pty.pid,
@@ -49,9 +54,16 @@ impl TerminalView {
             );
             self.pasting = Some(text);
             return cx.notify();
+        };
+        if sent.len() < text.len() {
+            log::info!(
+                "terminal {}: a one-line paste drops {} line-break characters at its end",
+                self.pty.pid,
+                text.len() - sent.len()
+            );
         }
         // One mode for check and send.
-        self.paste_as(&text, bracketed, cx);
+        self.paste_as(sent, bracketed, cx);
     }
 
     /// The user's word on the held paste.
@@ -134,14 +146,50 @@ impl TerminalView {
 
 #[cfg(test)]
 mod tests {
-    use super::{lines, risky};
+    use super::{lines, sent};
 
     #[test]
-    fn a_line_break_outside_a_bracketed_paste_is_risky() {
-        assert!(risky("rm -rf build\nmake\n", false));
-        assert!(risky("one\rtwo", false));
-        assert!(!risky("one line", false));
-        assert!(!risky("two\nlines", true), "a bracketed paste runs nothing");
+    fn a_line_break_outside_a_bracketed_paste_asks() {
+        assert_eq!(sent("rm -rf build\nmake\n", false, true), None);
+        assert_eq!(sent("one\rtwo", false, true), None);
+        assert_eq!(sent("one line", false, true), Some("one line"));
+        assert_eq!(sent("", false, true), Some(""));
+        assert_eq!(
+            sent("two\nlines", true, true),
+            Some("two\nlines"),
+            "a bracketed paste runs nothing"
+        );
+    }
+
+    #[test]
+    fn line_breaks_at_the_end_alone_drop_and_the_line_goes() {
+        let lines = ["ls", " ls -la ", "echo 'a b'", "  ", "x"];
+        let ends = ["\n", "\r", "\r\n", "\n\n", "\r\n\r\n", "\n\r\n\r"];
+        for line in lines {
+            for end in ends {
+                let text = format!("{line}{end}");
+                assert_eq!(sent(&text, false, true), Some(line), "{text:?}");
+                assert_eq!(
+                    sent(&text, true, true),
+                    Some(text.as_str()),
+                    "{text:?} bracketed"
+                );
+                for before in ["\n", "\r", "\r\n"] {
+                    let two = format!("{line}{before}{line}{end}");
+                    assert_eq!(sent(&two, false, true), None, "{two:?}");
+                }
+                assert_eq!(sent(end, false, true), None, "{end:?} alone asks");
+                for off in [text.as_str(), end, &format!("{line}\n{line}{end}")] {
+                    assert_eq!(
+                        sent(off, false, false),
+                        Some(off),
+                        "{off:?} with the ask off"
+                    );
+                }
+                let spaces = format!("{line}{end}  ");
+                assert_eq!(sent(&spaces, false, true), None, "{spaces:?}");
+            }
+        }
     }
 
     #[test]
