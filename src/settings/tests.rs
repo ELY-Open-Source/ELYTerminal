@@ -301,6 +301,22 @@ fn start_in_a_folder_needs_one_that_exists_at_a_full_path() {
 }
 
 #[test]
+fn a_window_left_unmaximized_writes_no_maximized_field() {
+    let settings: Settings = serde_json::from_str("{}").expect("every field has a default");
+    assert!(!settings.window_maximized, "a first start is not maximized");
+    let text = serde_json::to_string(&settings).expect("settings write");
+    assert!(!text.contains("window_maximized"), "0.2.9 reads it");
+    let maximized = Settings {
+        window_maximized: true,
+        ..Settings::default()
+    };
+    let text = serde_json::to_string(&maximized).expect("settings write");
+    assert!(text.contains("\"window_maximized\":true"));
+    let read: Settings = serde_json::from_str(&text).expect("it reads back");
+    assert!(read.window_maximized);
+}
+
+#[test]
 fn a_window_place_is_kept_within_its_range() {
     let settings: Settings = serde_json::from_str("{}").expect("every field has a default");
     assert_eq!(settings.window_place, None, "a first start centers");

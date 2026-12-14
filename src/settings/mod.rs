@@ -247,6 +247,9 @@ pub struct Settings {
     pub window_rows: u16,
     /// Where the main window was left.
     pub window_place: Option<Place>,
+    /// The main window was left maximized; written only when so, so a file left unmaximized reads in 0.2.9.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub window_maximized: bool,
 }
 
 /// A display's gpui uuid, and the window's top-left from its origin.
@@ -339,6 +342,7 @@ impl Default for Settings {
             window_columns: 0,
             window_rows: 0,
             window_place: None,
+            window_maximized: false,
         }
     }
 }

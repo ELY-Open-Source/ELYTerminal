@@ -239,10 +239,14 @@ fn open_started(
     cx: &mut App,
 ) -> anyhow::Result<Task<anyhow::Result<WindowHandle<Workspace>>>> {
     let (bounds, display_id) = opening_bounds(cx);
+    let maximized = SettingsStore::get(cx).window_maximized;
+    if maximized {
+        log::info!("app: the window was left maximized; it opens so, {bounds:?} restoring it");
+    }
     let background = blur::appearance(SettingsStore::get(cx));
     let least = px(*settings::WINDOW.start());
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(opening(bounds, maximized)),
         display_id,
         // No smaller than the settings keep.
         window_min_size: Some(size(least, least)),
@@ -281,6 +285,15 @@ fn open_started(
         );
         Ok(window)
     }))
+}
+
+/// Maximized over the kept bounds when it was left maximized.
+fn opening(bounds: Bounds<Pixels>, maximized: bool) -> WindowBounds {
+    if maximized {
+        WindowBounds::Maximized(bounds)
+    } else {
+        WindowBounds::Windowed(bounds)
+    }
 }
 
 /// The kept size and place on its display, else centered on the primary.
@@ -386,7 +399,59 @@ fn fit(kept: Size<Pixels>, room: Option<Size<Pixels>>) -> Size<Pixels> {
     )
 }
 
-/// Keeps the window's place and size once settled, unless maximized, full screen or hidden.
+/// What a settled window keeps.
+#[derive(Debug, PartialEq)]
+enum Settled {
+    /// Hidden or full screen: nothing.
+    Nothing,
+    /// That it is maximized; its kept size and place stay.
+    Maximized,
+    /// Its place and size, unmaximized.
+    Bounds,
+}
+
+/// What a settled window writes to the settings.
+#[derive(Debug, PartialEq)]
+enum Kept {
+    /// That it is maximized; its kept size and place stay.
+    Maximized,
+    /// Its size, and its place where its display is known, unmaximized.
+    Bounds {
+        width: f32,
+        height: f32,
+        place: Option<Place>,
+    },
+}
+
+impl Kept {
+    fn apply(&self, settings: &mut settings::Settings) {
+        match self {
+            Kept::Maximized => settings.window_maximized = true,
+            Kept::Bounds {
+                width,
+                height,
+                place,
+            } => {
+                settings.window_maximized = false;
+                settings.window_width = *width;
+                settings.window_height = *height;
+                if place.is_some() {
+                    settings.window_place = place.clone();
+                }
+            }
+        }
+    }
+}
+
+fn settled(visible: bool, maximized: bool, full_screen: bool) -> Settled {
+    match (visible && !full_screen, maximized) {
+        (false, _) => Settled::Nothing,
+        (true, true) => Settled::Maximized,
+        (true, false) => Settled::Bounds,
+    }
+}
+
+/// Keeps the window's place and size once settled, or that it is maximized; nothing full screen or hidden.
 fn keep_bounds(window: &mut Window, cx: &mut Context<Workspace>) {
     let settling: Rc<RefCell<Option<Task<()>>>> = Rc::default();
     let settle = move |window: &mut Window, cx: &mut Context<Workspace>| {
@@ -394,11 +459,25 @@ fn keep_bounds(window: &mut Window, cx: &mut Context<Workspace>) {
             cx.background_executor().timer(SETTLE).await;
             // Read once settled: X11 marks a window maximized late, and unmaximized while hidden.
             let kept = cx.update(|window, cx| {
-                if !window.is_visible() || window.is_maximized() || window.is_fullscreen() {
-                    log::debug!(
-                        "app: the window is hidden, maximized or full screen; its kept bounds stay"
-                    );
-                    return Ok(());
+                match settled(
+                    window.is_visible(),
+                    window.is_maximized(),
+                    window.is_fullscreen(),
+                ) {
+                    Settled::Nothing => {
+                        log::debug!("app: the window is hidden or full screen; nothing is kept");
+                        return Ok(());
+                    }
+                    Settled::Maximized => {
+                        if !SettingsStore::get(cx).window_maximized {
+                            log::info!("app: the window is maximized; kept so, its size stays");
+                        }
+                        return SettingsStore::update(cx, |settings| {
+                            Kept::Maximized.apply(settings)
+                        })
+                        .context("app: the window's maximized state is not kept");
+                    }
+                    Settled::Bounds => {}
                 }
                 let bounds = window.window_bounds().get_bounds();
                 let place = window.display(cx).and_then(|display| {
@@ -417,14 +496,15 @@ fn keep_bounds(window: &mut Window, cx: &mut Context<Workspace>) {
                 });
                 let [width, height] =
                     [bounds.size.width, bounds.size.height].map(|side| f32::from(side).round());
-                SettingsStore::update(cx, |settings| {
-                    settings.window_width = width;
-                    settings.window_height = height;
-                    if place.is_some() {
-                        settings.window_place = place.clone();
-                    }
-                })
-                .with_context(|| {
+                if SettingsStore::get(cx).window_maximized {
+                    log::info!("app: the window is no longer maximized; kept so");
+                }
+                let kept = Kept::Bounds {
+                    width,
+                    height,
+                    place: place.clone(),
+                };
+                SettingsStore::update(cx, |settings| kept.apply(settings)).with_context(|| {
                     format!("app: the window, {width} by {height} at {place:?}, is not kept")
                 })
             });
@@ -450,9 +530,10 @@ fn keep_bounds(window: &mut Window, cx: &mut Context<Workspace>) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Bounds, point, px, size};
+    use gpui::{Bounds, WindowBounds, point, px, size};
 
-    use super::{inside, named, placed};
+    use super::{Kept, Settled, inside, named, opening, placed, settled};
+    use crate::settings::{Place, Settings};
 
     fn area(x: f32, y: f32, width: f32, height: f32) -> Bounds<gpui::Pixels> {
         Bounds::new(point(px(x), px(y)), size(px(width), px(height)))
@@ -508,5 +589,63 @@ mod tests {
         assert_eq!(kept(-2000., -300.), point(px(-2000.), px(25.)));
         assert_eq!(kept(-100., 1200.), point(px(-900.), px(840.)));
         assert_eq!(kept(-9000., 300.), point(px(-2560.), px(300.)));
+    }
+
+    #[test]
+    fn a_settled_window_keeps_maximized_and_its_size_only_unmaximized() {
+        assert_eq!(settled(true, true, false), Settled::Maximized);
+        assert_eq!(settled(true, false, false), Settled::Bounds);
+        assert_eq!(settled(true, true, true), Settled::Nothing);
+        assert_eq!(settled(true, false, true), Settled::Nothing);
+        assert_eq!(settled(false, true, false), Settled::Nothing);
+        assert_eq!(settled(false, false, false), Settled::Nothing);
+    }
+
+    #[test]
+    fn maximized_keeps_the_size_and_place_and_bounds_end_it() {
+        let place = |x| {
+            Some(Place {
+                display: "d".into(),
+                x,
+                y: 40.,
+            })
+        };
+        let mut settings = Settings {
+            window_width: 1200.,
+            window_height: 760.,
+            window_place: place(100.),
+            ..Settings::default()
+        };
+        let kept = |settings: &Settings| {
+            (
+                settings.window_maximized,
+                settings.window_width,
+                settings.window_height,
+                settings.window_place.clone(),
+            )
+        };
+        Kept::Maximized.apply(&mut settings);
+        assert_eq!(kept(&settings), (true, 1200., 760., place(100.)));
+        let bounds = |width, height, place| Kept::Bounds {
+            width,
+            height,
+            place,
+        };
+        bounds(900., 600., place(300.)).apply(&mut settings);
+        assert_eq!(kept(&settings), (false, 900., 600., place(300.)));
+        Kept::Maximized.apply(&mut settings);
+        bounds(800., 500., None).apply(&mut settings);
+        assert_eq!(
+            kept(&settings),
+            (false, 800., 500., place(300.)),
+            "a display with no uuid leaves the place"
+        );
+    }
+
+    #[test]
+    fn a_window_left_maximized_opens_maximized_over_its_kept_bounds() {
+        let kept = area(100., 50., 1200., 760.);
+        assert_eq!(opening(kept, true), WindowBounds::Maximized(kept));
+        assert_eq!(opening(kept, false), WindowBounds::Windowed(kept));
     }
 }
