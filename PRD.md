@@ -16,7 +16,7 @@ Chapters run in build order. `TASKS.md` follows them line by line.
 ## 2. Foundation
 
 - One binary crate, `elyterminal`, edition 2024, Rust 1.100.
-- Ely from github.com/ELY-Open-Source by pinned rev. gpui, gpui_platform from crates.io `gpui-pre` at the exact version Ely pins.
+- Ely from github.com/ELY-Open-Source by pinned rev. gpui, gpui_platform from crates.io's `gpui` and `gpui_platform`, Zed's own, at the exact version Ely pins.
 - `alacritty_terminal` 0.26 for the grid, the parser and the pseudo-terminal, as Ely uses it, taken from the org's fork, and `vte` 0.15 from the org's fork, for what the terminal adds below: kitty graphics at the cursor, mode 5522, idle history packed small, printable text in runs. gpui's platform crates for macOS, Windows and Linux come from the org's forks where a fix or a whole clipboard needs them.
 - Logs through `log` to stderr, `RUST_LOG` sets the level. No log setting in the app.
 - CI on GitHub Actions: macOS builds, tests and lints; Ubuntu and Windows build and test.
