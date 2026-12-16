@@ -88,8 +88,11 @@ impl TerminalView {
         false
     }
 
-    /// What closing it would end: a program past its shell, or one that reports work or waits.
+    /// What closing it would end: a program past its shell, or one that reports work or waits; nothing once held.
     pub fn busy(&self) -> Option<String> {
+        if self.kept {
+            return None;
+        }
         match running(&self.pty) {
             Ok(Some(name)) => return Some(name),
             Ok(None) => {}

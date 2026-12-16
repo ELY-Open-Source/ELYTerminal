@@ -37,8 +37,11 @@ fn lines(text: &str) -> Vec<&str> {
 }
 
 impl TerminalView {
-    /// Pastes `text`, or holds it for the user's word when a shell would run it.
+    /// Pastes `text`, or holds it for the user's word when a shell would run it; nothing once held.
     pub(super) fn guard(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.kept {
+            return log::debug!("terminal {}: held, so a paste goes nowhere", self.pty.pid);
+        }
         let bracketed = self
             .pty
             .term

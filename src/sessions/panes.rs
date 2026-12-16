@@ -30,6 +30,8 @@ pub struct Program {
     pub args: Vec<String>,
     /// It runs as `-e` wrote it, without integration.
     pub written: bool,
+    /// `--noclose` asked its pane to stay once it ends; a split or duplicate running it again stays too.
+    pub hold: bool,
 }
 
 impl Pane {

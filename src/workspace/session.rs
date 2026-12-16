@@ -77,7 +77,7 @@ impl Workspace {
         let program = Program {
             shell,
             args,
-            written: false,
+            ..Program::default()
         };
         match self.open(program, start, None, window, cx) {
             Ok(()) => said(
@@ -172,6 +172,7 @@ impl Workspace {
             shell,
             args,
             written,
+            ..
         } = program;
         let launch = match (written, start) {
             (true, Start::In(folder)) => command(shell, args, folder)?,

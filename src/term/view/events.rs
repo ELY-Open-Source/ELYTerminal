@@ -133,8 +133,51 @@ impl TerminalView {
                 self.pty.write(reply(size).into_bytes());
             }
             Event::PtyWrite(text) => self.pty.write(text.into_bytes()),
-            Event::ChildExit(status) => cx.emit(TerminalEvent::Exited(status)),
-            Event::Exit => log::debug!("terminal {}: the grid closed", self.pty.pid),
+            Event::ChildExit(_) | Event::Exit => match closed(&mut self.exited, &event) {
+                Some(status) => cx.emit(TerminalEvent::Exited(status)),
+                None => log::debug!("terminal {}: {event:?}", self.pty.pid),
+            },
         }
+    }
+}
+
+/// What the owner hears of an exit: its status once the grid closes, after the output read past the exit landed.
+fn closed(exited: &mut Option<ExitStatus>, event: &Event) -> Option<ExitStatus> {
+    match event {
+        Event::ChildExit(status) => {
+            *exited = Some(*status);
+            None
+        }
+        Event::Exit => exited.take(),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    fn ended(code: i32) -> ExitStatus {
+        std::os::unix::process::ExitStatusExt::from_raw(code << 8)
+    }
+
+    #[cfg(windows)]
+    fn ended(code: i32) -> ExitStatus {
+        std::os::windows::process::ExitStatusExt::from_raw(code as u32)
+    }
+
+    #[test]
+    fn the_exit_is_heard_once_the_grid_closes_after_the_last_output() {
+        let mut exited = None;
+        assert_eq!(closed(&mut exited, &Event::ChildExit(ended(3))), None);
+        assert_eq!(
+            closed(&mut exited, &Event::Wakeup),
+            None,
+            "the drained output"
+        );
+        assert_eq!(closed(&mut exited, &Event::Exit), Some(ended(3)));
+        assert_eq!(closed(&mut exited, &Event::Exit), None, "heard once");
+        assert_eq!(closed(&mut None, &Event::Exit), None, "no status, no exit");
     }
 }

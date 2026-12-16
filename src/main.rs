@@ -80,7 +80,7 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
                 let program = Program {
                     shell: first.0,
                     args: first.1,
-                    written: false,
+                    ..Program::default()
                 };
                 let opening = app::open(started, program, cx)?;
                 return Ok(cx.spawn(async move |cx| {
@@ -111,9 +111,13 @@ fn run(dropped: &mut Vec<String>, cx: &mut App) -> anyhow::Result<Task<anyhow::R
             shell,
             args,
             written: true,
+            hold: asked.hold,
         };
         (launch, program)
     } else {
+        if asked.hold {
+            log::info!("app: --noclose without -e holds nothing; the shell's exit closes as ever");
+        }
         // No session shows yet, so Session's folder means home.
         let start = match (asked.folder, settings.start_in) {
             (Some(folder), _) => Start::In(folder),

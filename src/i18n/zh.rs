@@ -393,6 +393,8 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.status.exited", "上一条命令以 {code} 退出"),
     ("et.command.finished", "命令已完成"),
     ("et.command.exited", "命令以 {code} 退出"),
+    ("et.hold.exited", "进程以 {code} 退出"),
+    ("et.hold.signal", "进程被信号 {signal} 终止"),
     ("et.git.summary", "摘要"),
     ("et.git.description", "描述"),
     ("et.git.outside", "不是 Git 仓库。"),

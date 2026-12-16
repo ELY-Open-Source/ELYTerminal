@@ -121,6 +121,10 @@ pub struct TerminalView {
     focused: bool,
     blinking: bool,
     shown: bool,
+    /// Its program ended and `--noclose` keeps it.
+    pub(super) kept: bool,
+    /// Its program's status, from its exit until the grid closes on the last output.
+    pub(super) exited: Option<ExitStatus>,
     /// The kitty keyboard flags, as the parser last left them.
     kitty: TermMode,
     _events: Task<()>,
@@ -194,6 +198,8 @@ impl TerminalView {
             opening: None,
             focused: false,
             blinking: false,
+            kept: false,
+            exited: None,
             shown: true,
             kitty: TermMode::empty(),
             _events: Self::pump(events, cx),
@@ -478,3 +484,4 @@ impl Render for TerminalView {
 
 mod events;
 mod glide;
+mod hold;

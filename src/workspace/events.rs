@@ -72,7 +72,11 @@ impl Workspace {
             TerminalEvent::Exited(status) => {
                 let pid = pane.terminal.read(cx).pid();
                 log::info!("app: pane {pid}'s program ended, {status}");
-                self.close_pane(index, at, window, cx);
+                if pane.program.hold {
+                    pane.terminal.update(cx, |view, cx| view.hold(*status, cx));
+                } else {
+                    self.close_pane(index, at, window, cx);
+                }
                 return;
             }
         }

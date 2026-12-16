@@ -218,7 +218,7 @@ impl Workspace {
                 let program = Program {
                     shell: shell.to_string(),
                     args: args.to_vec(),
-                    written: false,
+                    ..Program::default()
                 };
                 let started = match self.started(&program, Start::In(folder.to_path_buf()), cx) {
                     Ok(started) => started,

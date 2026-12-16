@@ -29,6 +29,7 @@ fn main() {
         shell: program.clone(),
         args: args.clone(),
         written: true,
+        hold: false,
     };
     let launch = Launch {
         program: Some((program, args)),

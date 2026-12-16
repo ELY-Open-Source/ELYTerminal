@@ -429,6 +429,8 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.status.exited", "Last command exited with {code}"),
     ("et.command.finished", "Command finished"),
     ("et.command.exited", "Command exited with {code}"),
+    ("et.hold.exited", "Process exited with {code}"),
+    ("et.hold.signal", "Process killed by signal {signal}"),
     ("et.git.summary", "Summary"),
     ("et.git.description", "Description"),
     ("et.git.outside", "Not a Git repository."),

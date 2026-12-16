@@ -4,7 +4,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use anyhow::Context as _;
 
-const USAGE: &str = "usage: elyterminal [FOLDER | --working-directory FOLDER | --working-directory=FOLDER | --startingDirectory FOLDER | --startingDirectory=FOLDER | -d FOLDER] [-T TITLE] [-e PROGRAM [ARG...]]";
+const USAGE: &str = "usage: elyterminal [FOLDER | --working-directory FOLDER | --working-directory=FOLDER | --startingDirectory FOLDER | --startingDirectory=FOLDER | -d FOLDER] [-T TITLE] [--noclose] [-e PROGRAM [ARG...]]";
 
 /// xdg-terminal-exec's, Windows Terminal's and the short form.
 const FOLDER_OPTIONS: [&str; 3] = ["--working-directory", "--startingDirectory", "-d"];
@@ -18,6 +18,8 @@ pub struct Args {
     pub command: Option<(String, Vec<String>)>,
     /// `-T`'s, the first session's name, as `x-terminal-emulator` passes a title.
     pub title: Option<String>,
+    /// `--noclose`, as KIO passes Konsole's: the program's pane stays after it ends.
+    pub hold: bool,
 }
 
 /// Whether COM started this copy, `-Embedding` alone, to take a console session Windows hands over.
@@ -27,11 +29,12 @@ pub fn embedded(args: impl Iterator<Item = OsString>) -> bool {
     args.len() == 1 && args[0].eq_ignore_ascii_case("-Embedding")
 }
 
-/// Reads `args`: a folder, bare or after an option, then `-e` and a program with its arguments.
+/// Reads `args`: a folder, bare or after an option, `-T`, `--noclose`, then `-e` and a program with its arguments.
 pub fn parse(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Args> {
     let mut folder = None;
     let mut command = None;
     let mut title = None;
+    let mut hold = false;
     while let Some(arg) = args.next() {
         if arg == "-T" {
             anyhow::ensure!(title.is_none(), "app: more than one -T; {USAGE}");
@@ -48,6 +51,11 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Args> {
             anyhow::ensure!(!named.is_empty(), "app: -T's title is blank; {USAGE}");
             log::info!("app: the first session is named {named:?}, as asked");
             title = Some(named);
+            continue;
+        }
+        if arg == "--noclose" {
+            log::info!("app: --noclose, so the program's pane stays after it ends");
+            hold = true;
             continue;
         }
         if arg == "-e" {
@@ -85,6 +93,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> anyhow::Result<Args> {
         folder,
         command,
         title,
+        hold,
     })
 }
 
@@ -145,7 +154,8 @@ mod tests {
             Args {
                 folder: None,
                 command: None,
-                title: None
+                title: None,
+                hold: false
             }
         );
         let here = std::env::temp_dir();
@@ -254,6 +264,77 @@ mod tests {
             "trimmed as a rename trims"
         );
         assert!(parse(args(&["-T", "a", "-T", "b"])).is_err(), "two titles");
+    }
+
+    #[test]
+    fn noclose_before_e_holds_the_program_as_kio_passes_it() {
+        let parsed = parse(args(&["--noclose", "-e", "sh", "-c", "x"])).expect("kio's words");
+        assert!(parsed.hold);
+        assert_eq!(
+            parsed.command,
+            Some(("sh".into(), vec!["-c".into(), "x".into()]))
+        );
+        let here = std::env::temp_dir();
+        let here = here.to_str().expect("text");
+        for words in [
+            ["-d", here, "-T", "t", "--noclose"],
+            ["--noclose", "-T", "t", "-d", here],
+            ["-T", "t", "--noclose", "-d", here],
+        ] {
+            let mut words = words.to_vec();
+            words.extend(["-e", "top"]);
+            let parsed = parse(args(&words)).expect("mixed");
+            assert!(parsed.hold, "{words:?}");
+            assert_eq!(parsed.title.as_deref(), Some("t"));
+            assert_eq!(
+                parsed.folder,
+                Some(std::path::absolute(here).expect("a full path"))
+            );
+            assert_eq!(parsed.command, Some(("top".into(), Vec::new())));
+        }
+        let parsed = parse(args(&["--noclose"])).expect("alone");
+        assert!(parsed.hold);
+        assert_eq!(parsed.command, None);
+        let parsed = parse(args(&["--noclose", "--noclose", "-e", "top"])).expect("twice");
+        assert!(parsed.hold, "twice reads as once");
+        let parsed = parse(args(&["-e", "top", "--noclose"])).expect("its own");
+        assert!(!parsed.hold, "after -e, --noclose is the program's");
+        assert_eq!(
+            parsed.command,
+            Some(("top".into(), vec!["--noclose".into()]))
+        );
+    }
+
+    #[test]
+    fn any_words_after_e_come_back_unchanged_and_hold_only_with_noclose_before() {
+        let alphabet = ["--noclose", "-e", "-T", "-d", "x", ""];
+        let mut lists: Vec<Vec<&str>> = vec![Vec::new()];
+        for _ in 0..4 {
+            let longer: Vec<Vec<&str>> = lists
+                .iter()
+                .flat_map(|list| {
+                    alphabet.iter().map(move |word| {
+                        let mut list = list.clone();
+                        list.push(word);
+                        list
+                    })
+                })
+                .collect();
+            lists.extend(longer);
+        }
+        lists.sort();
+        lists.dedup();
+        for rest in &lists {
+            for before in [&[][..], &["--noclose"][..], &["--noclose", "--noclose"][..]] {
+                let mut words = before.to_vec();
+                words.extend(["-e", "prog"]);
+                words.extend(rest.iter().copied());
+                let parsed = parse(args(&words)).expect("a program");
+                assert_eq!(parsed.hold, !before.is_empty(), "{words:?}");
+                let rest: Vec<String> = rest.iter().map(|word| word.to_string()).collect();
+                assert_eq!(parsed.command, Some(("prog".into(), rest)), "{words:?}");
+            }
+        }
     }
 
     #[test]
