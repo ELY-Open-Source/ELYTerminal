@@ -314,6 +314,98 @@ fn a_read_finds_each_type_and_lists_them() {
     assert_eq!(found(None, &asked), [(".".to_string(), vec![])]);
 }
 
+fn files(paths: &[PathBuf]) -> ClipboardItem {
+    ClipboardItem {
+        entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(
+            paths.to_vec().into(),
+        ))],
+    }
+}
+
+#[test]
+fn files_with_no_text_offer_their_paths_as_text_on_windows() {
+    let pic = local("a b.png");
+    let mut item = files(std::slice::from_ref(&pic));
+    with_paths(&mut item, crate::term::Quote::PowerShell, true).expect("typed");
+    assert_eq!(types(&item), ["text/uri-list", "text/plain"]);
+    let text = format!("'{}' ", pic.display());
+    assert_eq!(mime::data(&item, "text/plain").unwrap(), text.as_bytes());
+    assert_eq!(item.text().unwrap(), text);
+}
+
+#[test]
+fn the_text_files_gain_is_what_a_drop_types_and_held_text_wins() {
+    use crate::term::{Quote, drop::typed};
+    let names = [
+        "plain",
+        "with space",
+        "it's",
+        "100%",
+        "a!b",
+        "q\"x",
+        "é#;(",
+        "tab\there",
+        "end\\",
+    ];
+    for quote in [Quote::Posix, Quote::PowerShell, Quote::Cmd] {
+        for windows in [false, true] {
+            for mask in 1..1u32 << names.len() {
+                let paths: Vec<PathBuf> = (0..names.len())
+                    .filter(|bit| mask & 1 << bit != 0)
+                    .map(|bit| local(names[bit]))
+                    .collect();
+                let before = files(&paths);
+                let mut item = before.clone();
+                let result = with_paths(&mut item, quote, windows);
+                let case = format!("{quote:?} windows {windows} {paths:?}");
+                match (windows, typed(&paths, quote)) {
+                    (false, _) => {
+                        assert!(result.is_ok(), "{case}");
+                        assert_eq!(item, before, "{case}");
+                    }
+                    (true, Ok(text)) => {
+                        assert!(result.is_ok(), "{case}");
+                        assert_eq!(pasted(&item, true), Some(text.clone()), "{case}");
+                        let mut gained = before.clone();
+                        gained
+                            .entries
+                            .push(ClipboardEntry::String(ClipboardString::new(text)));
+                        assert_eq!(item, gained, "{case}");
+                    }
+                    (true, Err(_)) => {
+                        assert!(result.is_err(), "{case}");
+                        assert_eq!(item, before, "{case}");
+                        assert_eq!(pasted(&item, true), None, "{case}");
+                    }
+                }
+                let mut held = before.clone();
+                held.entries
+                    .insert(0, ClipboardEntry::String(ClipboardString::new("hi".into())));
+                let kept = held.clone();
+                with_paths(&mut held, quote, windows).expect("text held");
+                assert_eq!(held, kept, "{case}");
+                assert_eq!(pasted(&held, windows).as_deref(), Some("hi"), "{case}");
+                let mut empty = before.clone();
+                (empty.entries).insert(
+                    0,
+                    ClipboardEntry::String(ClipboardString::new(String::new())),
+                );
+                with_paths(&mut empty, quote, true).expect("empty text held");
+                assert_eq!(pasted(&empty, true), None, "{case}");
+            }
+        }
+    }
+    let mut image = ClipboardItem {
+        entries: vec![ClipboardEntry::Image(Image::from_bytes(
+            ImageFormat::Png,
+            vec![1],
+        ))],
+    };
+    let kept = image.clone();
+    with_paths(&mut image, Quote::PowerShell, true).expect("an image alone");
+    assert_eq!(image, kept);
+}
+
 #[test]
 fn a_uri_list_names_the_files_it_was_made_of() {
     #[cfg_attr(unix, allow(unused_mut))]

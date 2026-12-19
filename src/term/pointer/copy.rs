@@ -6,7 +6,11 @@ use alacritty_terminal::{
 };
 use gpui::{ClipboardItem, Context, Modifiers};
 
-use super::super::{keys, view::TerminalView};
+use super::super::{
+    clipboard::{Place, pasted},
+    keys,
+    view::TerminalView,
+};
 use crate::{keymap, settings::SettingsStore};
 
 impl TerminalView {
@@ -93,7 +97,7 @@ impl TerminalView {
         if self.pty.term.lock().mode().contains(TermMode::PASTE_EVENTS) {
             return self.paste_event(cx);
         }
-        match cx.read_from_clipboard().and_then(|item| item.text()) {
+        match (self.loaded(Place::Clipboard, cx)).and_then(|item| pasted(&item, cfg!(windows))) {
             Some(text) => self.guard(text, cx),
             None if cfg!(windows)
                 && self

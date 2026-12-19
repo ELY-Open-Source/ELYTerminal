@@ -8,7 +8,7 @@ use std::{
 use gpui::{ClipboardEntry, ClipboardItem, ClipboardString, ExternalPaths, Image, ImageFormat};
 
 use super::Fail;
-use crate::term::tap::folder::file_uri;
+use crate::term::{Quote, drop::typed, tap::folder::file_uri};
 
 pub(in crate::term) const TEXT: &str = "text/plain";
 pub(in crate::term) const FILES: &str = "text/uri-list";
@@ -54,6 +54,41 @@ pub fn item(parts: &[(String, Rc<Vec<u8>>)]) -> Result<ClipboardItem, Fail> {
         return Err(Fail::Invalid);
     }
     Ok(ClipboardItem { entries })
+}
+
+/// On Windows, files with no text gain their paths as text, as `quote` keeps each literal.
+pub(in crate::term) fn with_paths(
+    item: &mut ClipboardItem,
+    quote: Quote,
+    windows: bool,
+) -> anyhow::Result<()> {
+    let holds_text = (item.entries.iter()).any(|it| matches!(it, ClipboardEntry::String(_)));
+    if !windows || holds_text {
+        return Ok(());
+    }
+    let Some(paths) = item.entries.iter().find_map(|it| match it {
+        ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => Some(paths.paths()),
+        _ => None,
+    }) else {
+        return Ok(());
+    };
+    let text = typed(paths, quote)?;
+    (item.entries).push(ClipboardEntry::String(ClipboardString::new(text)));
+    Ok(())
+}
+
+/// The text a paste types; on Windows its text entries alone, where gpui's `text()` would type files' paths raw.
+pub(in crate::term) fn pasted(item: &ClipboardItem, windows: bool) -> Option<String> {
+    if !windows {
+        return item.text();
+    }
+    let text: String = (item.entries.iter())
+        .filter_map(|it| match it {
+            ClipboardEntry::String(text) => Some(text.text().as_str()),
+            _ => None,
+        })
+        .collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// Whether the read-back clipboard holds the written text, files, image.

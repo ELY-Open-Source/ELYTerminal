@@ -257,7 +257,8 @@ mod serve;
 mod session;
 mod write;
 
-use mime::{data, holds, item, reads, types};
+pub(super) use mime::pasted;
+use mime::{data, holds, item, reads, types, with_paths};
 pub(super) use session::{Asking, Session, Step};
 pub(super) use write::{Fail, Write};
 

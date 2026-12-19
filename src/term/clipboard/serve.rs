@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use gpui::{ClipboardItem, Context};
 
-use super::{Asking, LIST, Packet, Place, Read, Step, answer, answers, found, holds};
+use super::{Asking, LIST, Packet, Place, Read, Step, answer, answers, found, holds, with_paths};
 use crate::term::view::TerminalView;
 
 /// Whether a primary selection exists: Linux's, unless Wayland lacks it.
@@ -80,7 +80,7 @@ impl TerminalView {
             log::warn!("terminal {pid}: the clipboard is busy; a read waits");
             return self.pty.write(refuse("EBUSY"));
         }
-        let item = load(read.place, cx);
+        let item = self.loaded(read.place, cx);
         let listing = read.mimes.iter().all(|mime| mime == LIST);
         if listing || self.clips.granted(&read, Instant::now()) {
             log::info!("terminal {pid}: a program reads {}", read.mimes.join(" "));
@@ -141,10 +141,28 @@ impl TerminalView {
             id: String::new(),
             pass: None,
         };
-        let item = load(Place::Clipboard, cx);
+        let item = self.loaded(Place::Clipboard, cx);
         log::info!("terminal {pid}: a paste event lists the clipboard's types");
         self.pty
             .write(answers(&read, &found(item.as_ref(), &read.mimes), &word));
+    }
+}
+
+impl TerminalView {
+    /// `place` as a paste or a program reads it; on Windows, files with no text gain their paths as text.
+    pub(in crate::term) fn loaded(
+        &self,
+        place: Place,
+        cx: &mut Context<Self>,
+    ) -> Option<ClipboardItem> {
+        let mut item = load(place, cx)?;
+        if let Err(error) = with_paths(&mut item, self.pty.quote, cfg!(windows)) {
+            log::error!(
+                "terminal {}: the copied files give no text: {error:#}",
+                self.pty.pid
+            );
+        }
+        Some(item)
     }
 }
 
