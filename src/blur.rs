@@ -63,6 +63,10 @@ impl Blur {
             macos::blur(window);
         }
         #[cfg(windows)]
+        if let Err(error) = windows::round(window) {
+            log::error!("{error:#}");
+        }
+        #[cfg(windows)]
         let moves = windows::Moves::on(window).unwrap_or_else(|error| {
             log::error!("{error:#}");
             None

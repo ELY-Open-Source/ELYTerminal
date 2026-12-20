@@ -12,6 +12,10 @@ use windows_sys::{
     Wdk::System::SystemServices::RtlGetVersion,
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Graphics::Dwm::{
+            DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DwmSetWindowAttribute,
+        },
         System::{
             LibraryLoader::{GetModuleHandleW, GetProcAddress},
             SystemInformation::OSVERSIONINFOW,
@@ -188,6 +192,33 @@ pub fn mica() -> bool {
     })
 }
 
+/// Asks DWM to round the window's corners on Windows 11, which squares them once a see-through window sheds its frame.
+pub fn round(window: &Window) -> anyhow::Result<()> {
+    let build = build()?;
+    let Some(corners) = corners(build) else {
+        return Ok(());
+    };
+    let status = unsafe {
+        DwmSetWindowAttribute(
+            native(window)?,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&corners as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
+            size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        )
+    };
+    anyhow::ensure!(
+        status == 0,
+        "blur: DWM refuses round corners with {status:#x}"
+    );
+    log::info!("blur: on Windows build {build} DWM rounds the window's corners");
+    Ok(())
+}
+
+/// The corners asked of DWM on this build: round from Windows 11; none before, which has no rounded corners.
+fn corners(build: u32) -> Option<DWM_WINDOW_CORNER_PREFERENCE> {
+    (build >= ELEVEN).then_some(DWMWCP_ROUND)
+}
+
 /// The running Windows' build.
 fn build() -> anyhow::Result<u32> {
     let mut version: OSVERSIONINFOW = unsafe { std::mem::zeroed() };
@@ -205,4 +236,19 @@ fn native(window: &Window) -> anyhow::Result<HWND> {
         bail!("blur: not a Win32 window");
     };
     Ok(win32.hwnd.get() as HWND)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_11_asks_round_corners_and_10_asks_none() {
+        for build in [ELEVEN, MICA, 26200, 26300] {
+            assert_eq!(corners(build), Some(DWMWCP_ROUND), "build {build}");
+        }
+        for build in [10240, 19045, ELEVEN - 1] {
+            assert_eq!(corners(build), None, "build {build}");
+        }
+    }
 }
