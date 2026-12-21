@@ -13,6 +13,8 @@ use x11rb::{
 
 use super::{Edge, HEAD, ROOM, edge, left, pane};
 
+mod cover;
+
 /// Her X window, the main one, a connection of her own to their server, and the atom of the work area its window manager names.
 pub struct Glue {
     connection: RustConnection,
@@ -46,6 +48,7 @@ impl Glue {
                 "pet: {monitors} monitors; the window manager names no work area, so each monitor's top bounds her"
             ),
         }
+        cover::watch(None, pet, main)?;
         Ok(glue)
     }
 
