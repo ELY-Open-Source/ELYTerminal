@@ -18,7 +18,7 @@ base64 = "0.22"
 base64-simd = "0.8"
 dirs = "7"
 dunce = "1"
-ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "c7709f71f20cdfcd39f18f6001868252c98af6d9" }
+ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "c7fe5bf64d5d1de7649f3a2fe7bb3512c99fa6c6" }
 env_logger = "0.11"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 futures = "0.3"
