@@ -48,7 +48,9 @@ fn opened_with<'a>(names: &[&str], shortcuts: Shortcuts, cx: &'a mut TestAppCont
         ely_gpui_component::init_for_tests(cx);
         // Nothing here saves, so the file is never made.
         let file = folder.join("switch-test-settings.json");
+        // The default follows Omarchy where it is installed, which only the app's start loads.
         let settings = Settings {
+            theme: "catppuccin-mocha".into(),
             shortcuts,
             ..Settings::default()
         };
