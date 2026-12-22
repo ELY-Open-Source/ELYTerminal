@@ -14,7 +14,7 @@ use gpui::{
 };
 
 use super::{
-    Workspace,
+    CONTEXT, LastSession, SelectSession, Workspace,
     switch::Palette::{Commands, Sessions},
 };
 use crate::{
@@ -158,7 +158,7 @@ impl Workspace {
         snippets.into_iter().enumerate().map(button).collect()
     }
 
-    /// The window's content with the palette over it while open, outside the workspace's key context, so its keys stay the palette's.
+    /// The window's content with the palette over it while open, outside the workspace's actions, so its keys stay the palette's; the switcher takes the sessions' own keys too.
     pub(super) fn with_commands(&self, root: Div, cx: &mut Context<Self>) -> Div {
         crate::interface::dress(div(), cx)
             .relative()
@@ -171,6 +171,16 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &super::switch::OpenCommands, _, cx| {
                 this.open_palette(Commands, cx)
             }))
+            .on_action(cx.listener(|this, _: &LastSession, window, cx| {
+                this.jump(this.sessions.len().saturating_sub(1), window, cx)
+            }))
+            .on_action(cx.listener(|this, select: &SelectSession, window, cx| {
+                if select.0 < this.sessions.len() {
+                    this.jump(select.0, window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .child(root)
             .children(
                 self.commands_palette(cx)
@@ -178,7 +188,7 @@ impl Workspace {
             )
             .children(
                 self.switcher(cx)
-                    .map(|switcher| self.palette.hold(Sessions, switcher)),
+                    .map(|switcher| self.palette.hold(Sessions, switcher).key_context(CONTEXT)),
             )
     }
 

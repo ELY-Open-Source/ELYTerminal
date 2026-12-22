@@ -492,16 +492,6 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, MovePane(toward): &MovePane, _, cx| this.move_pane(*toward, cx)),
             )
-            .on_action(cx.listener(|this, _: &LastSession, window, cx| {
-                this.select(this.sessions.len().saturating_sub(1), window, cx)
-            }))
-            .on_action(cx.listener(|this, select: &SelectSession, window, cx| {
-                if select.0 < this.sessions.len() {
-                    this.select(select.0, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            }))
             .child(
                 ResizeBorder::new()
                     .when(self.background.see_through(), ResizeBorder::glass)

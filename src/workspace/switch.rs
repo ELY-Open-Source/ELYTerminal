@@ -2,11 +2,16 @@
 
 use ely_gpui_component::{forms::Choice, navigation::QuickSwitcher};
 use gpui::{
-    Context, Div, EntityId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    SharedString, Styled, Subscription, Window, div,
+    App, Context, Div, EntityId, FocusHandle, InteractiveElement, IntoElement, KeyContext,
+    Keystroke, ParentElement, SharedString, Styled, Subscription, Window, div,
 };
 
 use super::Workspace;
+use crate::{
+    keymap::{self, PLACES},
+    menus::OS,
+    settings::SettingsStore,
+};
 
 gpui::actions!(elyterminal, [SwitchSession, OpenCommands]);
 
@@ -89,12 +94,49 @@ fn takes(palette: bool, held: Held, lost: bool) -> bool {
         }
 }
 
-/// A kept row's place among `live` now, or a cross.
-fn note<T: PartialEq>(id: &T, live: &[T]) -> String {
-    match live.iter().position(|live| live == id) {
-        Some(at) => (at + 1).to_string(),
-        None => "×".to_string(),
+/// How a kept row's session is reached.
+#[derive(Debug, PartialEq)]
+enum Reach {
+    Keys(Vec<String>),
+    /// Its place among those live now, as no key shows it.
+    Place(String),
+    Closed,
+}
+
+/// How `id` among `live` is reached, `keys` naming a command's own.
+fn reach<T: PartialEq>(id: &T, live: &[T], keys: impl Fn(&str) -> Vec<String>) -> Reach {
+    let Some(at) = live.iter().position(|live| live == id) else {
+        return Reach::Closed;
+    };
+    let place = (at + 1).to_string();
+    let keys = match at {
+        at if at < PLACES => keys(&format!("session_{place}")),
+        at if at + 1 == live.len() => keys("last_session"),
+        _ => Vec::new(),
+    };
+    if keys.is_empty() {
+        Reach::Place(place)
+    } else {
+        Reach::Keys(keys)
     }
+}
+
+/// The keys that run command `name` while the filter is focused, which takes its own first.
+fn usable(name: &str, cx: &App) -> Vec<String> {
+    let commands = keymap::commands();
+    let command = (commands.iter().find(|command| command.name == name))
+        .expect("the table names each place and the last");
+    let action = command.action();
+    let stack = [super::CONTEXT, "ElyInput"]
+        .map(|context| KeyContext::parse(context).expect("a context's name parses"));
+    let keymap = cx.key_bindings();
+    let mut keys = command.keys(&SettingsStore::get(cx).shortcuts, &commands);
+    keys.retain(|key| {
+        let stroke = Keystroke::parse_with_os(key, OS).expect("the settings checked the key");
+        let (bindings, _) = keymap.borrow().bindings_for_input(&[stroke], &stack);
+        (bindings.first()).is_some_and(|binding| binding.action().partial_eq(&*action))
+    });
+    keys
 }
 
 impl Workspace {
@@ -127,6 +169,12 @@ impl Workspace {
         self.palette.open = None;
         self.palette.rows.clear();
         cx.notify();
+    }
+
+    /// Shows session `at` for its key, closing the switcher first, so its terminal takes the keys.
+    pub(super) fn jump(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_palette(Palette::Sessions, cx);
+        self.select(at, window, cx);
     }
 
     /// The terminal takes the keys, unless a palette holds them.
@@ -173,8 +221,14 @@ impl Workspace {
             return None;
         }
         let live: Vec<EntityId> = self.sessions.iter().map(|session| session.id).collect();
-        let items = (self.palette.rows.iter())
-            .map(|(id, name)| Choice::new(id.to_string(), name.clone()).note(note(id, &live)));
+        let items = self.palette.rows.iter().map(|(id, name)| {
+            let row = Choice::new(id.to_string(), name.clone());
+            match reach(id, &live, |name| usable(name, cx)) {
+                Reach::Keys(keys) => keys.into_iter().fold(row, Choice::keys),
+                Reach::Place(place) => row.note(place),
+                Reach::Closed => row.note("×"),
+            }
+        });
         let (closer, this) = (cx.entity(), cx.entity());
         let switcher = QuickSwitcher::new("switch-session", items, move |_, cx| {
             closer.update(cx, |this, cx| this.close_palette(Palette::Sessions, cx))
@@ -193,6 +247,8 @@ impl Workspace {
 }
 
 #[cfg(test)]
+mod opened;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -206,11 +262,33 @@ mod tests {
     #[test]
     fn a_kept_row_holds_its_place_when_a_session_exits() {
         let kept = from_shown(&["a", "b", "c", "d"], 1);
-        // "c" exits: the rows stay, only its note changes.
+        // "c" exits: the rows stay, only their ends change.
         let live = ["a", "b", "d"];
-        let notes: Vec<_> = kept.iter().map(|id| note(id, &live)).collect();
+        let reached: Vec<_> = (kept.iter()).map(|id| reach(id, &live, named)).collect();
         assert_eq!(kept, ["b", "c", "d", "a"]);
-        assert_eq!(notes, ["2", "×", "3", "1"]);
+        let [first, second, third] = ["session_1", "session_2", "session_3"].map(by);
+        assert_eq!(reached, [second, Reach::Closed, third, first]);
+    }
+
+    /// Stands for a command's keys by its name.
+    fn named(name: &str) -> Vec<String> {
+        vec![name.to_string()]
+    }
+
+    fn by(name: &str) -> Reach {
+        Reach::Keys(named(name))
+    }
+
+    #[test]
+    fn a_row_shows_the_keys_of_the_command_that_reaches_it() {
+        let live: Vec<usize> = (1..=10).collect();
+        for place in 1..=8 {
+            assert_eq!(reach(&place, &live, named), by(&format!("session_{place}")));
+        }
+        assert_eq!(reach(&9, &live, named), Reach::Place("9".into()));
+        assert_eq!(reach(&10, &live, named), by("last_session"));
+        let none = |_: &str| Vec::new();
+        assert_eq!(reach(&2, &live, none), Reach::Place("2".into()));
     }
 
     #[test]
