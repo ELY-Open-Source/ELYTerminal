@@ -305,7 +305,10 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.defterm.restore", "Restore"),
     ("et.updates.title", "Updates"),
     ("et.updates.unchecked", "ELYTerminal {version}"),
-    ("et.updates.checking", "Checking for a newer release…"),
+    (
+        "et.updates.checking",
+        "ELYTerminal {version}; checking for a newer release…",
+    ),
     ("et.updates.latest", "ELYTerminal {version} is the latest"),
     (
         "et.updates.newer",
@@ -319,7 +322,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "et.updates.ready",
         "{version} is installed; restart to run it",
     ),
-    ("et.updates.failed", "Failed: {why}"),
+    ("et.updates.failed", "ELYTerminal {version}; failed: {why}"),
     ("et.updates.check", "Check now"),
     ("et.updates.update", "Update"),
     ("et.updates.restart", "Restart"),

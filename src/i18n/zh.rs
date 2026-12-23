@@ -278,7 +278,10 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.defterm.restore", "还原"),
     ("et.updates.title", "更新"),
     ("et.updates.unchecked", "ELYTerminal {version}"),
-    ("et.updates.checking", "正在检查新版本…"),
+    (
+        "et.updates.checking",
+        "ELYTerminal {version}，正在检查新版本…",
+    ),
     ("et.updates.latest", "ELYTerminal {version} 已是最新版本"),
     (
         "et.updates.newer",
@@ -286,7 +289,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ),
     ("et.updates.fetching", "正在下载并安装 {version}…"),
     ("et.updates.ready", "{version} 已安装，重启后生效"),
-    ("et.updates.failed", "失败：{why}"),
+    ("et.updates.failed", "ELYTerminal {version}，失败：{why}"),
     ("et.updates.check", "立即检查"),
     ("et.updates.update", "更新"),
     ("et.updates.restart", "重启"),

@@ -259,12 +259,11 @@ fn auto_check(this: &Entity<SettingsWindow>, on: bool) -> Switch {
     })
 }
 
-/// What the last check found, a button that checks now, one that installs a newer release, and one that restarts into it.
-fn updates_row(cx: &App) -> SettingsRow {
-    let found = cx.global::<Updates>();
-    let status = match found {
+/// What the last check found, in the words the Updates row shows.
+fn status(found: &Updates, cx: &App) -> SharedString {
+    match found {
         Updates::Unchecked => text(cx, "et.updates.unchecked", &[("version", VERSION)]),
-        Updates::Checking => text(cx, "et.updates.checking", &[]),
+        Updates::Checking => text(cx, "et.updates.checking", &[("version", VERSION)]),
         Updates::Latest => text(cx, "et.updates.latest", &[("version", VERSION)]),
         Updates::Newer { version, .. } => text(
             cx,
@@ -273,8 +272,17 @@ fn updates_row(cx: &App) -> SettingsRow {
         ),
         Updates::Fetching(version) => text(cx, "et.updates.fetching", &[("version", version)]),
         Updates::Ready(version) => text(cx, "et.updates.ready", &[("version", version)]),
-        Updates::Failed(why) => text(cx, "et.updates.failed", &[("why", why)]),
-    };
+        Updates::Failed(why) => text(
+            cx,
+            "et.updates.failed",
+            &[("version", VERSION), ("why", why)],
+        ),
+    }
+}
+
+/// What the last check found, a button that checks now, one that installs a newer release, and one that restarts into it.
+fn updates_row(cx: &App) -> SettingsRow {
+    let found = cx.global::<Updates>();
     let check = Button::new("check-updates", text(cx, "et.updates.check", &[]))
         .size(ControlSize::Sm)
         .loading(*found == Updates::Checking)
@@ -302,7 +310,7 @@ fn updates_row(cx: &App) -> SettingsRow {
         .children(open)
         .child(check);
     SettingsRow::new(text(cx, "et.updates.title", &[]))
-        .description(status)
+        .description(status(found, cx))
         .control(control)
 }
 
@@ -346,4 +354,27 @@ fn start_in(this: &Entity<SettingsWindow>, value: &SharedString, cx: &mut App) {
         cx,
         |settings| settings.start_in = start,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::i18n::catalogs;
+
+    #[gpui::test]
+    fn the_updates_row_names_the_running_version_with_no_network(cx: &mut TestAppContext) {
+        for language in [Language::English, Language::SimplifiedChinese] {
+            cx.update(|cx| {
+                cx.set_global(catalogs(language));
+                let why = "updates: curl failed: curl: (6) Could not resolve host".to_string();
+                let failed = status(&Updates::Failed(why.clone()), cx);
+                assert!(failed.contains(&why), "{failed}");
+                for shown in [status(&Updates::Checking, cx), failed] {
+                    assert!(shown.contains(VERSION), "{language:?}: {shown}");
+                }
+            });
+        }
+    }
 }
