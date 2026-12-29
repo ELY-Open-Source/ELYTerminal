@@ -1623,18 +1623,17 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "ely-account"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
  "jiff",
- "log",
 ]
 
 [[package]]
 name = "ely-agent"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-chat",
  "ely-collab",
@@ -1643,54 +1642,49 @@ dependencies = [
  "ely-git",
  "gpui",
  "jiff",
- "log",
  "smallvec",
 ]
 
 [[package]]
 name = "ely-calendar"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
  "jiff",
- "log",
 ]
 
 [[package]]
 name = "ely-canvas"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
- "log",
 ]
 
 [[package]]
 name = "ely-charts"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
  "jiff",
- "log",
  "web-time",
 ]
 
 [[package]]
 name = "ely-chat"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "ely-documents",
  "ely-editor",
  "gpui",
  "jiff",
- "log",
  "smallvec",
  "unicode-segmentation",
  "web-time",
@@ -1699,13 +1693,12 @@ dependencies = [
 [[package]]
 name = "ely-collab"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "ely-documents",
  "gpui",
  "jiff",
- "log",
  "similar",
  "smallvec",
 ]
@@ -1713,7 +1706,7 @@ dependencies = [
 [[package]]
 name = "ely-core"
 version = "0.3.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "anyhow",
  "barcoders",
@@ -1743,30 +1736,28 @@ dependencies = [
 [[package]]
 name = "ely-dashboard"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
  "jiff",
- "log",
 ]
 
 [[package]]
 name = "ely-debug"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-charts",
  "ely-core",
  "gpui",
- "log",
  "regex",
 ]
 
 [[package]]
 name = "ely-desktop"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "anyhow",
  "ely-core",
@@ -1774,7 +1765,6 @@ dependencies = [
  "futures",
  "gpui",
  "image",
- "log",
  "notify",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -1788,7 +1778,7 @@ dependencies = [
 [[package]]
 name = "ely-devtools"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-canvas",
  "ely-chat",
@@ -1796,7 +1786,6 @@ dependencies = [
  "ely-editor",
  "gpui",
  "jiff",
- "log",
  "regex",
  "serde_json",
 ]
@@ -1804,7 +1793,7 @@ dependencies = [
 [[package]]
 name = "ely-documents"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "base64 0.22.1",
  "ely-core",
@@ -1815,7 +1804,6 @@ dependencies = [
  "html5ever",
  "image",
  "jiff",
- "log",
  "mermaid-rs-renderer",
  "pulldown-cmark",
  "ratex-layout",
@@ -1823,6 +1811,7 @@ dependencies = [
  "ratex-svg",
  "ratex-types",
  "regex",
+ "serde_json",
  "similar",
  "smallvec",
  "unicode-segmentation",
@@ -1834,12 +1823,11 @@ dependencies = [
 [[package]]
 name = "ely-editor"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-charts",
  "ely-core",
  "gpui",
- "log",
  "regex",
  "serde_json",
 ]
@@ -1847,32 +1835,30 @@ dependencies = [
 [[package]]
 name = "ely-files"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
  "image",
  "jiff",
- "log",
 ]
 
 [[package]]
 name = "ely-finance"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-charts",
  "ely-core",
  "gpui",
  "iso_currency",
  "jiff",
- "log",
 ]
 
 [[package]]
 name = "ely-generative"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-charts",
  "ely-chat",
@@ -1881,27 +1867,25 @@ dependencies = [
  "ely-documents",
  "gpui",
  "jiff",
- "log",
  "similar",
 ]
 
 [[package]]
 name = "ely-git"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "ely-editor",
  "gpui",
  "jiff",
- "log",
  "similar",
 ]
 
 [[package]]
 name = "ely-gpui-component"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "anyhow",
  "ely-account",
@@ -1940,31 +1924,29 @@ dependencies = [
 [[package]]
 name = "ely-interaction"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
- "log",
  "smallvec",
 ]
 
 [[package]]
 name = "ely-mail"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-chat",
  "ely-core",
  "gpui",
  "jiff",
- "log",
  "smallvec",
 ]
 
 [[package]]
 name = "ely-maps"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "anyhow",
  "ely-canvas",
@@ -1972,34 +1954,31 @@ dependencies = [
  "gpui",
  "image",
  "isocountry",
- "log",
  "serde_json",
 ]
 
 [[package]]
 name = "ely-media"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "ely-documents",
  "ely-generative",
  "gpui",
  "image",
- "log",
  "web-time",
 ]
 
 [[package]]
 name = "ely-messaging"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "ely-media",
  "gpui",
  "jiff",
- "log",
  "smallvec",
  "web-time",
 ]
@@ -2007,7 +1986,7 @@ dependencies = [
 [[package]]
 name = "ely-misc"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-canvas",
  "ely-core",
@@ -2015,7 +1994,6 @@ dependencies = [
  "gpui",
  "image",
  "jiff",
- "log",
  "qrcode",
  "rqrr",
  "smallvec",
@@ -2026,19 +2004,18 @@ dependencies = [
 [[package]]
 name = "ely-onboarding"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "ely-documents",
  "ely-settings",
  "gpui",
- "log",
 ]
 
 [[package]]
 name = "ely-project"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-calendar",
  "ely-core",
@@ -2046,39 +2023,36 @@ dependencies = [
  "ely-mail",
  "gpui",
  "jiff",
- "log",
  "web-time",
 ]
 
 [[package]]
 name = "ely-rendering"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "gpui",
  "image",
- "log",
  "web-time",
 ]
 
 [[package]]
 name = "ely-settings"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "anyhow",
  "ely-canvas",
  "ely-core",
  "gpui",
- "log",
  "serde_json",
 ]
 
 [[package]]
 name = "ely-terminal"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -2086,7 +2060,6 @@ dependencies = [
  "ely-editor",
  "futures",
  "gpui",
- "log",
  "regex",
  "rustix",
  "vte",
@@ -2096,12 +2069,11 @@ dependencies = [
 [[package]]
 name = "ely-tooling"
 version = "0.2.0"
-source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=0cc3a837e1759833d2e7f5a12fba0c20a087bfba#0cc3a837e1759833d2e7f5a12fba0c20a087bfba"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "ely-core",
  "ely-devtools",
  "gpui",
- "log",
  "smallvec",
  "web-time",
 ]
@@ -8609,8 +8581,7 @@ dependencies = [
 [[package]]
 name = "zbus"
 version = "5.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+source = "git+https://github.com/ELY-Open-Source/Ely-GPUI-Components.git?rev=cdb891174279396320687b608ca10ef551685048#cdb891174279396320687b608ca10ef551685048"
 dependencies = [
  "async-broadcast",
  "async-executor",

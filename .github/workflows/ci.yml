@@ -7,12 +7,17 @@ on:
 
 jobs:
   macos:
-    runs-on: [self-hosted, macos-arm64]
+    # Another repository's code stays off the owner's Mac.
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macos-arm64"]') || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       # The runner's PATH lacks the host's rustup.
       - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: rustup toolchain install --no-self-update
+      - if: runner.environment == 'github-hosted'
+        run: |
+          curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh
+          cargo --version | grep huacnlee
       - run: cargo verify
       - run: cargo build --locked
 

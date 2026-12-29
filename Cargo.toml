@@ -18,7 +18,7 @@ base64 = "0.22"
 base64-simd = "0.8"
 dirs = "7"
 dunce = "1"
-ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "0cc3a837e1759833d2e7f5a12fba0c20a087bfba" }
+ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "cdb891174279396320687b608ca10ef551685048" }
 env_logger = "0.11"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 futures = "0.3"
@@ -40,7 +40,7 @@ unicode-segmentation = "1.13"
 embed-resource = "3"
 
 [dev-dependencies]
-ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "0cc3a837e1759833d2e7f5a12fba0c20a087bfba", features = ["test-support"] }
+ely-gpui-component = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "cdb891174279396320687b608ca10ef551685048", features = ["test-support"] }
 gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 resvg = { version = "0.49", default-features = false }
 
@@ -54,7 +54,7 @@ shlex = "1.3"
 raw-window-handle = "0.6"
 wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
-x11rb = { version = "0.13", features = ["randr"] }
+x11rb = { version = "0.13", features = ["randr", "shape"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 xim-ctext = "=0.3.0"
@@ -83,6 +83,7 @@ windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_IO
 alacritty_terminal = { git = "https://github.com/ELY-Open-Source/alacritty.git", rev = "21cc19379e35f8ceb39cf6ae7c132b040ca7b475" }
 vte = { git = "https://github.com/ELY-Open-Source/vte.git", rev = "8fa83a9b51cadcad3269e1ef3ab059672d875983" }
 xim-ctext = { path = "vendor/xim-ctext" }
+zbus = { git = "https://github.com/ELY-Open-Source/Ely-GPUI-Components.git", rev = "cdb891174279396320687b608ca10ef551685048" }
 gpui = { git = "https://github.com/ELY-Open-Source/ely-gpui-pre.git", rev = "ade769f7d412d659060cad217ebc63d29b592494" }
 gpui_platform_windows = { git = "https://github.com/ELY-Open-Source/ely-gpui-pre.git", rev = "ade769f7d412d659060cad217ebc63d29b592494" }
 gpui_platform_macos = { git = "https://github.com/ELY-Open-Source/ely-gpui-pre.git", rev = "ade769f7d412d659060cad217ebc63d29b592494" }
