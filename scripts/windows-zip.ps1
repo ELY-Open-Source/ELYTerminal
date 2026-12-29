@@ -1,5 +1,6 @@
 # windows-zip.ps1: the release build with icon and ConPTY, zipped.
 Set-Location (Join-Path $PSScriptRoot '..') -ErrorAction Stop
+Write-Output "windows-zip: cargo build starts $([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
 cargo build --release --locked
 if ($LASTEXITCODE -ne 0) { throw "windows-zip: cargo build failed" }
 $version = ((cargo pkgid) -split '[#@]')[-1]

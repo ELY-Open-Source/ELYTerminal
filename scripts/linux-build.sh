@@ -27,6 +27,7 @@ case $version in
     *huacnlee*) ;;
     *) echo "linux-build: the build container's cargo is not huacnlee's: $version" >&2; exit 1 ;;
 esac
+date -u '+linux-build: cargo build starts %Y-%m-%dT%H:%M:%SZ'
 cargo build --release --locked
 EOF
 [ -f "$output" ] || { echo "linux-build: the build left no binary at $output" >&2; exit 1; }

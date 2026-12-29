@@ -13,6 +13,7 @@ if [ -n "$sign" ]; then
     exit 1
   }
 fi
+date -u '+mac-app: cargo build starts %Y-%m-%dT%H:%M:%SZ'
 cargo build --release --locked
 version=$(cargo pkgid)
 version=${version##*[#@]}

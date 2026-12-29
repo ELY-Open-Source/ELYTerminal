@@ -15,6 +15,19 @@ jobs:
       # The runner's PATH lacks the host's rustup.
       - run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: rustup toolchain install --no-self-update
+      # CI compiled this commit on the same Mac, maybe outside the window.
+      - run: cargo clean --release -p elyterminal
+      # A queue can carry a dispatch past the window.
+      - name: Start only from 02:30 up to 09:00 in New York
+        run: |
+          now=$(TZ=America/New_York date '+%H%M %Z')
+          case $now in
+            *" EST" | *" EDT") ;;
+            *) echo "release: no New York time here: $now" >&2; exit 1 ;;
+          esac
+          at=${now%% *}
+          [ "$((10#$at))" -ge 230 ] && [ "$((10#$at))" -lt 900 ] || { echo "release: $now is outside the window" >&2; exit 1; }
+          echo "release: $now, inside the window"
       - name: Build, sign and notarize the disk image
         env:
           SIGN_IDENTITY: "Developer ID Application: Yang Zhang (9PDD8M2SMS)"
