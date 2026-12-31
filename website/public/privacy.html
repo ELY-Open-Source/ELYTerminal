@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ELYTerminal Privacy Policy</title>
+<link rel="icon" href="/ely.svg" type="image/svg+xml">
+<style>
+:root { color-scheme: light dark; --ink: #161514; --muted: #5f5b55; --ground: #f1efe9; --link: #b02a66; }
+@media (prefers-color-scheme: dark) { :root { --ink: #e9e6e1; --muted: #a29e98; --ground: #0c0c0d; --link: #f58ab4; } }
+body { margin: 0 auto; max-width: 46rem; padding: 2.5rem 1.25rem 4rem; font: 1rem/1.65 system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif; color: var(--ink); background: var(--ground); overflow-wrap: anywhere; }
+h1 { font-size: 1.75rem; line-height: 1.25; }
+h2 { margin-top: 2rem; font-size: 1.2rem; }
+h1 ~ p { margin: 0.4rem 0; }
+ul { padding-left: 1.3rem; }
+li { margin: 0.4rem 0; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; }
+a { color: var(--link); }
+nav { display: flex; gap: 1.25rem; color: var(--muted); }
+article + article { margin-top: 4rem; }
+</style>
+</head>
+<body>
+<nav><a href="/">ELYTerminal</a><a href="#en">English</a><a href="#zh" lang="zh-CN">简体中文</a></nav>
+<main>
+<article id="en">
+<h1>ELYTerminal Privacy Policy</h1>
+<p>Applies to the ELYTerminal desktop application and its website (<a href="https://terminal.elygpui.com">https://terminal.elygpui.com</a>).</p>
+<p>Updated: 2026-12-30</p>
+<p>Publisher: ELY Open Source</p>
+<h2>No Data Collection</h2>
+<p>ELYTerminal has no telemetry, analytics, ads, accounts, or crash reporting. ELY Open Source does not receive or store your terminal contents, settings, or sessions.</p>
+<h2>Data Stored Locally</h2>
+<ul>
+<li><strong><code>settings.json</code></strong>: Stores your settings, including shell path, starting directory, shortcuts, profiles (name, command line, directory), text snippets, custom themes, background image paths, and window size and position. Command lines and snippets are saved as plain text; do not put passwords in them.</li>
+<li><strong><code>sessions.json</code></strong>: Used by Restore sessions, which is enabled by default and saves automatically when sessions change. Stores session and group names, split panes, and each pane's program, arguments, and directory. Does not store terminal output, scrollback history, entered commands, panes launched with <code>-e</code>, or sessions handed over by Windows as the default terminal.</li>
+<li><strong>Shell integration scripts</strong>: Bundled scripts written to the <code>shell-integration</code> folder. They let zsh, bash, fish, and PowerShell report the current directory, title, command start/end, and exit code to local ELYTerminal. They do not make network requests.</li>
+<li><strong>Scrollback history</strong>: ELYTerminal does not write scrollback history to disk, and discards it when a session closes.</li>
+<li><strong>Logs and notifications</strong>: Default-level logs go to standard error and may include, among other things, launched programs and all their arguments (including command lines from settings), directories, session names and titles, notification text sent by programs, URLs of links you click, file paths and <code>git</code> error messages from the Git panel, SSH destinations and options used by the Files panel, clipboard data types (usually types, though a failed conversion of copied files to paths may also log file paths), and <code>PATH</code> when modified. ELYTerminal does not write logs to files itself, but the program or OS that launches it may save standard error output. Do not pass passwords in command-line arguments, and review logs before posting them publicly. Notifications are passed to the operating system for display and include the terminal title (which may be set by a program in the terminal) or the application name, along with the notification body.</li>
+</ul>
+<h2>Storage Locations</h2>
+<ul>
+<li><strong>Settings, sessions, and <code>control</code> file</strong>: Inside the OS config directory under <code>ELYTerminal</code>:
+<ul>
+<li>Windows: <code>%APPDATA%\ELYTerminal</code></li>
+<li>macOS: <code>~/Library/Application Support/ELYTerminal</code></li>
+<li>Linux: <code>~/.config/ELYTerminal</code></li>
+</ul>
+</li>
+<li><strong>Shell integration scripts</strong>: Inside the OS local data directory under <code>ELYTerminal\shell-integration</code>:
+<ul>
+<li>Windows: <code>%LOCALAPPDATA%\ELYTerminal\shell-integration</code></li>
+<li>macOS: <code>~/Library/Application Support/ELYTerminal/shell-integration</code></li>
+<li>Linux: <code>~/.local/share/ELYTerminal/shell-integration</code></li>
+</ul>
+</li>
+<li><strong>Update cache</strong>: Inside the OS cache directory under <code>ELYTerminal/updates</code>:
+<ul>
+<li>Windows: <code>%LOCALAPPDATA%\ELYTerminal\updates</code></li>
+<li>macOS: <code>~/Library/Caches/ELYTerminal/updates</code></li>
+<li>Linux: <code>~/.cache/ELYTerminal/updates</code></li>
+</ul>
+</li>
+<li><strong>Portable mode</strong>: Place a <code>data</code> folder in the same folder as the actual executable (after resolving symlinks); on macOS, place it next to <code>ELYTerminal.app</code>, not inside the app bundle. Portable mode is not supported for Linux AppImage. In portable mode, <code>settings.json</code>, <code>sessions.json</code>, and <code>shell-integration</code> are stored in <code>data</code>, while the <code>control</code> file remains in the OS config directory and the update cache remains in the OS cache directory.</li>
+</ul>
+<h2>Retention and Deletion</h2>
+<p>Settings, sessions, and shell integration scripts stay on disk until you change or delete them, with no automatic expiration. The <code>control</code> file and downloaded updates are deleted automatically as described in their respective sections. Uninstalling ELYTerminal or running <code>winget uninstall</code> does not delete these files.</p>
+<p>To remove them, quit ELYTerminal and delete the folders listed above. In portable mode, delete <code>data</code>, the <code>control</code> file in the OS config directory (if present), and the update cache. Turning off <code>Settings › General › Restore sessions</code> stops saving and restoring sessions, but leaves any existing <code>sessions.json</code> on disk; quit ELYTerminal to delete it separately.</p>
+<p>On Windows, the current user's registry may also hold Explorer menu entries (context menu and <code>PATH</code>) and, if set as default terminal, ELYTerminal's registration and executable path. When using the installer, uninstalling removes those entries pointing to that installation. Before removing a ZIP or manual install—including installs via <code>winget</code>, which uses the ZIP package—click <code>Settings › General › Default terminal › Restore</code> and <code>Settings › General › Explorer menu › Remove</code> first if you enabled those options in this installation.</p>
+<h2>Network Requests and Update Cache</h2>
+<ul>
+<li><strong>Update checks</strong>: Enabled by default. Checks <code>api.github.com</code> for the latest release of this project at startup and once per day thereafter. You can disable automatic checks or check manually in <code>Settings › General</code>. Checks use system <code>curl</code> and send no account, device ID, or usage data. GitHub sees your IP address as with any request, under the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a>.</li>
+<li><strong>Update downloads and cache</strong>: New versions are downloaded from GitHub only when you click <code>Update</code>. Files are stored in the update cache folder listed above, verified with SHA-256, and deleted after installation. Depending on the installation method, updates may stage temporary files next to the executable or app bundle; on Linux, DEB and RPM packages are installed by the system package manager. On Windows, ELYTerminal tries to delete replaced old files (ending in <code>.elyterminal-old</code>) on later launches. If a download or install fails, cached or temporary files may remain and can be deleted manually.</li>
+<li><strong>Programs in the terminal</strong>: Programs you run inside the terminal (<code>ssh</code>, <code>git</code>, package managers, etc.) make their own network connections independently of ELYTerminal. In an <code>ssh</code> session, if the remote shell reports its directory, the Files panel opens another <code>ssh</code> connection to the same destination to list the directory. Links opened by ELYTerminal are handed to the program configured by your operating system for that URL (typically your browser for web links).</li>
+</ul>
+<h2>Clipboard</h2>
+<p>When a program requests clipboard contents via OSC 5522, ELYTerminal reads the clipboard locally first, previews the content to be shared, and sends it to the program only after you allow it.</p>
+<p>No prompt is shown in three cases:</p>
+<ul>
+<li>The program only queries which data types are on the clipboard.</li>
+<li>You already chose to allow that program for the current session (available when the program provides a name and an authorization token of its own).</li>
+<li>You paste into a program that has the corresponding paste mode enabled, which grants a one-time permission for a single read within 10 seconds.</li>
+</ul>
+<p>Programs can write to the clipboard without prompting (via OSC 5522 and OSC 52). Reading the clipboard via OSC 52 is disabled.</p>
+<h2>Local Command-Line Control (<code>elyterminal ctl</code>) and <code>herdr</code></h2>
+<ul>
+<li><strong>Command-line control</strong>: Off by default. You can enable it in <code>Settings › General › Advanced › Command line control</code>. When enabled, any local program that can read the token can list sessions, read screen contents and scrollback history, open sessions, and send text or keystrokes. The control interface listens only on loopback (<code>127.0.0.1</code>) on a random port. Each time you enable it, ELYTerminal generates a new random token and writes it to the <code>control</code> file in the OS config directory (readable only by the current user on macOS and Linux). The file is deleted when you turn the toggle off or exit normally. Enable this only if you trust the scripts and agents running under your user account.</li>
+<li><strong><code>herdr</code> integration</strong>: When a session runs a client of <code>herdr</code> (a terminal multiplexer), ELYTerminal automatically queries it over a local socket (a named pipe on Windows) to read the focused pane, each pane's directory, and the names and statuses of agent programs inside, in order to display the session's directory and status. This is not controlled by the Command line control toggle and has no separate toggle. ELYTerminal does not send this data to ELY Open Source; the reported directory becomes the session's directory, so it may be saved in <code>sessions.json</code> and listed via command-line control, and this data may also appear in logs.</li>
+</ul>
+<h2>Website (<code>terminal.elygpui.com</code>)</h2>
+<p>The website stores your theme and language choices in browser <code>localStorage</code>. The site's own code sets no cookies and loads no analytics scripts. The site is hosted on Cloudflare, which processes access requests including IP addresses.</p>
+<h2>Changes and Contact</h2>
+<p>Updates to this policy are posted on this page with a new date; full history is public at <a href="https://github.com/ELY-Open-Source/ELYTerminal">https://github.com/ELY-Open-Source/ELYTerminal</a>. Report questions or issues at <a href="https://github.com/ELY-Open-Source/ELYTerminal/issues">https://github.com/ELY-Open-Source/ELYTerminal/issues</a>, and do not post sensitive information in public issues. Earlier versions of ELYTerminal may not include all features listed above.</p>
+</article>
+<article id="zh" lang="zh-CN">
+<h1>ELYTerminal 隐私政策</h1>
+<p>适用于 ELYTerminal 桌面程序及其网站（<a href="https://terminal.elygpui.com">https://terminal.elygpui.com</a>）。</p>
+<p>更新日期：2026-12-30</p>
+<p>发布者：ELY Open Source</p>
+<h2>不收集数据</h2>
+<p>ELYTerminal 没有遥测、分析、广告、账号或崩溃上报。ELY Open Source 不接收也不保存你在终端里的内容、设置或会话。</p>
+<h2>保存在本机的数据</h2>
+<ul>
+<li><strong><code>settings.json</code></strong>：保存设置，含 shell 路径、起始文件夹、快捷键、配置（profile：名字、命令行、文件夹）、文字片段（snippet）、自制主题、背景图片路径、窗口大小与位置。你写进命令行或片段的内容以明文保存，请勿写入密码。</li>
+<li><strong><code>sessions.json</code></strong>：用于“恢复会话”（默认开启，会话变动时自动保存），保存会话与分组名称、分屏以及每格的程序、参数与文件夹。不含终端显示过的内容、滚动历史或输入过的命令，也不保存用 <code>-e</code> 启动的窗格，以及 Windows 作为默认终端交过来的会话。</li>
+<li><strong>Shell 集成脚本</strong>：程序自带的脚本，写入 <code>shell-integration</code> 文件夹，用于让 zsh、bash、fish、PowerShell 把当前文件夹、标题、命令起止与退出码传给本机 ELYTerminal，不联网。</li>
+<li><strong>滚动历史</strong>：ELYTerminal 不把它写入磁盘，关闭会话即清除。</li>
+<li><strong>日志与通知</strong>：默认级别日志写到标准错误输出，可能含（不限于）：启动的程序及其全部参数（含配置里的命令行）、文件夹、会话名与标题、程序发出的通知内容、你点开的链接地址、Git 面板里的文件路径与 <code>git</code> 报错、Files 面板用的 SSH 目标与选项、剪贴板里的数据类型（通常记的是数据类型；把复制的文件转成路径失败时，日志也可能含文件路径）、改动 <code>PATH</code> 时的 <code>PATH</code>。ELYTerminal 自己不把日志存成文件，但启动它的程序或系统可能把标准错误输出留下来。请勿把含密码的参数写进命令行，公开贴日志前先检查一遍。通知会交给操作系统显示，含终端标题（可能由终端里的程序设定）或应用名，以及通知正文。</li>
+</ul>
+<h2>存储位置</h2>
+<ul>
+<li><strong>设置、会话与 <code>control</code> 文件</strong>：系统配置文件夹下的 <code>ELYTerminal</code>：
+<ul>
+<li>Windows：<code>%APPDATA%\ELYTerminal</code></li>
+<li>macOS：<code>~/Library/Application Support/ELYTerminal</code></li>
+<li>Linux：<code>~/.config/ELYTerminal</code></li>
+</ul>
+</li>
+<li><strong>Shell 集成脚本</strong>：系统本机数据文件夹下的 <code>ELYTerminal\shell-integration</code>：
+<ul>
+<li>Windows：<code>%LOCALAPPDATA%\ELYTerminal\shell-integration</code></li>
+<li>macOS：<code>~/Library/Application Support/ELYTerminal/shell-integration</code></li>
+<li>Linux：<code>~/.local/share/ELYTerminal/shell-integration</code></li>
+</ul>
+</li>
+<li><strong>更新缓存</strong>：系统缓存文件夹下的 <code>ELYTerminal/updates</code>：
+<ul>
+<li>Windows：<code>%LOCALAPPDATA%\ELYTerminal\updates</code></li>
+<li>macOS：<code>~/Library/Caches/ELYTerminal/updates</code></li>
+<li>Linux：<code>~/.cache/ELYTerminal/updates</code></li>
+</ul>
+</li>
+<li><strong>便携用法</strong>：在程序实际所在的文件夹里放一个 <code>data</code> 文件夹（经链接启动的按真实位置算）；macOS 上放在 <code>ELYTerminal.app</code> 旁边，不是包里面；Linux 的 AppImage 不支持。便携用法下，<code>settings.json</code>、<code>sessions.json</code> 与 <code>shell-integration</code> 存在 <code>data</code> 里，<code>control</code> 文件仍在系统配置文件夹，更新缓存仍在系统缓存文件夹。</li>
+</ul>
+<h2>保留与删除</h2>
+<p>设置、会话与 shell 集成脚本会一直保留到你修改或删除，没有自动过期；<code>control</code> 文件与更新下载则按文中另述的时机自动删除。卸载或运行 <code>winget uninstall</code> 不会删除这些文件。</p>
+<p>要删除：先退出 ELYTerminal，再删除上述文件夹。便携用法要删干净，除 <code>data</code> 外，还需删系统配置文件夹里的 <code>control</code>（若有）与更新缓存。关掉 <code>Settings › General › Restore sessions</code> 只是不再保存与恢复，已有的 <code>sessions.json</code> 仍会保留；退出 ELYTerminal 后可单独删除。</p>
+<p>Windows 当前用户的注册表里，除 Explorer menu（右键菜单与 <code>PATH</code>）外，设为默认终端时还会写入 ELYTerminal 的登记与程序路径。用安装程序安装的，卸载时会清掉指向这一份程序的这些项。使用压缩包或手工删除程序之前（<code>winget</code> 安装的也是压缩包），如在这一份程序里启用过相应选项，请先点击 <code>Settings › General › Default terminal › Restore</code> 与 <code>Settings › General › Explorer menu › Remove</code>。</p>
+<h2>网络请求与更新缓存</h2>
+<ul>
+<li><strong>检查更新</strong>：默认开启，启动时及此后每天一次向 <code>api.github.com</code> 查询本项目最新发布；可在 <code>Settings › General</code> 关闭或手动检查。通过系统 <code>curl</code> 请求，不携带账号、设备编号或使用数据。GitHub 会照常看到 IP 地址，按 <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a> 处理。</li>
+<li><strong>下载更新与缓存</strong>：仅在你点击 <code>Update</code> 后才从 GitHub 下载新版，存于上述更新缓存文件夹，校验 SHA-256，安装完成后删除。视安装方式，更新可能在程序或应用包旁边暂存文件；Linux 的 DEB、RPM 由系统包管理器安装。Windows 上换下的旧文件（名字以 <code>.elyterminal-old</code> 结尾）会在以后启动时尝试删除。下载或安装失败时，缓存文件或暂存文件可能残留，可手动删除。</li>
+<li><strong>终端内程序</strong>：你在终端里运行的程序（<code>ssh</code>、<code>git</code>、包管理器等）自行联网，与 ELYTerminal 无关。在 <code>ssh</code> 会话中，若远端 shell 报告了当前文件夹，Files 面板会向同一目的地另建一个 <code>ssh</code> 连接以列出目录。由 ELYTerminal 打开的链接，地址交给系统为它设定的程序，网页通常是浏览器。</li>
+</ul>
+<h2>剪贴板</h2>
+<p>程序按 OSC 5522 要读剪贴板内容时，ELYTerminal 先在本机读出剪贴板，把将要交出的内容预览给你看，你允许之后才交给程序。</p>
+<p>以下三种情形不再询问：</p>
+<ul>
+<li>程序只查询剪贴板里有哪些类型。</li>
+<li>你已对这个程序选过“本次会话都允许”（程序提供了自己的名称和授权标识时才有这个选项）。</li>
+<li>你自己在开启了相应粘贴模式的程序里粘贴，程序拿到一次性许可，10 秒内可读一次。</li>
+</ul>
+<p>程序可以不经询问写入剪贴板（OSC 5522 与 OSC 52）。用 OSC 52 读剪贴板是关闭的。</p>
+<h2>本机命令行控制（<code>elyterminal ctl</code>）与 <code>herdr</code></h2>
+<ul>
+<li><strong>命令行控制</strong>：默认关闭，可在 <code>Settings › General › Advanced › Command line control</code> 开启。开启后，本机上能读到令牌的程序可以列出会话、读取屏幕内容与滚动历史、打开会话以及输入文字与按键。该接口仅监听回环地址（<code>127.0.0.1</code>，随机端口）。每次开启都会生成新的随机令牌，写入系统配置文件夹的 <code>control</code> 文件（macOS 与 Linux 上仅当前用户可读）；关闭开关或正常退出时删除该文件。仅在你信任本账户下运行的脚本与代理时开启。</li>
+<li><strong><code>herdr</code> 集成</strong>：会话里运行 <code>herdr</code>（终端复用程序）的客户端时，ELYTerminal 会自动经本机套接字（Windows 上是命名管道）向它读取当前聚焦的窗格、各窗格的文件夹以及其中代理程序的名字与状态，用来显示会话的文件夹与状态。这不受“命令行控制”开关管，没有单独的开关。ELYTerminal 不把这些数据发给 ELY Open Source；其中的文件夹会成为该会话的文件夹，可能存进 <code>sessions.json</code>、经命令行控制列出，这些也可能出现在日志里。</li>
+</ul>
+<h2>网站（<code>terminal.elygpui.com</code>）</h2>
+<p>网站把主题与语言选择保存在浏览器 <code>localStorage</code> 中，本站的代码不设 cookie，不使用分析脚本。网站托管在 Cloudflare，Cloudflare 会处理访问请求（含 IP 地址）。</p>
+<h2>变更与联系</h2>
+<p>政策变更会更新本页与日期，历次修改可在公开仓库查看：<a href="https://github.com/ELY-Open-Source/ELYTerminal">https://github.com/ELY-Open-Source/ELYTerminal</a>。有问题可提交到 <a href="https://github.com/ELY-Open-Source/ELYTerminal/issues">https://github.com/ELY-Open-Source/ELYTerminal/issues</a>，请勿在公开议题中粘贴敏感信息。较早版本的 ELYTerminal 可能不含上述全部功能。</p>
+</article>
+</main>
+</body>
+</html>
