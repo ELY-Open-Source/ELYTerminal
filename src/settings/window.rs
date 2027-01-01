@@ -162,6 +162,8 @@ pub struct SettingsWindow {
     theme_name: Entity<TextInput>,
     _named: Subscription,
     slot: usize,
+    /// The custom theme whose deletion is being asked about.
+    deleting: Option<String>,
     _typed: [Subscription; 2],
     _settings: Subscription,
     _updates: Subscription,
@@ -250,6 +252,7 @@ impl SettingsWindow {
             theme_name,
             _named: named,
             slot: 0,
+            deleting: None,
             _typed: typed,
             _settings: cx.observe_global::<SettingsStore>(|_, cx| cx.notify()),
             _updates: cx.observe_global::<Updates>(|_, cx| cx.notify()),
@@ -554,6 +557,7 @@ impl Render for SettingsWindow {
                 log::info!("settings: the window comes forward");
                 window.activate_window();
             })
+            .children(self.delete_dialog(cx))
             .child(
                 ResizeBorder::new()
                     .child(FocusScope::new(&self.focus).root().size_full().child(shell)),

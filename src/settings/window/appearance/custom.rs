@@ -4,6 +4,7 @@ use ely_gpui_component::{
     buttons::{Button, ButtonVariant},
     forms::{ColorPicker, ColorSwatch, Input, InputEvent, TextInput},
     i18n::text,
+    overlays::ConfirmDialog,
     primitives::{Icon, IconName},
     settings::SettingsRow,
     theme::{ActiveTheme, ControlSize, Radius},
@@ -109,6 +110,8 @@ impl SettingsWindow {
         let settings = SettingsStore::get(cx);
         let worn = themes::chosen(settings, window.appearance());
         let custom = settings.custom_themes.iter().find(|theme| theme.id == worn);
+        let kept = |id: &String| settings.custom_themes.iter().any(|theme| theme.id == *id);
+        self.deleting = self.deleting.take().filter(kept);
         let id = custom.map(|theme| theme.id.clone());
         if id == self.editing {
             return;
@@ -139,6 +142,50 @@ impl SettingsWindow {
             }
         });
         (input, named)
+    }
+
+    /// Asks before custom theme `id` goes, as nothing brings it back.
+    pub(super) fn ask_delete(&mut self, id: String, cx: &mut Context<Self>) {
+        self.deleting = Some(id);
+        cx.notify();
+    }
+
+    /// The question before a custom theme goes; none once the theme is gone.
+    pub(in crate::settings::window) fn delete_dialog(
+        &self,
+        cx: &Context<Self>,
+    ) -> Option<ConfirmDialog> {
+        let id = self.deleting.clone()?;
+        let settings = SettingsStore::get(cx);
+        let theme = settings.custom_themes.iter().find(|theme| theme.id == id)?;
+        let chosen = settings.theme == id || settings.dark_theme.as_ref() == Some(&id);
+        let title = text(cx, "et.custom.confirm_title", &[("name", &theme.name)]);
+        let cost = if chosen {
+            "et.custom.confirm_worn"
+        } else {
+            "et.custom.confirm_body"
+        };
+        let (close, this) = (cx.entity(), cx.entity());
+        let dialog =
+            ConfirmDialog::new("delete-theme", title, text(cx, cost, &[]), move |_, cx| {
+                close.update(cx, |this, cx| {
+                    this.deleting = None;
+                    cx.notify();
+                })
+            });
+        Some(
+            dialog
+                .confirm(text(cx, "et.custom.delete", &[]))
+                .destructive()
+                .on_confirm(move |_, cx| {
+                    set(
+                        &this,
+                        format!("custom theme {id} deleted"),
+                        cx,
+                        |settings| forget(settings, &id),
+                    );
+                }),
+        )
     }
 
     /// The name, colors and delete of `worn`, when it is a custom theme.
@@ -198,12 +245,7 @@ impl SettingsWindow {
             .variant(ButtonVariant::Danger)
             .size(ControlSize::Sm)
             .on_click(move |_, _, cx| {
-                set(
-                    &this,
-                    format!("custom theme {id} deleted"),
-                    cx,
-                    |settings| forget(settings, &id),
-                );
+                this.update(cx, |this, cx| this.ask_delete(id.clone(), cx));
             });
         vec![
             SettingsRow::new(word("et.custom.name"))
@@ -217,6 +259,9 @@ impl SettingsWindow {
         ]
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 /// A slot's name: five named colors, then ANSI 0 to 15.
 fn slot_name(slot: usize, cx: &App) -> SharedString {

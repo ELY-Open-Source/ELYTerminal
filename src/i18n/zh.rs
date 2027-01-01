@@ -181,6 +181,13 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("et.custom.remove", "删除主题"),
     ("et.custom.remove_hint", "选用它的地方改用 Ely Dark"),
     ("et.custom.delete", "删除"),
+    ("et.custom.delete_named", "删除 {name}"),
+    ("et.custom.confirm_title", "删除“{name}”？"),
+    ("et.custom.confirm_body", "删除后无法恢复。"),
+    (
+        "et.custom.confirm_worn",
+        "删除后无法恢复，用到它的地方将改用 Ely Dark。",
+    ),
     ("et.custom.background", "背景"),
     ("et.custom.foreground", "前景"),
     ("et.custom.cursor", "光标"),

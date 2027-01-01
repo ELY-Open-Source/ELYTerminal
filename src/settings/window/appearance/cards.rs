@@ -1,13 +1,16 @@
 //! Theme cards, each a small window in its theme's colors.
 
 use ely_gpui_component::{
+    buttons::IconButton,
     forms::RadioCard,
+    i18n::text,
     layout::SimpleGrid,
-    theme::{ActiveTheme, Mix, Radius, TextSize},
+    primitives::IconName,
+    theme::{ActiveTheme, ControlSize, Mix, Radius, TextSize},
 };
 use gpui::{
-    App, Div, Entity, Hsla, IntoElement, ParentElement, SharedString, Styled, Window, div,
-    relative, rems,
+    App, Div, Entity, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    SharedString, Styled, Window, div, relative, rems,
 };
 
 use super::super::{SettingsWindow, set};
@@ -45,9 +48,12 @@ pub(super) fn grid(
         .chain(custom)
         .collect();
     let cards = shown.iter().map(|each| {
-        let (id, this) = (each.id.clone(), this.clone());
+        let (id, asked) = (each.id.clone(), this.clone());
         let key = SharedString::from(format!("{field}-{id}"));
-        RadioCard::new(key, chosen == Some(id.as_ref()), each.name.clone())
+        let own = settings.custom_themes.iter().any(|theme| theme.id == *id);
+        let bin = own.then(|| bin(&asked, field, &id, &each.name, cx));
+        let this = this.clone();
+        let card = RadioCard::new(key, chosen == Some(id.as_ref()), each.name.clone())
             .preview(preview(each, cx))
             .on_select(move |_, cx| {
                 set(&this, format!("{field} is {id}"), cx, |settings| {
@@ -57,7 +63,13 @@ pub(super) fn grid(
                         settings.theme = id.to_string();
                     }
                 });
-            })
+            });
+        // One cell, so the card keeps its row's height; its bin comes next in Tab order.
+        div()
+            .relative()
+            .grid()
+            .child(card)
+            .children(bin)
             .into_any_element()
     });
     let add = (!dark).then(|| super::custom::add_card(this, cx).into_any_element());
@@ -79,6 +91,34 @@ pub(super) fn grid(
                 .children(cards)
                 .children(add),
         )
+}
+
+/// Asks to delete custom theme `id`, in its card's lower corner, clear of the name; the press never reaches the card.
+fn bin(this: &Entity<SettingsWindow>, field: &str, id: &str, name: &str, cx: &App) -> Div {
+    let theme = cx.theme();
+    let key = SharedString::from(format!("bin-{field}-{id}"));
+    let (this, id) = (this.clone(), id.to_string());
+    #[cfg(test)]
+    let selector = key.to_string();
+    let corner = div()
+        .absolute()
+        .bottom_5()
+        .right_5()
+        .rounded(theme.radius(Radius::Md))
+        .bg(theme.colors.surface)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            IconButton::new(key, IconName::Trash2)
+                .size(ControlSize::Sm)
+                .tooltip(text(cx, "et.custom.delete_named", &[("name", name)]))
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    this.update(cx, |this, cx| this.ask_delete(id.clone(), cx));
+                }),
+        );
+    #[cfg(test)]
+    let corner = corner.debug_selector(|| selector);
+    corner
 }
 
 /// A small window in `theme`'s colors: the sessions strip, then a prompt, its output and the cursor.

@@ -190,6 +190,13 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "Ely Dark takes its place where it was chosen",
     ),
     ("et.custom.delete", "Delete"),
+    ("et.custom.delete_named", "Delete {name}"),
+    ("et.custom.confirm_title", "Delete “{name}”?"),
+    ("et.custom.confirm_body", "This cannot be undone."),
+    (
+        "et.custom.confirm_worn",
+        "This cannot be undone. Ely Dark takes its place where it was chosen.",
+    ),
     ("et.custom.background", "Background"),
     ("et.custom.foreground", "Foreground"),
     ("et.custom.cursor", "Cursor"),
