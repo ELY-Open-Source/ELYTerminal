@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "test": "npm run wasm && node --test tests/*.test.js",
     "test:e2e": "node tests/preferences.mjs && node tests/downloads.mjs && node tests/content.mjs && node tests/placement.mjs && node tests/stage.mjs && node tests/visual.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm test && npm run build && wrangler deploy"
   },
   "dependencies": {
     "animejs": "4.5.0",

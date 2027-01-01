@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -14,6 +14,13 @@ const files = {
   'ELYTerminal-0.1.9-linux-x86_64.tar.gz': 'ELYTerminal-linux-x86_64.tar.gz',
 };
 
+// Git for Windows brings the shell Windows lacks.
+const sh = process.platform === 'win32'
+  ? path.join(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/sh.exe')
+  : 'sh';
+const slashed = (file) => file.replaceAll('\\', '/');
+const upload = (args, env) => spawnSync(sh, ['scripts/release-asset.sh', ...args.map(slashed)], { cwd: root, env, encoding: 'utf8' });
+
 async function harness() {
   await mkdir(path.join(root, 'target'), { recursive: true });
   const folder = await mkdtemp(path.join(root, 'target/release-alias-test-'));
@@ -26,7 +33,16 @@ async function harness() {
   await chmod(path.join(bin, 'gh'), 0o755);
   return {
     folder,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_LOG: path.join(folder, 'gh.log'), TMPDIR: folder },
+    // No sign-in: were the fake gh missed, the real one could upload nothing.
+    env: {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      GH_LOG: path.join(folder, 'gh.log'),
+      TMPDIR: folder,
+      GH_HOST: 'github.com',
+      GH_TOKEN: 'none',
+      GH_CONFIG_DIR: folder,
+    },
   };
 }
 
@@ -37,7 +53,7 @@ test('alias-only uploads exactly the six stable names', async () => {
       const file = path.join(folder, versioned);
       await writeFile(file, versioned);
       await writeFile(env.GH_LOG, '');
-      const result = spawnSync('scripts/release-asset.sh', ['--alias-only', file], { cwd: root, env, encoding: 'utf8' });
+      const result = upload(['--alias-only', file], env);
       assert.equal(result.status, 0, result.stderr);
       const calls = (await readFile(env.GH_LOG, 'utf8')).trim().split('\n');
       assert.equal(calls.length, 1);
@@ -54,13 +70,13 @@ test('normal upload carries its alias and unknown aliases fail', async () => {
   try {
     const file = path.join(folder, 'ELYTerminal-0.1.9.dmg');
     await writeFile(file, 'dmg');
-    const result = spawnSync('scripts/release-asset.sh', [file], { cwd: root, env, encoding: 'utf8' });
+    const result = upload([file], env);
     assert.equal(result.status, 0, result.stderr);
     const calls = (await readFile(env.GH_LOG, 'utf8')).trim().split('\n');
     assert.equal(calls.length, 2);
     assert.ok(calls[0].includes('/ELYTerminal-0.1.9.dmg --clobber'));
     assert.ok(calls[1].includes('/ELYTerminal-macos-arm64.dmg --clobber'));
-    const bad = spawnSync('scripts/release-asset.sh', ['--alias-only', path.join(folder, 'asset')], { cwd: root, env, encoding: 'utf8' });
+    const bad = upload(['--alias-only', path.join(folder, 'asset')], env);
     assert.notEqual(bad.status, 0);
     assert.match(bad.stderr, /no stable alias/);
   } finally {
