@@ -26,10 +26,10 @@ article + article { margin-top: 4rem; }
 <article id="en">
 <h1>ELYTerminal Privacy Policy</h1>
 <p>Applies to the ELYTerminal desktop application and its website (<a href="https://terminal.elygpui.com">https://terminal.elygpui.com</a>).</p>
-<p>Updated: 2026-12-30</p>
+<p>Updated: 2027-01-01</p>
 <p>Publisher: ELY Open Source</p>
-<h2>No Data Collection</h2>
-<p>ELYTerminal has no telemetry, analytics, ads, accounts, or crash reporting. ELY Open Source does not receive or store your terminal contents, settings, or sessions.</p>
+<h2>The Desktop App Collects No Data</h2>
+<p>The ELYTerminal desktop application has no telemetry, analytics, ads, accounts, or crash reporting. ELY Open Source does not receive or store your terminal contents, settings, or sessions.</p>
 <h2>Data Stored Locally</h2>
 <ul>
 <li><strong><code>settings.json</code></strong>: Stores your settings, including shell path, starting directory, shortcuts, profiles (name, command line, directory), text snippets, custom themes, background image paths, and window size and position. Command lines and snippets are saved as plain text; do not put passwords in them.</li>
@@ -88,17 +88,25 @@ article + article { margin-top: 4rem; }
 <li><strong><code>herdr</code> integration</strong>: When a session runs a client of <code>herdr</code> (a terminal multiplexer), ELYTerminal automatically queries it over a local socket (a named pipe on Windows) to read the focused pane, each pane's directory, and the names and statuses of agent programs inside, in order to display the session's directory and status. This is not controlled by the Command line control toggle and has no separate toggle. ELYTerminal does not send this data to ELY Open Source; the reported directory becomes the session's directory, so it may be saved in <code>sessions.json</code> and listed via command-line control, and this data may also appear in logs.</li>
 </ul>
 <h2>Website (<code>terminal.elygpui.com</code>)</h2>
-<p>The website stores your theme and language choices in browser <code>localStorage</code>. The site's own code sets no cookies and loads no analytics scripts. The site is hosted on Cloudflare, which processes access requests including IP addresses.</p>
+<p>The website is hosted on Cloudflare, which processes access requests including IP addresses. The website stores your theme and language choices in browser <code>localStorage</code>, and its own code sets no cookies. The website uses Cloudflare Web Analytics: when serving pages, Cloudflare injects a script from <code>static.cloudflareinsights.com</code>, and ELY Open Source can view aggregated statistics in the Cloudflare dashboard.</p>
+<p>The script typically reports to <code>/cdn-cgi/rum</code> on this domain when a page finishes loading and when you leave or switch away from the page. What is sent depends on your browser and your actions, and may include:</p>
+<ul>
+<li>Page URL and referring page (referrer), plus browser and operating system versions.</li>
+<li>Performance metrics such as load timing, transfer size, and JavaScript memory usage.</li>
+<li>An identifier for this site (identifying the site, not the visitor) and a random ID used only for that page load.</li>
+<li>CSS selectors of related elements, and if you interact with the page (clicking or pressing keys), the interaction type and response timing.</li>
+</ul>
+<p>The analytics script sets no cookies and writes nothing to <code>localStorage</code> or <code>sessionStorage</code>. According to <a href="https://developers.cloudflare.com/speed/observatory/rum-beacon/">Cloudflare's documentation</a>, it does not store data in the browser or access data stored in the browser (such as cookies or <code>localStorage</code>), and the IP address arriving with its request is discarded at the nearest data center rather than stored in core databases or logs. According to <a href="https://developers.cloudflare.com/web-analytics/faq/">Cloudflare's FAQ</a>, unsampled reports are kept for 7 days and then aggregated and sampled down to about 10%.</p>
 <h2>Changes and Contact</h2>
 <p>Updates to this policy are posted on this page with a new date; full history is public at <a href="https://github.com/ELY-Open-Source/ELYTerminal">https://github.com/ELY-Open-Source/ELYTerminal</a>. Report questions or issues at <a href="https://github.com/ELY-Open-Source/ELYTerminal/issues">https://github.com/ELY-Open-Source/ELYTerminal/issues</a>, and do not post sensitive information in public issues. Earlier versions of ELYTerminal may not include all features listed above.</p>
 </article>
 <article id="zh" lang="zh-CN">
 <h1>ELYTerminal 隐私政策</h1>
 <p>适用于 ELYTerminal 桌面程序及其网站（<a href="https://terminal.elygpui.com">https://terminal.elygpui.com</a>）。</p>
-<p>更新日期：2026-12-30</p>
+<p>更新日期：2027-01-01</p>
 <p>发布者：ELY Open Source</p>
-<h2>不收集数据</h2>
-<p>ELYTerminal 没有遥测、分析、广告、账号或崩溃上报。ELY Open Source 不接收也不保存你在终端里的内容、设置或会话。</p>
+<h2>桌面程序不收集数据</h2>
+<p>ELYTerminal 桌面程序没有遥测、分析、广告、账号或崩溃上报。ELY Open Source 不接收也不保存你在终端里的内容、设置或会话。</p>
 <h2>保存在本机的数据</h2>
 <ul>
 <li><strong><code>settings.json</code></strong>：保存设置，含 shell 路径、起始文件夹、快捷键、配置（profile：名字、命令行、文件夹）、文字片段（snippet）、自制主题、背景图片路径、窗口大小与位置。你写进命令行或片段的内容以明文保存，请勿写入密码。</li>
@@ -157,7 +165,15 @@ article + article { margin-top: 4rem; }
 <li><strong><code>herdr</code> 集成</strong>：会话里运行 <code>herdr</code>（终端复用程序）的客户端时，ELYTerminal 会自动经本机套接字（Windows 上是命名管道）向它读取当前聚焦的窗格、各窗格的文件夹以及其中代理程序的名字与状态，用来显示会话的文件夹与状态。这不受“命令行控制”开关管，没有单独的开关。ELYTerminal 不把这些数据发给 ELY Open Source；其中的文件夹会成为该会话的文件夹，可能存进 <code>sessions.json</code>、经命令行控制列出，这些也可能出现在日志里。</li>
 </ul>
 <h2>网站（<code>terminal.elygpui.com</code>）</h2>
-<p>网站把主题与语言选择保存在浏览器 <code>localStorage</code> 中，本站的代码不设 cookie，不使用分析脚本。网站托管在 Cloudflare，Cloudflare 会处理访问请求（含 IP 地址）。</p>
+<p>网站托管在 Cloudflare，Cloudflare 会处理访问请求（含 IP 地址）。网站把主题与语言选择保存在浏览器 <code>localStorage</code> 中，本站自身代码不设 cookie。网站使用 Cloudflare Web Analytics 统计访问情况：Cloudflare 在返回网页时自动插入来自 <code>static.cloudflareinsights.com</code> 的脚本，ELY Open Source 可在 Cloudflare 后台查看汇总统计。</p>
+<p>该脚本通常在网页加载完成后、以及你离开或切走网页时，向本站域名下的 <code>/cdn-cgi/rum</code> 上报数据。具体内容取决于浏览器和你的操作，可能包括：</p>
+<ul>
+<li>网页地址与来源网页（referrer），以及浏览器和操作系统版本。</li>
+<li>加载耗时、传输大小、JavaScript 内存用量等性能数据。</li>
+<li>标识本站的编号（标识站点，不标识访客）以及只用于本次加载的随机编号。</li>
+<li>相关元素的 CSS 选择器；如果你与网页交互（点按或按键），还可能包括交互类型和响应耗时。</li>
+</ul>
+<p>该脚本不设 cookie，也不向 <code>localStorage</code> 或 <code>sessionStorage</code> 写入数据。据 <a href="https://developers.cloudflare.com/speed/observatory/rum-beacon/">Cloudflare 说明</a>，该分析脚本不在浏览器里存数据，也不访问浏览器里存的数据（如 cookie、<code>localStorage</code>），随其请求到达的 IP 地址会在最近的数据中心丢弃，不存入核心数据库或日志。据 <a href="https://developers.cloudflare.com/web-analytics/faq/">Cloudflare 常见问题说明</a>，未抽样的上报保留 7 天，之后汇总并缩减到约 10%。</p>
 <h2>变更与联系</h2>
 <p>政策变更会更新本页与日期，历次修改可在公开仓库查看：<a href="https://github.com/ELY-Open-Source/ELYTerminal">https://github.com/ELY-Open-Source/ELYTerminal</a>。有问题可提交到 <a href="https://github.com/ELY-Open-Source/ELYTerminal/issues">https://github.com/ELY-Open-Source/ELYTerminal/issues</a>，请勿在公开议题中粘贴敏感信息。较早版本的 ELYTerminal 可能不含上述全部功能。</p>
 </article>
